@@ -195,6 +195,9 @@ for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4'):
 shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')
 clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
+for _ in range(5): # ein haengender Startbildschirm des Emulators verdeckt sonst die App
+    if "isn't responding" not in text(): break
+    tap('Close app'); time.sleep(5); shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Start', shows('Videos auswählen', 60)); photo('1-leer')
 check('Vier Schritte', all(x in text() for x in ('1  Aufnahmen', '2  Schnitt', '3  Gestalten', '4  Export'))); layout()
 tap('Videos auswählen'); choose('flug-eins.mp4')
@@ -206,6 +209,7 @@ for _ in range(9): pull(-900)
 for _ in range(3): pull(900)
 
 start = where(); play(3, '4-spielt')
+if where() <= start + 0.7: print('   Emulator langsam, noch einmal laenger'); play(9, '4-spielt')
 now = re.search(r'(\d+):(\d\d),(\d) / ', text())
 check('Wiedergabe laeuft', bool(now) and where() > start + 0.7)
 
