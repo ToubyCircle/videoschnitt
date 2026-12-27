@@ -550,7 +550,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (x.lens.isEmpty() && !x.ownLens) { x.steady = 0; x.look = 0; }
         };
         Choice done = (i, all) -> {
-            if ((level.getCheckedRadioButtonId() > 0 || look.getCheckedRadioButtonId() > 0) && lens[0].isEmpty() && !c.ownLens) toast("Wähle zuerst das Objektiv aus");
+            if ((level.getCheckedRadioButtonId() != 0 || look.getCheckedRadioButtonId() != 0) && lens[0].isEmpty() && !c.ownLens) toast("Wähle zuerst das Objektiv aus");
             getPreferences(MODE_PRIVATE).edit().putString("lens " + c.camera, lens[0]).apply();
             for (Project.Clip m : project.material) if (all || m.uri.equals(c.uri)) take.apply(m); // gilt auch fuer den naechsten Taktschnitt
             each(all, take);

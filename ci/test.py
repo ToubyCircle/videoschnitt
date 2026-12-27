@@ -74,6 +74,9 @@ def choose(name):
     tap(name)
     time.sleep(3)
 
+def layout():
+    for label, box in screen(): print('  LAGE', box, label[:60].replace('\n', ' ; '))
+
 def play(seconds, name):
     """Abspielen und anhalten; waehrend der Wiedergabe laesst sich der Bildschirm nicht auslesen, deshalb feste Stelle."""
     x1, y1, x2, y2 = [b for t, b in screen() if t == 'Abspielen'][0]
@@ -122,7 +125,7 @@ check('Start', shows('Videos auswählen', 60)); photo('1-leer')
 tap('Videos auswählen'); choose('flug-eins.mp4')
 check('Erster Clip', shows('/ 0:20,0', 30)); check('Vorschau bereit', logged('Vorschau bereit', 40)); photo('2-ein-clip')
 clear(); tap('+ Video'); choose('flug-zwei.mp4')
-check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-clips')
+check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-clips'); layout()
 
 play(3, '4-spielt')
 now = re.search(r'(\d+):(\d\d),(\d) / ', text())
@@ -132,7 +135,7 @@ check('Wiedergabe laeuft', bool(now) and 21 <= int(now[2]) <= 31)
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 mx, my = (line[0] + line[2]) // 2, line[1] + (line[3] - line[1]) * 45 // 112
 shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
-check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl')
+check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
 tap('Text'); shell('input', 'text', 'Testflug'); time.sleep(1); tap('Oben'); tap('Übernehmen'); time.sleep(3); photo('6-text')
@@ -150,7 +153,7 @@ line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str(line[0] + 5), str(line[3] - 4)); time.sleep(2)
 clear(); tap('Musik'); choose('lied.m4a')
 check('Takt 120', logged('Takt 120', 90)); photo('8-musik')
-clear(); tap('Zum Takt schneiden'); time.sleep(1); photo('9-takt-dialog'); tap('Schneiden')
+clear(); tap('Zum Takt schneiden'); time.sleep(1); photo('9-takt-dialog'); layout(); tap('Schneiden')
 check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
 check('Vorschau Taktschnitt', logged('Vorschau bereit', 60))
 play(4, '11-takt-spielt')
@@ -187,7 +190,7 @@ tap('+ Video'); choose('wackel.mp4')
 check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
-tap('Stabilisieren'); photo('15-stabil-dialog'); check('Dialog', shows('DJI O4, Bewegungsdaten gefunden')); tap('Objektiv: laut Kamera'); time.sleep(2); photo('16-objektive')
+tap('Stabilisieren'); photo('15-stabil-dialog'); layout(); check('Dialog', shows('DJI O4, Bewegungsdaten gefunden')); tap('Objektiv: laut Kamera'); time.sleep(2); photo('16-objektive')
 check('Objektivliste', shows('Flywoo O4 Wide')); tap('Abbrechen'); tap('Übernehmen'); time.sleep(3)
 r = export('ruhig')
 if r:
@@ -198,7 +201,7 @@ if r:
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Film nach Neustart noch da', shows('/ 0:06,0', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
-shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer')
+shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer'); layout()
 clear()
 for l in crashed[:40]: print('LOG', l[:220])
 check('Kein Absturz', not any('Process: ' + APP in l for l in crashed))
