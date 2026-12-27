@@ -74,6 +74,27 @@ def choose(name):
     tap(name)
     time.sleep(3)
 
+def tap_start(part):
+    """Tippt den ersten Eintrag an, dessen Text so beginnt."""
+    for _ in range(5):
+        for label, (x1, y1, x2, y2) in screen():
+            if label.startswith(part):
+                shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(2)
+                return
+        time.sleep(1)
+    print('nicht gefunden:', part, '|', text())
+
+def frame_line():
+    """Zaehlt Bildpunkte in der Farbe des Rahmens, der in der Uebersicht den Bildausschnitt zeigt."""
+    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout
+    w, h = int.from_bytes(raw[:4], 'little'), int.from_bytes(raw[4:8], 'little')
+    n = 0
+    for y in range(int(h * .15), int(h * .55), 3):
+        row = raw[16 + y * w * 4: 16 + (y + 1) * w * 4]
+        n += sum(1 for x in range(0, w * 4, 4) if abs(row[x] - 255) < 14 and abs(row[x + 1] - 194) < 18 and abs(row[x + 2] - 74) < 26)
+    print('   Rahmenpunkte', n)
+    return n
+
 def layout():
     for label, box in screen(): print('  LAGE', box, label[:60].replace('\n', ' ; '))
 
@@ -153,7 +174,9 @@ if r:
 # Musik und Taktschnitt
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str(line[0] + 5), str(line[3] - 4)); time.sleep(2)
-clear(); tap('Musik'); choose('lied.m4a')
+clear(); tap('Musik'); photo('8-musikwahl'); layout(); tap_start('Sturzflug'); time.sleep(2); tap('Verwenden')
+check('Beispielmusik', logged('Takt 174', 90)); check('Vorschau mit Beispielmusik', logged('Vorschau bereit', 60))
+clear(); tap('Musik'); tap('Anderes Lied'); tap('Eigene Datei'); choose('lied.m4a')
 check('Takt 120', logged('Takt 120', 90)); photo('8-musik')
 clear(); tap('Zum Takt schneiden'); time.sleep(1); photo('9-takt-dialog'); layout(); tap('Schneiden')
 check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
@@ -192,17 +215,34 @@ tap('+ Video'); choose('wackel.mp4')
 check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
-tap('Stabilisieren'); photo('15-stabil-dialog'); layout(); check('Dialog', shows('DJI O4, Bewegungsdaten gefunden')); tap('Objektiv: laut Kamera'); time.sleep(2); photo('16-objektive')
-check('Objektivliste', shows('Flywoo O4 Wide')); tap('Abbrechen'); tap('Übernehmen'); time.sleep(3)
+tap('Stabilisieren'); time.sleep(2); photo('15-stabil'); layout(); check('Einstellungen', shows('DJI O4, Bewegungsdaten gefunden'))
+plain = frame_line()
+clear(); tap('Abgeschnittenen Rand zeigen'); check('Uebersicht geladen', logged('Vorschau bereit', 60)); time.sleep(2); photo('15-uebersicht')
+check('Bildausschnitt eingezeichnet', frame_line() > plain + 200)
+tap('Abgeschnittenen Rand zeigen'); time.sleep(2)
+box = [b for t, b in screen() if t.startswith('Abgeschnittenen')]
+shell('input', 'swipe', '500', '2150', '500', '1950', '600'); time.sleep(1); layout(); photo('15-regler')
+shell('input', 'swipe', '500', '1950', '500', '2250', '300'); time.sleep(1)
+tap('Objektiv: laut Kamera'); time.sleep(2); photo('16-objektive')
+check('Objektivliste', shows('Flywoo O4 Wide')); tap('Abbrechen'); tap('Fertig'); time.sleep(3)
 r = export('ruhig')
 if r:
     before, after = shake('ci/wackel.mp4'), shake('ruhig.mp4')
     print('   Verschiebung und Drehung je Bild vorher', before, 'nachher', after)
     check('Bild steht ruhig', after[0] < 0.15 * before[0] and after[1] < 0.15 * before[1])
 
+tap('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
+check('Stueck beschleunigt', shows('/ 0:04,5')); time.sleep(3); photo('18-stueck')
+r = export('teil')
+if r:
+    after = shake('teil.mp4')
+    print('   Verschiebung und Drehung mit beschleunigtem Teil', after)
+    check('Laenge mit beschleunigtem Teil', abs(r[0] - 4.5) < 0.3)
+    check('Auch beschleunigt ruhig', after[0] < 0.2 * before[0])
+
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
-check('Film nach Neustart noch da', shows('/ 0:06,0', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
+check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
 shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer'); layout()
 clear()
 for l in crashed[:40]: print('LOG', l[:220])

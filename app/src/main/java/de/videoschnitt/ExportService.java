@@ -94,7 +94,7 @@ public class ExportService extends Service {
                     @Override public void onCompleted(Composition composition, ExportResult r) { new Thread(ExportService.this::publish).start(); }
                     @Override public void onError(Composition composition, ExportResult r, ExportException e) { fail(e); }
                 }).build();
-        transformer.start(Film.build(p, side, fps, true), part.getPath());
+        transformer.start(Film.build(p, side, fps, true, 1, null), part.getPath());
         handler.post(this::poll);
     }
 

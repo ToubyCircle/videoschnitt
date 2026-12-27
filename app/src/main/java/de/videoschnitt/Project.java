@@ -31,11 +31,15 @@ final class Project {
         String text = "";
         /** Vom Taktschnitt erzeugt, das Material dazu steht in Project.material. */
         boolean auto;
-        /** Stufe der Stabilisierung und Art der Entzerrung, siehe Steadies; lens ist leer, wenn das Objektiv aus dem Video kommt. */
-        int steady, look;
+        /** Stabilisieren und Entzerren eingeschaltet, dazu die Einstellungen (siehe Steady.Settings). */
+        boolean fix;
+        int smooth = 50, horizon, straight = 100, zoomMode, mostZoom = 190, fov = 100, edge;
+        /** Auslesedauer in Zehntelmillisekunden (-1: laut Kamera) und Zeitversatz in Millisekunden. */
+        int readout = -1, offset;
+        /** Leer, wenn das Objektiv aus dem Video kommt. */
         String lens = "", camera = "";
         /** Was die Datei mitbringt: Lagedaten, Objektivdaten, schon in der Kamera stabilisiert. */
-        boolean motion, ownLens, inCamera;
+        boolean motion, ownLens, inCamera, upright;
         double ratio = 16 / 9.0;
 
         long durationMs() { return Math.max(1, Math.round((endMs - startMs) / (double) speed)); }
@@ -48,7 +52,8 @@ final class Project {
             return new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("end", endMs)
                     .put("speed", speed).put("fps", fps).put("volume", volume).put("filter", filter).put("transition", transition)
                     .put("place", place).put("text", text).put("auto", auto)
-                    .put("steady", steady).put("look", look).put("lens", lens).put("camera", camera)
+                    .put("fix", fix).put("smooth", smooth).put("horizon", horizon).put("straight", straight).put("zoomMode", zoomMode).put("mostZoom", mostZoom)
+                    .put("fov", fov).put("edge", edge).put("readout", readout).put("offset", offset).put("upright", upright).put("lens", lens).put("camera", camera)
                     .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio);
         }
 
@@ -59,7 +64,14 @@ final class Project {
             c.speed = (float) o.getDouble("speed"); c.fps = (float) o.getDouble("fps"); c.volume = o.getInt("volume");
             c.filter = o.getInt("filter"); c.transition = o.getInt("transition"); c.place = o.getInt("place");
             c.text = o.getString("text"); c.auto = o.getBoolean("auto");
-            c.steady = o.optInt("steady"); c.look = o.optInt("look"); c.lens = o.optString("lens"); c.camera = o.optString("camera");
+            // Bis Version 1.4 gab es nur Stufen
+            int level = o.optInt("steady"), look = o.optInt("look");
+            c.fix = o.optBoolean("fix", level > 0 || look > 0);
+            c.smooth = o.optInt("smooth", o.has("steady") ? new int[] {0, 25, 50, 80}[Math.max(0, Math.min(3, level))] : 50);
+            c.straight = o.optInt("straight", o.has("look") ? new int[] {0, 100, 60}[Math.max(0, Math.min(2, look))] : 100);
+            c.horizon = o.optInt("horizon"); c.zoomMode = o.optInt("zoomMode"); c.mostZoom = o.optInt("mostZoom", 190); c.fov = o.optInt("fov", 100);
+            c.edge = o.optInt("edge"); c.readout = o.optInt("readout", -1); c.offset = o.optInt("offset"); c.upright = o.optBoolean("upright", o.optString("camera").startsWith("DJI"));
+            c.lens = o.optString("lens"); c.camera = o.optString("camera");
             c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = o.optDouble("ratio", 16 / 9.0);
             return c;
         }

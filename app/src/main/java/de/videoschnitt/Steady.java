@@ -3,52 +3,71 @@ package de.videoschnitt;
 /** Berechnet den ruhigen Kameraweg und dazu, wie jedes Bild gedreht und vergroessert werden muss. Reines Java mit Tests. */
 final class Steady {
     static final int ROWS = 17;
-    /** Schaerfentiefe der Glaettung in Sekunden je Stufe: aus, leicht, mittel, stark. */
-    private static final double[] SECONDS = {0, 0.25, 0.6, 1.4};
-    private static final double STEP = 5; // ms
-    private static final double MOST_ZOOM = 1.9;
+    static final int DYNAMIC = 0, FIXED = 1, NONE = 2;
+    private static final double STEP = 5, FOCAL_STEP = 40; // ms
+
+    /** Alles, was die Berechnung beeinflusst. */
+    static final class Settings {
+        /** 0 bis 100. */
+        int smooth = 50, horizon = 0, straight = 100;
+        int zoom = DYNAMIC;
+        /** Staerkster Zoom in Prozent; darueber folgt das Bild der Kamera. */
+        int most = 190;
+        /** Auslesedauer in Millisekunden oder negativ fuer die Angabe der Kamera. */
+        double readoutMs = -1;
+        /** So viel spaeter wurden die Bewegungsdaten aufgezeichnet. */
+        double offsetMs;
+        double seconds() { return smooth <= 0 ? 0 : 0.08 * Math.pow(2.5 / 0.08, smooth / 100.0); }
+    }
 
     private final Telemetry data;
     final Lens lens;
     /** 1: gerade Linien bleiben gerade; gegen 0: Fischaugen-Blick bleibt erhalten. */
     final double straight;
-    private final double readoutMs, aspect;
+    private final double readoutMs, offsetMs, aspect;
     private final double[] smooth; // Quaternionen im Raster STEP
-    private final double start;
+    private final double start, focalStart;
     private final float[] focal; // Brennweite der Ausgabe im Raster FOCAL_STEP, in halben Bildhoehen
-    private static final double FOCAL_STEP = 40;
+    /** Brennweite ganz ohne Stabilisierung, Massstab fuer die Zoomanzeige. */
+    final float rest;
 
-    /** aspect: Breite durch Hoehe des Films. */
-    Steady(Telemetry data, Lens lens, int level, double straight, double aspect, long durationMs) {
+    /** aspect: Breite durch Hoehe des Films; berechnet wird nur der Bereich fromMs bis toMs des Originals. */
+    Steady(Telemetry data, Lens lens, Settings set, double aspect, double fromMs, double toMs) {
         this.data = data;
         this.lens = lens;
-        this.straight = straight;
         this.aspect = aspect;
-        boolean moving = level > 0 && data != null && data.hasMotion();
-        readoutMs = !moving ? 0 : data.readoutMs != 0 ? data.readoutMs : lens.readoutMs;
-        start = moving ? data.times[0] : 0;
+        straight = Math.max(0.01, set.straight / 100.0);
+        offsetMs = set.offsetMs;
+        boolean level = set.horizon > 0 && data != null && data.upright;
+        boolean moving = data != null && data.hasMotion() && (set.smooth > 0 || level);
+        readoutMs = !moving ? 0 : set.readoutMs >= 0 ? Math.copySign(set.readoutMs, data.readoutMs) : data.readoutMs != 0 ? data.readoutMs : lens.readoutMs;
+        start = focalStart = Math.max(0, fromMs);
+        double none = needed(0, null);
+        rest = (float) none;
         if (!moving) {
             smooth = null;
-            focal = new float[] {(float) needed(0, null)};
+            focal = new float[] {rest};
             return;
         }
-        int n = (int) ((data.times[data.times.length - 1] - start) / STEP) + 1;
+        int n = Math.max(2, (int) ((toMs - start) / STEP) + 2);
         double[][] raw = new double[n][];
         for (int i = 0; i < n; i++) raw[i] = attitude(start + i * STEP);
-        double[][] calm = calm(raw, SECONDS[level]);
-        int frames = (int) (durationMs / FOCAL_STEP) + 2;
-        double rest = needed(0, null);
+        double[][] calm = set.smooth > 0 ? calm(raw, set.seconds()) : raw.clone();
+        if (level) for (int i = 0; i < n; i++) calm[i] = upright(calm[i], set.horizon / 100.0);
+        int frames = Math.max(2, (int) ((toMs - start) / FOCAL_STEP) + 2);
         double[] need = new double[frames], blend = new double[frames];
+        double cap = none * Math.max(1.05, set.most / 100.0);
         boolean strained = false;
         for (int f = 0; f < frames; f++) {
-            double t = f * FOCAL_STEP;
-            need[f] = needed(t, at(calm, t));
+            double t = start + f * FOCAL_STEP;
             blend[f] = 1;
-            if (need[f] > rest * MOST_ZOOM) {
+            if (set.zoom == NONE) { need[f] = none; continue; }
+            need[f] = needed(t, at(calm, t));
+            if (need[f] > cap) {
                 // Bei Rollen und harten Kurven der Bewegung folgen, statt immer weiter hineinzuzoomen
                 double lo = 0, hi = 1;
                 double[] q = attitude(t), s = at(calm, t);
-                for (int k = 0; k < 7; k++) { double mid = (lo + hi) / 2; if (needed(t, Quat.slerp(q, s, mid)) > rest * MOST_ZOOM) hi = mid; else lo = mid; }
+                for (int k = 0; k < 7; k++) { double mid = (lo + hi) / 2; if (needed(t, Quat.slerp(q, s, mid)) > cap) hi = mid; else lo = mid; }
                 blend[f] = lo;
                 strained = true;
             }
@@ -56,17 +75,30 @@ final class Steady {
         if (strained) {
             blend = soften(blend, 10, false);
             for (int i = 0; i < n; i++) {
-                double x = Math.max(0, Math.min(frames - 1.001, (start + i * STEP) / FOCAL_STEP));
+                double x = Math.max(0, Math.min(frames - 1.001, i * STEP / FOCAL_STEP));
                 double b = blend[(int) x] + (x - (int) x) * (blend[(int) x + 1] - blend[(int) x]);
                 if (b < 0.999) calm[i] = Quat.slerp(raw[i], calm[i], b);
             }
-            for (int f = 0; f < frames; f++) need[f] = needed(f * FOCAL_STEP, at(calm, f * FOCAL_STEP));
+            for (int f = 0; f < frames; f++) { double t = start + f * FOCAL_STEP; need[f] = needed(t, at(calm, t)); }
         }
         smooth = new double[4 * n];
         for (int i = 0; i < n; i++) System.arraycopy(calm[i], 0, smooth, 4 * i, 4);
-        need = soften(need, 40, true);
+        if (set.zoom == DYNAMIC) need = soften(need, 40, true);
+        if (set.zoom == FIXED) { double most = 0; for (double v : need) most = Math.max(most, v); java.util.Arrays.fill(need, most); }
         focal = new float[frames];
         for (int f = 0; f < frames; f++) focal[f] = (float) need[f];
+    }
+
+    /** Richtet den Horizont waagrecht aus; beim Blick steil nach oben oder unten laesst die Wirkung nach. */
+    static double[] upright(double[] q, double amount) {
+        double[] m = Quat.matrix(q);
+        double fx = -m[2], fy = -m[5], fz = -m[8], flat = Math.hypot(fx, fy); // Blickrichtung; Welt: z zeigt nach unten
+        if (flat < 0.05) return q;
+        double rx = -fy / flat, ry = fx / flat; // rechts
+        // oben = hinten x rechts
+        double ux = fz * ry, uy = -fz * rx, uz = -(fx * ry - fy * rx);
+        double[] level = Quat.of(rx, ux, -fx, ry, uy, -fy, 0, uz, -fz);
+        return Quat.slerp(q, level, amount * Math.min(1, Math.max(0, (flat - 0.05) / 0.35)));
     }
 
     /** Glaettet vor und zurueck; bei schnellen Drehungen weniger, damit das Bild der Kamera folgt. */
@@ -142,6 +174,7 @@ final class Steady {
 
     /** Gemessene Lage der Kamera. */
     private double[] attitude(double ms) {
+        ms += offsetMs;
         double[] t = data.times;
         int lo = 0, hi = t.length - 1;
         if (ms <= t[0]) return four(data.quats, 0);
@@ -169,7 +202,7 @@ final class Steady {
     }
 
     float focal(double ms) {
-        double x = Math.max(0, Math.min(focal.length - 1, ms / FOCAL_STEP));
+        double x = Math.max(0, Math.min(focal.length - 1, (ms - focalStart) / FOCAL_STEP));
         int i = (int) x;
         return i >= focal.length - 1 ? focal[focal.length - 1] : (float) (focal[i] + (x - i) * (focal[i + 1] - focal[i]));
     }

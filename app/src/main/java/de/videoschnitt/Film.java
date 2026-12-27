@@ -49,14 +49,15 @@ final class Film {
 
     private static int even(double v) { return (int) Math.round(v / 2) * 2; }
 
-    static Composition build(Project p, int shortSide, int maxFps, boolean export) {
+    /** overview: groesser als 1 zeigt um den Bildausschnitt herum auch, was abgeschnitten wird (nur fuer clip, nur Vorschau). */
+    static Composition build(Project p, int shortSide, int maxFps, boolean export, float overview, Project.Clip shown) {
         int[] size = size(p, shortSide);
         List<EditedMediaItem> videos = new ArrayList<>();
         long at = 0;
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c)));
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c), c == shown ? overview : 1));
             at += c.durationMs();
         }
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
@@ -84,13 +85,13 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, float overview) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
         EditedMediaItem.Builder b = new EditedMediaItem.Builder(item(c.uri, c.startMs, c.endMs)).setDurationUs(c.sourceMs * 1000);
         // Vor der Tempoaenderung stehen beim Export noch die Zeiten des Originals, in der Vorschau schon die des Films
-        if (steady != null) video.add(new SteadyEffect(steady, startUs, c.startMs, export ? 1 : c.speed, size[0], size[1]));
+        if (steady != null) video.add(new SteadyEffect(steady, startUs, c.startMs, export ? 1 : c.speed, size[0], size[1], c.fov, c.edge, overview));
         if (c.speed != 1) {
             if (export) {
                 // setSpeed() rechnet beim Export den Versatz spaeterer Clips mit um, diese beiden nicht
@@ -108,7 +109,7 @@ final class Film {
             video.add((RgbMatrix) (t, hdr) -> m);
         }
         if (moves(in) || moves(out)) video.add((MatrixTransformation) t -> move(t, startUs, endUs, in, out, size[0] / (float) size[1]));
-        if (!c.text.trim().isEmpty())
+        if (!c.text.trim().isEmpty() && overview <= 1)
             video.add(new OverlayEffect(Collections.singletonList(BitmapOverlay.createStaticBitmapOverlay(text(c.text.trim(), c.place, size[0], size[1])))));
         if (in == Project.FLASH || in == Project.BLACK || out == Project.BLACK) video.add((RgbMatrix) (t, hdr) -> fade(t, startUs, endUs, in, out));
         return b.setEffects(new Effects(audio, video)).build();

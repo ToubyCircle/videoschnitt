@@ -50,7 +50,7 @@ import java.util.function.IntFunction;
 
 public class MainActivity extends Activity implements TimelineView.Listener {
     private static final int PICK_VIDEO = 1, PICK_MUSIC = 2;
-    private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4, 8};
+    private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 3, 4, 8};
     private static final int[] SIDES = {720, 1080, 1440, 2160};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -64,7 +64,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private boolean visible, scrubbing;
 
     private CompositionPlayer player;
-    private LinearLayout root, tools;
+    private LinearLayout root, tools, panel;
+    private ScrollView panelScroll;
+    private View toolScroll;
+    /** Uebersicht: auch den abgeschnittenen Rand zeigen. */
+    private boolean overview;
+    private boolean preparing;
+    private android.media.MediaPlayer sample;
     private Frame frame;
     private TextView time, message;
     private Button play, undoButton, export, empty;
@@ -143,7 +149,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER);
         scroll.addView(tools);
+        toolScroll = scroll;
         edit.addView(scroll, new LinearLayout.LayoutParams(-1, dp(68)));
+        panel = column();
+        panel.setPadding(dp(18), 0, dp(18), dp(16));
+        panelScroll = new ScrollView(this);
+        panelScroll.addView(panel);
+        panelScroll.setVisibility(View.GONE);
+        edit.addView(panelScroll, new LinearLayout.LayoutParams(-1, dp(290)));
 
         root.addView(view);
         root.addView(edit);
@@ -225,8 +238,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void refresh() {
         boolean some = !project.clips.isEmpty();
         if (selected >= project.clips.size()) selected = -1;
+        if (selected < 0) closePanel();
+        boolean settings = panelScroll.getVisibility() == View.VISIBLE;
         empty.setVisibility(some ? View.GONE : View.VISIBLE);
-        timeline.setVisibility(some ? View.VISIBLE : View.GONE);
+        timeline.setVisibility(some && !settings ? View.VISIBLE : View.GONE);
+        toolScroll.setVisibility(settings ? View.GONE : View.VISIBLE);
         frame.surface.setVisibility(some ? View.VISIBLE : View.INVISIBLE);
         message.setText(some ? "" : "Wähle Videos aus und schneide sie von Hand oder automatisch zum Takt der Musik.");
         for (Button b : new Button[] {play, export}) { b.setEnabled(some); b.setAlpha(some ? 1 : 0.4f); }
@@ -241,7 +257,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (selected >= 0) {
             tool("Teilen", this::split);
             tool("Löschen", () -> { project.clips.remove(selected); selected = -1; changed(); });
-            tool("Stabilisieren", this::askSteady);
+            tool("Stabilisieren", this::openPanel);
             tool("Tempo", this::askSpeed);
             tool("Text", this::askText);
             tool("Filter", () -> choose("Filter", Project.FILTERS, clip().filter, (i, all) -> each(all, c -> c.filter = i)));
@@ -297,12 +313,25 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             return;
         }
         if (Steadies.missing(project)) {
-            message.setText("");
+            if (preparing) return; // danach wird ohnehin neu geladen
             String[] problem = {null};
-            Project now = project;
-            work("Stabilisierung wird berechnet", (percent, stop) -> problem[0] = Steadies.prepare(this, now, percent, stop::get), () -> {
+            Project now;
+            try { now = Project.read(project.write()); } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
+            Runnable done = () -> {
                 if (problem[0] != null) toast(problem[0]);
                 load();
+            };
+            if (panelScroll.getVisibility() != View.VISIBLE) {
+                message.setText("");
+                work("Stabilisierung wird berechnet", (percent, stop) -> problem[0] = Steadies.prepare(this, now, percent, stop::get), done);
+                return;
+            }
+            // Beim Verstellen der Regler ohne Dialog, das alte Bild bleibt solange stehen
+            preparing = true;
+            pause();
+            worker.execute(() -> {
+                problem[0] = Steadies.prepare(this, now, p -> { }, this::isDestroyed);
+                runOnUiThread(() -> { preparing = false; if (!isDestroyed()) done.run(); });
             });
             return;
         }
@@ -326,7 +355,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         try {
             player.setPlayWhenReady(false);
-            player.setComposition(Film.build(project, 720, 60, false), position);
+            player.setComposition(Film.build(project, 720, 60, false, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, selected >= 0 ? clip() : null), position);
             player.prepare();
             message.setText("");
         } catch (RuntimeException e) {
@@ -391,9 +420,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         visible = false;
         handler.removeCallbacksAndMessages(null);
         scrubbing = false;
+        silence();
         if (player != null) { player.release(); player = null; }
         play.setText("Abspielen");
         super.onStop();
+    }
+
+    @Override public void onBackPressed() {
+        if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); } else super.onBackPressed();
     }
 
     @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
@@ -432,8 +466,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 if (!c.motion || c.inCamera) continue;
                 c.lens = getPreferences(MODE_PRIVATE).getString("lens " + c.camera, "");
                 if (c.lens.isEmpty() && !c.ownLens) continue;
-                c.steady = 2;
-                c.look = 1;
+                c.fix = true;
                 steady++;
             }
             if (steady > 0) toast("Bewegungsdaten gefunden, Stabilisierung ist eingeschaltet");
@@ -520,47 +553,183 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             names[i] = TimelineView.speedLabel(SPEEDS[i]) + (SPEEDS[i] < 1 ? "  Zeitlupe" : SPEEDS[i] > 1 ? "  schneller" : "  normal");
             if (SPEEDS[i] == clip().speed) now = i;
         }
-        choose("Tempo", names, now, (i, all) -> each(all, c -> c.speed = SPEEDS[i]));
-    }
-
-    private void askSteady() {
-        Project.Clip c = clip();
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
-        String about = c.camera.isEmpty() ? "Dieses Video enthält keine Bewegungsdaten. Die Verzerrung lässt sich trotzdem herausrechnen."
-                : c.inCamera ? c.camera + ". Die Kamera hat dieses Video schon selbst stabilisiert. Schalte das in der Kamera aus, wenn die App es übernehmen soll."
-                : c.motion ? c.camera + ", Bewegungsdaten gefunden" : c.camera + ", keine Bewegungsdaten im Video";
-        box.addView(label(about, 14));
-        RadioGroup level = radios(Steadies.LEVELS, c.motion ? c.steady : 0);
-        if (c.motion) { box.addView(label("\nStabilisierung", 15)); box.addView(level); }
-        box.addView(label("\nBildwirkung", 15));
-        RadioGroup look = radios(Steadies.LOOKS, c.look);
-        box.addView(look);
-        String[] lens = {c.lens};
-        Button pick = button("", null);
-        Runnable show = () -> pick.setText("Objektiv: " + (!lens[0].isEmpty() ? lens[0] : c.ownLens ? "laut Kamera" : "bitte wählen"));
-        show.run();
-        pick.setOnClickListener(v -> pickLens(c, name -> { lens[0] = name; show.run(); }));
-        box.addView(pick);
-        box.addView(label("Hast du an der Kamera ein anderes Objektiv montiert, etwa ein Weitwinkel an der O4, dann wähle es hier aus.", 13));
-        Change take = x -> {
-            x.steady = x.motion ? level.getCheckedRadioButtonId() : 0;
-            x.look = look.getCheckedRadioButtonId();
-            if (x.camera.equals(c.camera) && Math.abs(x.ratio - c.ratio) < 0.05) x.lens = lens[0];
-            if (x.lens.isEmpty() && !x.ownLens) { x.steady = 0; x.look = 0; }
-        };
-        Choice done = (i, all) -> {
-            if ((level.getCheckedRadioButtonId() != 0 || look.getCheckedRadioButtonId() != 0) && lens[0].isEmpty() && !c.ownLens) toast("Wähle zuerst das Objektiv aus");
-            getPreferences(MODE_PRIVATE).edit().putString("lens " + c.camera, lens[0]).apply();
-            for (Project.Clip m : project.material) if (all || m.uri.equals(c.uri)) take.apply(m); // gilt auch fuer den naechsten Taktschnitt
-            each(all, take);
-        };
+        RadioGroup speed = radios(names, now);
+        box.addView(speed);
+        long inside = position - project.startOf(selected);
+        long rest = Math.round((clip().durationMs() - inside) * (double) clip().speed);
+        CheckBox part = check(box, "Nur ein Stück ab der weissen Linie");
+        part.setChecked(false);
+        LinearLayout span = column();
+        int most = (int) Math.max(1, Math.min(60, rest / 500));
+        SeekBar length = slider(span, most - 1, Math.min(most, 4) - 1, i -> String.format(Locale.GERMAN, "Länge im Original: %.1f Sekunden", (i + 1) / 2f));
+        span.setVisibility(View.GONE);
+        box.addView(span);
+        part.setOnCheckedChangeListener((b, on) -> span.setVisibility(on ? View.VISIBLE : View.GONE));
+        if (inside < 0 || rest < 500) part.setEnabled(false);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Stabilisieren und entzerren").setView(scroll).setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Übernehmen", (d, w) -> done.take(0, false));
-        if (project.clips.size() > 1) b.setNeutralButton("Für alle Clips", (d, w) -> done.take(0, true));
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Tempo").setView(scroll).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (d, w) -> {
+                    float s = SPEEDS[speed.getCheckedRadioButtonId()];
+                    if (part.isChecked()) speedPart(inside, (length.getProgress() + 1) * 500L, s); else each(false, c -> c.speed = s);
+                });
+        if (project.clips.size() > 1) b.setNeutralButton("Für alle Clips", (d, w) -> { float s = SPEEDS[speed.getCheckedRadioButtonId()]; each(true, c -> c.speed = s); });
         b.show();
+    }
+
+    /** Trennt das Stueck heraus und aendert nur dessen Tempo; die Bilder laufen ohne Sprung weiter. */
+    private void speedPart(long inside, long length, float speed) {
+        Project.Clip c = clip();
+        long from = c.startMs + Math.round(inside * (double) c.speed), to = Math.min(c.endMs, from + length);
+        if (from - c.startMs < 200) from = c.startMs;
+        if (c.endMs - to < 200) to = c.endMs;
+        if (from > c.startMs) {
+            Project.Clip rest = c.copy();
+            rest.startMs = c.endMs = from;
+            rest.transition = Project.CUT;
+            project.clips.add(++selected, rest);
+            c = rest;
+        }
+        if (to < c.endMs) {
+            Project.Clip rest = c.copy();
+            rest.startMs = c.endMs = to;
+            rest.transition = Project.CUT;
+            project.clips.add(selected + 1, rest);
+        }
+        c.speed = speed;
+        changed();
+    }
+
+    // ---------- Stabilisieren ----------
+
+    private void openPanel() {
+        Project.Clip c = clip();
+        if (!c.fix && (c.ownLens || !c.lens.isEmpty()) && !c.inCamera) c.fix = true;
+        long a = project.startOf(selected), b = project.startOf(selected + 1);
+        if (position < a || position >= b) position = a;
+        panelScroll.setVisibility(View.VISIBLE);
+        overview = false;
+        fillPanel();
+        panelScroll.scrollTo(0, 0);
+        changed();
+    }
+
+    private void closePanel() {
+        if (panelScroll.getVisibility() != View.VISIBLE) return;
+        panelScroll.setVisibility(View.GONE);
+        panel.removeAllViews();
+        if (overview) { overview = false; load(); }
+    }
+
+    /** Der Horizont, die Glaettung und alles Weitere wirken sofort in der Vorschau darueber. */
+    private void fillPanel() {
+        Project.Clip c = clip();
+        int scroll = panelScroll.getScrollY();
+        panel.removeAllViews();
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(label("Stabilisieren und entzerren", 16), new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button close = button("Fertig", v -> { closePanel(); refresh(); });
+        close.setTextColor(getColor(R.color.accent));
+        head.addView(close);
+        panel.addView(head);
+        panel.addView(label(c.camera.isEmpty() ? "Dieses Video enthält keine Bewegungsdaten. Die Verzerrung lässt sich trotzdem herausrechnen."
+                : c.inCamera ? c.camera + ". Die Kamera hat dieses Video schon selbst stabilisiert. Schalte das in der Kamera aus, wenn die App es übernehmen soll."
+                : c.motion ? c.camera + ", Bewegungsdaten gefunden" : c.camera + ", keine Bewegungsdaten im Video", 13));
+        toggle("Eingeschaltet", c.fix, on -> {
+            if (on && c.lens.isEmpty() && !c.ownLens) { pickLens(c, name -> { setLens(c, name); c.fix = true; settle(); }); fillPanel(); return; }
+            c.fix = on;
+            settle();
+        });
+        Button lens = button("Objektiv: " + (!c.lens.isEmpty() ? c.lens : c.ownLens ? "laut Kamera" : "bitte wählen"), v -> pickLens(c, name -> { setLens(c, name); c.fix = true; settle(); }));
+        lens.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        lens.setPadding(0, 0, 0, 0);
+        panel.addView(lens);
+        if (c.fix) {
+            toggle("Abgeschnittenen Rand zeigen", overview, on -> { overview = on; load(); });
+            if (c.motion) {
+                dial("Glättung", 0, 100, 5, c.smooth, v -> v == 0 ? "aus" : v + " %", v -> c.smooth = v);
+                if (c.upright) dial("Horizont waagrecht halten", 0, 100, 10, c.horizon, v -> v == 0 ? "aus" : v + " %", v -> c.horizon = v);
+                pickOne("Zoom", Steadies.ZOOMS, c.zoomMode, i -> c.zoomMode = i);
+                if (c.zoomMode != Steady.NONE) dial("Stärkster Zoom", 110, 300, 10, c.mostZoom, v -> v + " %", v -> c.mostZoom = v);
+            }
+            dial("Sichtfeld", 50, 200, 5, c.fov, v -> v + " %" + (v > 100 ? ", mit Rändern" : ""), v -> c.fov = v);
+            pickOne("Ränder", Steadies.EDGES, c.edge, i -> c.edge = i);
+            dial("Verzerrung herausrechnen", 0, 100, 10, c.straight, v -> v == 0 ? "aus" : v + " %", v -> c.straight = v);
+            if (c.motion) {
+                toggle("Sensor-Auslesezeit laut Kamera", c.readout < 0, on -> { c.readout = on ? -1 : 120; fillPanel(); settle(); });
+                if (c.readout >= 0) dial("Rolling Shutter", 0, 300, 5, c.readout, v -> String.format(Locale.GERMAN, "%.1f ms", v / 10f), v -> c.readout = v);
+                dial("Zeitversatz der Bewegungsdaten", -100, 100, 1, c.offset, v -> v + " ms", v -> c.offset = v);
+            }
+        }
+        LinearLayout foot = new LinearLayout(this);
+        foot.addView(button("Zurücksetzen", v -> {
+            Project.Clip fresh = new Project.Clip();
+            fresh.lens = c.lens;
+            copySteady(fresh, c);
+            c.fix = true;
+            settle();
+        }));
+        if (project.clips.size() > 1) foot.addView(button("Für alle Clips übernehmen", v -> {
+            int n = 0;
+            for (Project.Clip x : project.clips) if (x != c && fits(c, x)) { copySteady(c, x); n++; }
+            for (Project.Clip x : project.material) if (fits(c, x)) copySteady(c, x);
+            toast(n == 0 ? "Kein anderer Clip stammt von derselben Kamera" : n + (n == 1 ? " Clip angepasst" : " Clips angepasst"));
+            settle();
+        }));
+        panel.addView(foot);
+        panelScroll.post(() -> panelScroll.scrollTo(0, scroll));
+    }
+
+    private static boolean fits(Project.Clip a, Project.Clip b) { return a.uri.equals(b.uri) || a.camera.equals(b.camera) && Math.abs(a.ratio - b.ratio) < 0.05 && (b.ownLens || !a.lens.isEmpty()); }
+
+    private static void copySteady(Project.Clip a, Project.Clip b) {
+        b.fix = a.fix; b.smooth = a.smooth; b.horizon = a.horizon; b.straight = a.straight; b.zoomMode = a.zoomMode; b.mostZoom = a.mostZoom;
+        b.fov = a.fov; b.edge = a.edge; b.readout = a.readout; b.offset = a.offset; b.lens = a.lens;
+    }
+
+    private void setLens(Project.Clip c, String name) {
+        c.lens = name;
+        getPreferences(MODE_PRIVATE).edit().putString("lens " + c.camera, name).apply();
+    }
+
+    /** Einstellung uebernehmen; sie gilt auch, wenn aus demselben Video spaeter zum Takt geschnitten wird. */
+    private void settle() {
+        Project.Clip c = clip();
+        for (Project.Clip m : project.material) if (m.uri.equals(c.uri)) copySteady(c, m);
+        changed();
+        fillPanel();
+    }
+
+    private void toggle(String text, boolean on, java.util.function.Consumer<Boolean> done) {
+        android.widget.Switch s = new android.widget.Switch(this);
+        s.setText(text);
+        s.setTextSize(15);
+        s.setChecked(on);
+        s.setMinHeight(dp(48));
+        s.setOnCheckedChangeListener((b, x) -> done.accept(x));
+        panel.addView(s, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void dial(String name, int min, int max, int step, int value, IntFunction<String> text, IntConsumer done) {
+        SeekBar s = slider(panel, (max - min) / step, (value - min) / step, i -> name + ": " + text.apply(min + i * step));
+        TextView t = (TextView) panel.getChildAt(panel.getChildCount() - 2);
+        s.setContentDescription(name);
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) { t.setText(name + ": " + text.apply(min + p * step)); }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { done.accept(min + b.getProgress() * step); settle(); }
+        });
+    }
+
+    private void pickOne(String name, String[] options, int now, IntConsumer done) {
+        Button b = button(name + ": " + options[now], v -> new AlertDialog.Builder(this).setTitle(name)
+                .setSingleChoiceItems(options, now, (d, i) -> { d.dismiss(); done.accept(i); settle(); }).setNegativeButton("Abbrechen", null).show());
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(0, 0, 0, 0);
+        panel.addView(b);
     }
 
     /** Suchbare Liste der Objektive, die zum Seitenverhaeltnis des Videos passen. */
@@ -689,9 +858,36 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }).show();
     }
 
+    private void chooseMusic() {
+        pause();
+        Tracks[] all = Tracks.values();
+        CharSequence[] names = new CharSequence[all.length];
+        for (int i = 0; i < all.length; i++) {
+            android.text.SpannableString t = new android.text.SpannableString(all[i].title + "\n" + all[i].about);
+            t.setSpan(new android.text.style.RelativeSizeSpan(0.8f), all[i].title.length(), t.length(), 0);
+            names[i] = t;
+        }
+        int[] pick = {-1};
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Musik, zum Anhören antippen")
+                .setSingleChoiceItems(names, -1, (x, i) -> { pick[0] = i; ((AlertDialog) x).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); listen(all[i]); })
+                .setPositiveButton("Verwenden", (x, w) -> addMusic(all[pick[0]].uri())).setNegativeButton("Abbrechen", null)
+                .setNeutralButton("Eigene Datei", (x, w) -> pick(PICK_MUSIC)).setOnDismissListener(x -> silence()).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    }
+
+    private void listen(Tracks t) {
+        silence();
+        sample = android.media.MediaPlayer.create(this, t.resource);
+        if (sample == null) return;
+        sample.seekTo((int) (16 * 240000 / t.bpm / 2)); // kurz vor dem ersten Hoehepunkt
+        sample.start();
+    }
+
+    private void silence() { if (sample != null) { sample.release(); sample = null; } }
+
     private void askMusic() {
         Project.Music m = project.music;
-        if (m == null) { pick(PICK_MUSIC); return; }
+        if (m == null) { chooseMusic(); return; }
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
         box.addView(label(m.name + (m.beats != null && m.beats.found() ? "\n" + Math.round(m.beats.bpm) + " Schläge pro Minute" : "\nKein Takt erkannt"), 14));
@@ -707,7 +903,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     if (start.getProgress() != m.startMs / 1000) m.startMs = start.getProgress() * 1000L;
                     changed();
                 }).show();
-        other.setOnClickListener(v -> { d.dismiss(); pick(PICK_MUSIC); });
+        other.setOnClickListener(v -> { d.dismiss(); chooseMusic(); });
     }
 
     // ---------- Taktschnitt ----------
@@ -725,7 +921,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void askBeat() {
         if (project.music == null) {
             new AlertDialog.Builder(this).setTitle("Zuerst ein Lied").setMessage("Wähle die Musik aus. Die App sucht darin den Takt und legt die Schnitte darauf.")
-                    .setNegativeButton("Abbrechen", null).setPositiveButton("Musik auswählen", (d, w) -> pick(PICK_MUSIC)).show();
+                    .setNegativeButton("Abbrechen", null).setPositiveButton("Musik auswählen", (d, w) -> chooseMusic()).show();
             return;
         }
         Beats beats = project.music.beats;
@@ -741,13 +937,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.addView(label("Schnitttempo", 15));
         RadioGroup pace = radios(new String[] {"Ruhig, alle 2 Takte", "Mittel, jeden Takt", "Schnell, 2 Schnitte pro Takt"}, 1);
         box.addView(pace);
-        CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen"), effects = check(box, "Übergänge passend zur Musik setzen"), mute = check(box, "Originalton stummschalten");
+        CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen"), effects = check(box, "Übergänge passend zur Musik setzen"), mute = check(box, "Originalton stummschalten"), ramps = check(box, "Einzelne Teile passend zur Musik beschleunigen");
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         new AlertDialog.Builder(this).setTitle("Zum Takt schneiden").setView(scroll).setNegativeButton("Abbrechen", null)
                 .setNeutralButton("Nur ausrichten", (d, w) -> align())
                 .setPositiveButton("Schneiden", (d, w) -> cut(material, (length.getProgress() + 1) * 5000L, new int[] {8, 4, 2}[pace.getCheckedRadioButtonId()],
-                        strong.isChecked(), effects.isChecked(), mute.isChecked())).show();
+                        strong.isChecked(), effects.isChecked(), mute.isChecked(), ramps.isChecked())).show();
     }
 
     private CheckBox check(LinearLayout box, String text) {
@@ -759,7 +955,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         return c;
     }
 
-    private void cut(List<Project.Clip> material, long length, int pace, boolean strong, boolean effects, boolean mute) {
+    private void cut(List<Project.Clip> material, long length, int pace, boolean strong, boolean effects, boolean mute, boolean ramps) {
         Project.Music music = project.music;
         List<Project.Clip> source = new ArrayList<>();
         for (Project.Clip c : material) source.add(c.copy());
@@ -782,14 +978,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 // Gerechnet wird in Filmzeit, deshalb das Tempo des Clips herausrechnen
                 sources.add(new AutoCut.Source((long) Math.ceil(c.startMs / c.speed), (long) (c.endMs / c.speed), new Scenes(Math.max(1, (long) (s.stepMs / c.speed)), s.action, s.change)));
             }
-            List<AutoCut.Piece> pieces = AutoCut.cut(beats, first, length, pace, sources);
+            List<AutoCut.Piece> pieces = AutoCut.cut(beats, first, length, pace, ramps, sources);
             if (pieces.isEmpty()) { toast("Das Material oder das Lied ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
             int zoom = 0;
             for (AutoCut.Piece p : pieces) {
                 Project.Clip c = source.get(p.source).copy();
                 c.startMs = Math.round(p.startMs * (double) c.speed);
-                c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(p.durationMs * (double) c.speed));
+                c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(p.sourceMs() * (double) c.speed));
+                c.speed *= p.speed;
                 c.auto = true;
                 c.text = "";
                 if (mute) c.volume = 0;

@@ -15,7 +15,7 @@ final class SteadyEffect implements GlEffect {
     // Gleiche Rechnung wie Steady.map()
     private static final String FRAGMENT = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
             + "in vec2 pos;\nout vec4 colour;\nuniform sampler2D tex;\nuniform mat3 rows[17];\n"
-            + "uniform vec4 bend;\nuniform vec4 lens;\nuniform vec4 view;\n" // lens: fx fy cx cy; view: Seitenverhaeltnis, Brennweite, Geradheit, Grenzwinkel
+            + "uniform vec4 bend;\nuniform vec4 lens;\nuniform vec4 view;\nuniform vec4 show;\n" // lens: fx fy cx cy; view: Seitenverhaeltnis, Brennweite, Geradheit, Grenzwinkel
             + "vec2 project(vec3 v) {\n"
             + "  float r = length(v.xy), a = atan(r, v.z), q = a * a;\n"
             + "  if (a > view.w) return vec2(-9.0);\n"
@@ -23,7 +23,8 @@ final class SteadyEffect implements GlEffect {
             + "  return v.xy * s * lens.xy + lens.zw;\n"
             + "}\n"
             + "void main() {\n"
-            + "  vec2 p = vec2(pos.x * view.x, -pos.y) / view.y;\n"
+            + "  vec2 at2 = pos * show.x;\n" // show: Uebersicht, Rand, Linienbreite quer und hoch
+            + "  vec2 p = vec2(at2.x * view.x, -at2.y) / view.y;\n"
             + "  float r = length(p), a = atan(view.z * r) / view.z;\n"
             + "  vec3 d = vec3(p * (r < 1e-6 ? 1.0 : sin(a) / r), cos(a));\n"
             + "  vec2 uv = vec2(0.5);\n"
@@ -33,19 +34,28 @@ final class SteadyEffect implements GlEffect {
             + "    uv = project(mix(rows[i] * d, rows[i + 1] * d, at - float(i)));\n"
             + "  }\n"
             + "  uv.y = 1.0 - uv.y;\n"
-            + "  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
+            + "  vec2 cut = abs(at2);\n"
+            + "  bool inside = cut.x <= 1.0 && cut.y <= 1.0, over = show.x > 1.0;\n"
+            + "  if (over && !inside && cut.x < 1.0 + show.z && cut.y < 1.0 + show.w) { colour = vec4(1.0, 0.76, 0.29, 1.0); return; }\n"
+            + "  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {\n"
+            + "    if (over || show.y < 0.5 || uv.x < -8.0) { colour = vec4(vec3(over ? 0.09 : 0.0), 1.0); return; }\n"
+            + "    uv = show.y < 1.5 ? clamp(uv, 0.001, 0.999) : 1.0 - abs(mod(uv, 2.0) - 1.0);\n" // strecken oder spiegeln
+            + "  }\n"
             + "  vec2 x = dFdx(uv) * 0.25, y = dFdy(uv) * 0.25;\n" // vier Proben je Punkt gegen Flimmern beim Verkleinern
             + "  colour = 0.25 * (texture(tex, uv + x + y) + texture(tex, uv + x - y) + texture(tex, uv - x + y) + texture(tex, uv - x - y));\n"
+            + "  if (over && !inside) colour.rgb *= 0.45;\n"
             + "  colour.a = 1.0;\n"
             + "}\n";
 
     private final Steady steady;
     private final long startUs, clipMs;
     private final double speed;
-    private final int width, height;
+    private final int width, height, edge;
+    private final float fov, overview;
 
     /** speed: Tempo, falls die Zeitstempel hier schon in Filmzeit umgerechnet sind, sonst 1. */
-    SteadyEffect(Steady steady, long startUs, long clipMs, double speed, int width, int height) {
+    SteadyEffect(Steady steady, long startUs, long clipMs, double speed, int width, int height, int fovPercent, int edge, float overview) {
+        fov = fovPercent / 100f; this.edge = edge; this.overview = overview;
         this.steady = steady; this.startUs = startUs; this.clipMs = clipMs; this.speed = speed; this.width = width; this.height = height;
     }
 
@@ -91,7 +101,8 @@ final class SteadyEffect implements GlEffect {
             GLES30.glUniformMatrix3fv(at("rows"), Steady.ROWS, false, steady.matrices(ms), 0);
             GLES30.glUniform4f(at("bend"), (float) l.k[0], (float) l.k[1], (float) l.k[2], (float) l.k[3]);
             GLES30.glUniform4f(at("lens"), (float) l.fx, (float) l.fy, (float) l.cx, (float) l.cy);
-            GLES30.glUniform4f(at("view"), width / (float) height, steady.focal(ms), (float) steady.straight, (float) l.limit);
+            GLES30.glUniform4f(at("view"), width / (float) height, steady.focal(ms) / fov, (float) steady.straight, (float) l.limit);
+            GLES30.glUniform4f(at("show"), overview, edge, 5f / width * overview, 5f / height * overview);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
             try { GlUtil.checkGlError(); } catch (GlUtil.GlException e) { throw new VideoFrameProcessingException(e, timeUs); }

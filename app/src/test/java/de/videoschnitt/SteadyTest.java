@@ -122,7 +122,7 @@ public class SteadyTest {
     @Test public void stabilisiert() throws IOException {
         Telemetry t = open(dji(240, 0));
         for (int level = 1; level <= 3; level++) for (double straight : new double[] {1, 0.6, 0.01}) {
-            Steady s = new Steady(t, t.lens, level, straight, 16 / 9.0, 4000);
+            Steady s = new Steady(t, t.lens, set(level * 30 - 5, straight), 16 / 9.0, 0, 4000);
             double worst = 0, zoom = 0;
             for (double[] p : new double[][] {{0, 0}, {1.2, 0.7}, {-1.5, -0.8}}) {
                 double[] a = null, b = null, ra = null, rb = null;
@@ -140,7 +140,7 @@ public class SteadyTest {
                 worst = Math.max(worst, calm / shaken);
             }
             System.out.printf("Stufe %d, gerade %.2f: Restzittern %.1f %%, Brennweite %.2f%n", level, straight, 100 * worst, zoom);
-            assertTrue("Restzittern " + worst, worst < (level == 1 ? 0.15 : 0.06));
+            assertTrue("Restzittern " + worst, worst < 0.1);
         }
     }
 
@@ -157,7 +157,7 @@ public class SteadyTest {
     @Test public void keinSchwarzerRand() throws IOException {
         Telemetry t = open(dji(240, 0));
         for (double aspect : new double[] {16 / 9.0, 9 / 16.0}) {
-            Steady s = new Steady(t, t.lens, 2, 1, aspect, 4000);
+            Steady s = new Steady(t, t.lens, set(50, 1), aspect, 0, 4000);
             for (double ms = 0; ms < 4000; ms += 33) for (double x = -1; x <= 1; x += 0.25) for (double y = -1; y <= 1; y += 0.25) {
                 double[] p = s.map(x * aspect, y, s.focal(ms), s.matrices(ms));
                 assertTrue(p != null && p[0] >= -0.003 && p[0] <= 1.003 && p[1] >= -0.003 && p[1] <= 1.003);
@@ -176,16 +176,52 @@ public class SteadyTest {
             System.arraycopy(Quat.rotation(0, 0, turn), 0, t.quats, 4 * i, 4);
         }
         Lens lens = new Lens("", 0.44, 0.78, 0.5, 0.5, K, 0);
-        Steady s = new Steady(t, lens, 3, 1, 16 / 9.0, 10000);
+        Steady s = new Steady(t, lens, set(80, 1), 16 / 9.0, 0, 10000);
         float rest = s.focal(500), most = 0;
         for (int ms = 0; ms < 10000; ms += 20) most = Math.max(most, s.focal(ms));
         System.out.println("Rolle: Zoom " + most / rest);
         assertTrue(most / rest < 2.3);
     }
 
+    static Steady.Settings set(int smooth, double straight) {
+        Steady.Settings s = new Steady.Settings();
+        s.smooth = smooth;
+        s.straight = (int) Math.round(straight * 100);
+        return s;
+    }
+
+    /** Teilbereich, fester Zoom und kein Zoom. */
+    @Test public void zoomArten() throws IOException {
+        Telemetry t = open(dji(240, 0));
+        Steady.Settings a = set(50, 1), b = set(50, 1), c = set(50, 1);
+        b.zoom = Steady.FIXED; c.zoom = Steady.NONE;
+        Steady all = new Steady(t, t.lens, a, 16 / 9.0, 0, 4000), fixed = new Steady(t, t.lens, b, 16 / 9.0, 1000, 3000), none = new Steady(t, t.lens, c, 16 / 9.0, 0, 4000);
+        assertEquals(fixed.focal(1200), fixed.focal(2800), 0);
+        assertTrue(fixed.focal(2000) > none.focal(2000) * 1.02);
+        assertEquals(none.rest, none.focal(2000), 1e-6);
+        Steady part = new Steady(t, t.lens, a, 16 / 9.0, 1000, 3000);
+        float[] x = all.matrices(2000), y = part.matrices(2000);
+        for (int i = 0; i < x.length; i++) assertEquals(x[i], y[i], 0.01);
+        assertEquals(all.focal(2000), part.focal(2000), 0.03);
+    }
+
+    /** Schief gehaltene Kamera: danach liegt der Horizont waagrecht, die Blickrichtung bleibt. */
+    @Test public void horizont() {
+        Telemetry t = new Telemetry();
+        t.upright = true;
+        double[] axes = {0.5, -0.5, -0.5, 0.5}, body = Quat.times(Quat.times(Quat.rotation(0, 0, 0.8), Quat.rotation(0, 0.3, 0)), Quat.rotation(0.5, 0, 0));
+        double[] q = Quat.times(body, axes), level = Steady.upright(q, 1);
+        double[] right = turn(level, 1, 0, 0), up = turn(level, 0, 1, 0), look = turn(level, 0, 0, -1), before = turn(q, 0, 0, -1);
+        assertEquals(0, right[2], 1e-9);
+        assertTrue(up[2] < -0.9); // z der Welt zeigt nach unten
+        for (int i = 0; i < 3; i++) assertEquals(before[i], look[i], 1e-9);
+        double[] same = Steady.upright(level, 1);
+        assertEquals(0, Quat.angle(level, same), 1e-6);
+    }
+
     @Test public void nurObjektiv() {
         Lens lens = new Lens("", 0.44, 0.78, 0.5, 0.5, K, 0);
-        Steady s = new Steady(null, lens, 0, 1, 16 / 9.0, 1000);
+        Steady s = new Steady(null, lens, set(0, 1), 16 / 9.0, 0, 1000);
         // Eine gerade Linie der Welt bleibt gerade: gleiche Blickrichtung wie eine Lochkamera
         double f = s.focal(0);
         double[] p = s.map(1, 0.5, f, s.matrices(0)), q = lens.project(1 / f, 0.5 / f, 1);

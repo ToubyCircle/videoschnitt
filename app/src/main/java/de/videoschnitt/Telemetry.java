@@ -26,6 +26,8 @@ final class Telemetry {
     Lens lens;
     /** Die Kamera hat schon selbst stabilisiert. */
     boolean stabilised;
+    /** Die Lage bezieht sich auf die Schwerkraft, der Horizont ist also bekannt. */
+    boolean upright;
 
     boolean hasMotion() { return times.length > 1; }
 
@@ -214,6 +216,7 @@ final class Telemetry {
         Dji(Telemetry out) { this.out = out; }
 
         void read(FileChannel file, Track t, boolean headOnly, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
+            out.upright = true;
             ByteBuffer first = Telemetry.read(file, t.offsets[0], t.sizes[0]);
             Field clip = field(first, 1);
             if (clip != null && clip.data != null) {

@@ -35,7 +35,7 @@ final class Media {
             boolean turned = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) != 0;
             try {
                 Telemetry t = turned ? null : Steadies.telemetry(c, clip.uri, true, p -> { }, () -> false);
-                if (t != null) { clip.camera = t.camera; clip.motion = t.hasMotion(); clip.ownLens = t.lens != null; clip.inCamera = t.stabilised; }
+                if (t != null) { clip.camera = t.camera; clip.motion = t.hasMotion(); clip.ownLens = t.lens != null; clip.inCamera = t.stabilised; clip.upright = t.upright; }
             } catch (IOException | RuntimeException e) { android.util.Log.w("videoschnitt", "Lagedaten", e); }
             return clip;
         }
@@ -45,7 +45,8 @@ final class Media {
         try (MediaMetadataRetriever r = open(c, uri)) {
             Project.Music m = new Project.Music();
             m.uri = uri.toString();
-            m.name = name(c, uri);
+            Tracks own = Tracks.of(m.uri);
+            m.name = own != null ? own.title : name(c, uri);
             m.sourceMs = number(r, MediaMetadataRetriever.METADATA_KEY_DURATION);
             if (m.sourceMs < 1000 || r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == null) throw new IOException("Kein Ton");
             return m;
@@ -64,6 +65,7 @@ final class Media {
     }
 
     static boolean readable(Context c, String uri) {
+        if (Tracks.of(uri) != null) return true;
         try (android.os.ParcelFileDescriptor f = c.getContentResolver().openFileDescriptor(Uri.parse(uri), "r")) {
             return f != null;
         } catch (IOException | RuntimeException e) { return false; }
@@ -167,7 +169,8 @@ final class Media {
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
             }
             if (analyzer == null) throw new IOException("Kein Ton");
-            return analyzer.finish();
+            Tracks own = Tracks.of(uri);
+            return own != null ? analyzer.finish().onGrid(own.bpm) : analyzer.finish();
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw new IOException("Musik nicht lesbar", e);
         } finally {

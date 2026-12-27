@@ -72,7 +72,7 @@ public class CutTest {
         Beats b = song(120, 0.2, 60, 44100, 0);
         List<AutoCut.Source> src = Arrays.asList(new AutoCut.Source(0, 120000, scenes(120, 60, 100)), new AutoCut.Source(5000, 40000, scenes(40, 10, 20)));
         for (int pace : new int[] {2, 4, 8}) {
-            List<AutoCut.Piece> p = AutoCut.cut(b, b.firstDownbeat, 30000, pace, src);
+            List<AutoCut.Piece> p = AutoCut.cut(b, b.firstDownbeat, 30000, pace, false, src);
             long at = b.times[b.firstDownbeat], from = at;
             long[] last = {0, 5000};
             int prev = 0;
@@ -87,23 +87,51 @@ public class CutTest {
             assertEquals(1, prev);
             assertTrue("Laenge " + (at - from), at - from > 25000 && at - from <= 30040);
         }
-        assertTrue(AutoCut.cut(b, 0, 30000, 2, src).size() > AutoCut.cut(b, 0, 30000, 8, src).size());
+        assertTrue(AutoCut.cut(b, 0, 30000, 2, false, src).size() > AutoCut.cut(b, 0, 30000, 8, false, src).size());
     }
 
     @Test public void bevorzugtBewegteStellen() {
         Beats b = song(120, 0.2, 60, 44100, 0);
-        List<AutoCut.Piece> p = AutoCut.cut(b, 0, 10000, 4, Collections.singletonList(new AutoCut.Source(0, 100000, scenes(100, 20, 80))));
+        List<AutoCut.Piece> p = AutoCut.cut(b, 0, 10000, 4, false, Collections.singletonList(new AutoCut.Source(0, 100000, scenes(100, 20, 80))));
         int good = 0;
         for (AutoCut.Piece x : p) if (x.startMs >= 20000 && x.startMs + x.durationMs <= 80000) good++;
         assertTrue(good + " von " + p.size(), good >= p.size() - 1);
     }
 
+    @Test public void beschleunigtAufSchlaegen() {
+        Beats b = song(120, 0, 60, 44100, 20); // wird nach 20 Sekunden laut
+        for (int seconds : new int[] {200, 42}) {
+            List<AutoCut.Source> src = Collections.singletonList(new AutoCut.Source(0, seconds * 1000L, scenes(seconds, 0, seconds)));
+            List<AutoCut.Piece> p = AutoCut.cut(b, 0, 40000, 4, true, src);
+            long at = b.times[0], end = 0;
+            int fast = 0;
+            for (AutoCut.Piece x : p) {
+                at += x.durationMs;
+                assertTrue(Arrays.binarySearch(b.times, at) >= 0);
+                assertTrue(x.startMs >= end);
+                end = x.startMs + x.sourceMs();
+                if (x.speed > 1) fast++;
+            }
+            assertTrue(end <= seconds * 1000L);
+            assertTrue("Filmlaenge", at - b.times[0] > 35000);
+            System.out.println(seconds + " s Material: " + p.size() + " Teile, davon schnell " + fast);
+            assertTrue(seconds < 100 || fast >= 3);
+        }
+    }
+
+    @Test public void festesRaster() {
+        Beats b = song(174, 0, 40, 44100, 0).onGrid(174);
+        assertEquals(0, b.times[0]);
+        assertEquals(Math.round(100 * 60000 / 174.0), b.times[100]);
+        assertTrue(b.isDownbeat(100));
+    }
+
     @Test public void wenigMaterial() {
         Beats b = song(120, 0.2, 30, 44100, 0);
-        List<AutoCut.Piece> p = AutoCut.cut(b, 0, 60000, 4, Collections.singletonList(new AutoCut.Source(0, 5000, scenes(5, 0, 5))));
+        List<AutoCut.Piece> p = AutoCut.cut(b, 0, 60000, 4, false, Collections.singletonList(new AutoCut.Source(0, 5000, scenes(5, 0, 5))));
         assertFalse(p.isEmpty());
         for (AutoCut.Piece x : p) assertTrue(x.startMs + x.durationMs <= 5000);
-        assertTrue(AutoCut.cut(b, 0, 60000, 4, Collections.singletonList(new AutoCut.Source(0, 300, scenes(1, 0, 1)))).isEmpty());
+        assertTrue(AutoCut.cut(b, 0, 60000, 4, false, Collections.singletonList(new AutoCut.Source(0, 300, scenes(1, 0, 1)))).isEmpty());
     }
 
     @Test public void richtetSchnitteAus() {

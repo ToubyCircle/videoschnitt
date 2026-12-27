@@ -8,8 +8,12 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 
 - **Clips:** kürzen (Griffe an der Zeitleiste), teilen, kopieren, verschieben, löschen; jeder Schritt lässt sich rückgängig machen
 - **Zum Takt schneiden:** findet Tempo und Taktanfänge eines Liedes, sucht in den Videos die Stellen mit viel Bewegung und legt alle Schnitte auf die Schläge. In lauten Teilen wird schneller geschnitten, in leisen ruhiger
+- **Tempowechsel:** beschleunigt beim Taktschnitt auf Wunsch einzelne Teile, etwa auf einen Höhepunkt zu; alle Wechsel liegen auf Schlägen. Von Hand geht es für ganze Clips oder ein Stück ab der weissen Linie
+- **Musik:** sechs mitgelieferte Stücke oder eigene Dateien
 - **Nur ausrichten:** rückt eigene Schnitte auf den nächsten Schlag
 - **Stabilisieren:** liest die Lagedaten der Kamera aus der Videodatei, beruhigt damit das Bild und gleicht das Verziehen durch das zeilenweise Auslesen des Sensors aus. Für DJI (O3, O4, O4 Pro, Action, Avata, Neo) und GoPro ab HERO5
+  - Einstellbar sind Glättung, waagrechter Horizont (DJI), Zoom (laufend, fest, aus) und seine Grenze, Sichtfeld, Ränder, Rolling Shutter und Zeitversatz
+  - Die Übersicht zeigt um den Bildausschnitt herum, was abgeschnitten wird
 - **Entzerren:** rechnet die Fischaugen-Verzerrung heraus, bei der O4 mit den Objektivdaten aus dem Video, sonst mit einem von rund 6900 Profilen. Das geht auch ohne Lagedaten
 - **Übergänge:** Blitz, über Schwarz, Zoom, Drehung
 - **Tempo** von 0,25× bis 8×, **Text**, **Filter**, Lautstärke von Originalton und Musik
@@ -35,6 +39,10 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - `MainActivity.java`, `TimelineView.java`: Oberfläche
 
 Jeder Push auf `main` baut die APK, testet sie im Emulator und veröffentlicht sie unter Releases. Der Signaturschlüssel liegt nur im GitHub-Secret `SIGNATUR`, nicht im Repo.
+
+## Musik
+
+Sturzflug, Abendlicht, Neonkurve, Nachtflug, Gipfel und Sonntag sind eigens für diese App komponiert und werden vollständig von `tools/musik.py` berechnet. Es stecken keine fremden Aufnahmen darin.
 
 ## Quellen
 

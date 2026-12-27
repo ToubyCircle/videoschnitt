@@ -15,6 +15,16 @@ final class Quat {
         return new double[] {q[0] / n, q[1] / n, q[2] / n, q[3] / n};
     }
 
+    /** Quaternion zu einer Drehmatrix, zeilenweise. */
+    static double[] of(double a, double b, double c, double d, double e, double f, double g, double h, double i) {
+        double t = a + e + i;
+        if (t > 0) { double s = 2 * Math.sqrt(t + 1); return unit(new double[] {s / 4, (h - f) / s, (c - g) / s, (d - b) / s}); }
+        if (a > e && a > i) { double s = 2 * Math.sqrt(1 + a - e - i); return unit(new double[] {(h - f) / s, s / 4, (b + d) / s, (c + g) / s}); }
+        if (e > i) { double s = 2 * Math.sqrt(1 + e - a - i); return unit(new double[] {(c - g) / s, (b + d) / s, s / 4, (f + h) / s}); }
+        double s = 2 * Math.sqrt(1 + i - a - e);
+        return unit(new double[] {(d - b) / s, (c + g) / s, (f + h) / s, s / 4});
+    }
+
     static double[] inverse(double[] q) { return new double[] {q[0], -q[1], -q[2], -q[3]}; }
 
     /** Drehung um den Vektor, dessen Laenge der Winkel ist. */
