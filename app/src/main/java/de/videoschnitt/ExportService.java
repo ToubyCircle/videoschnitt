@@ -73,10 +73,10 @@ public class ExportService extends Service {
         Project p = Project.load(this);
         new Thread(() -> {
             Steadies.prepare(this, p, x -> { }, () -> gone || state != RUNNING);
-            handler.post(() -> {
+            handler.postDelayed(() -> {
                 if (gone || state != RUNNING) return;
                 try { run(p, side, fps); } catch (RuntimeException e) { fail(e); }
-            });
+            }, 800); // die Vorschau gibt ihre Decoder im Hintergrund frei
         }).start();
         return START_NOT_STICKY;
     }
