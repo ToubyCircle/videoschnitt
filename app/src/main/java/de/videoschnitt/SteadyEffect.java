@@ -34,6 +34,7 @@ final class SteadyEffect implements GlEffect {
             + "    uv = project(mix(rows[i] * d, rows[i + 1] * d, at - float(i)));\n"
             + "  }\n"
             + "  uv.y = 1.0 - uv.y;\n"
+            + "  vec2 x = clamp(dFdx(uv), -0.02, 0.02) * 0.25, y = clamp(dFdy(uv), -0.02, 0.02) * 0.25;\n" // vor jeder Verzweigung, sonst am Rand unbestimmt
             + "  vec2 cut = abs(at2);\n"
             + "  bool inside = cut.x <= 1.0 && cut.y <= 1.0, over = show.x > 1.0;\n"
             + "  if (over && !inside && cut.x < 1.0 + show.z && cut.y < 1.0 + show.w) { colour = vec4(1.0, 0.76, 0.29, 1.0); return; }\n"
@@ -41,7 +42,7 @@ final class SteadyEffect implements GlEffect {
             + "    if (over || show.y < 0.5 || uv.x < -8.0) { colour = vec4(vec3(over ? 0.09 : 0.0), 1.0); return; }\n"
             + "    uv = show.y < 1.5 ? clamp(uv, 0.001, 0.999) : 1.0 - abs(mod(uv, 2.0) - 1.0);\n" // strecken oder spiegeln
             + "  }\n"
-            + "  vec2 x = dFdx(uv) * 0.25, y = dFdy(uv) * 0.25;\n" // vier Proben je Punkt gegen Flimmern beim Verkleinern
+            // vier Proben je Punkt gegen Flimmern beim Verkleinern
             + "  colour = 0.25 * (texture(tex, uv + x + y) + texture(tex, uv + x - y) + texture(tex, uv - x + y) + texture(tex, uv - x - y));\n"
             + "  if (over && !inside) colour.rgb *= 0.45;\n"
             + "  colour.a = 1.0;\n"

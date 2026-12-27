@@ -19,15 +19,21 @@ final class TextEffect implements GlEffect {
             + "uniform vec4 look;\n"   // Massstab, Deckkraft, sichtbarer Anteil der Buchstaben, Stoerung
             + "uniform vec4 paint;\n"  // Farbe, 1 fuer Video im Text
             + "uniform float aspect;\n"
-            + "vec4 at(vec2 m) { return any(lessThan(m, vec2(0.0))) || any(greaterThan(m, vec2(1.0))) ? vec4(0.0) : texture(ink, m); }\n"
+            // Die Verkleinerungsstufe kommt immer aus gx und gy. Ueberliesse man sie texture(), waere sie am Rand des Textfelds
+            // auf vielen Grafikchips unbestimmt, und dort erschiene ein feiner Rahmen.
+            + "vec2 gx, gy;\n"
+            + "vec4 at(vec2 m) { vec2 e = smoothstep(vec2(0.0), vec2(0.004), m) * smoothstep(vec2(1.0), vec2(0.996), m);\n"
+            + "  return textureGrad(ink, clamp(m, 0.0, 1.0), gx, gy) * e.x * e.y; }\n"
             + "void main() {\n"
             + "  vec4 video = texture(film, pos * 0.5 + 0.5);\n"
             + "  colour = vec4(video.rgb, 1.0);\n"
-            + "  if (look.y <= 0.0) return;\n"
             + "  vec2 s = vec2(pos.x * aspect, -pos.y) * 0.5;\n"
             + "  vec2 m = ((s - move.zw) / look.x + move.xy - rect.xy) / rect.zw + 0.5;\n"
+            + "  gx = dFdx(m); gy = dFdy(m);\n"
+            + "  if (look.y <= 0.0) return;\n"
             + "  if (paint.a > 0.5) {\n"
-            + "    float d = at(m).a - 0.5, w = max(fwidth(d) * 0.7, 0.0005);\n"
+            // Das Abstandsfeld steigt je Bildpunkt der Textur um 0.5 / 32, daraus folgt die Breite der Kante
+            + "    float d = at(m).a - 0.5, w = max(length(vec2(gx.x, gy.x)) * float(textureSize(ink, 0).x) * 0.011, 0.0005);\n"
             + "    vec3 cut = mix(paint.rgb, video.rgb, smoothstep(-w, w, d));\n"
             + "    colour.rgb = mix(video.rgb, cut, look.y);\n"
             + "    return;\n"

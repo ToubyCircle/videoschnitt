@@ -1190,11 +1190,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         replace.setChecked(only == null);
         if (project.clips.isEmpty()) box.removeView(replace);
         new AlertDialog.Builder(this).setTitle("In den Schnitt übernehmen").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            boolean wantedOnly = what.getCheckedRadioButtonId() != 0;
             List<Project.Clip> made = new ArrayList<>();
             for (Project.Clip m : project.material) {
                 if (single.isChecked() && only != null && m != only) continue;
                 for (Parts.Part p : project.parts(m)) {
-                    if (p.kind == Parts.BANNED || p.kind == Parts.FREE && what.getCheckedRadioButtonId() == 1 || p.to - p.from < 100) continue;
+                    if (p.kind == Parts.BANNED || p.kind == Parts.FREE && wantedOnly || p.to - p.from < 100) continue;
                     Project.Clip c = m.copy();
                     c.startMs = p.from;
                     c.endMs = p.to;
