@@ -41,7 +41,7 @@ final class Lettering {
         paint.setTypeface(FACES[Math.max(0, Math.min(FACES.length - 1, t.font))]);
         paint.setColor(0xFFFFFFFF);
         // Gemessen wird in Tausendsteln der Bildhoehe
-        float size = 1000 * small * 0.085f, room = 1000 * aspect * 0.92f;
+        float size = 1000 * small * 0.1f, room = 1000 * aspect * 0.92f;
         if (t.cutout()) {
             paint.setTextSize(100);
             float widest = 1;
@@ -86,10 +86,11 @@ final class Lettering {
         }
         float[] focus = distance == null || zone == null ? new float[] {width / 2f, height / 2f, 1} : Shape.deepest(distance, width, height, zone[0], zone[1], zone[2], zone[3]);
 
+        float[] edge = distance == null ? null : Shape.smooth(distance, width, height);
         pixels = ByteBuffer.allocateDirect(4 * width * height);
         for (int i = 0; i < width * height; i++) {
             pixels.put(cover[i]).put(order[i]).put(shade[i]);
-            pixels.put((byte) (distance == null ? 0 : Math.max(0, Math.min(255, Math.round(127.5f + 127.5f * distance[i] / Shape.SPREAD)))));
+            pixels.put((byte) (edge == null ? 0 : Math.max(0, Math.min(255, Math.round(127.5f + 127.5f * edge[i] / Shape.SPREAD)))));
         }
         pixels.flip();
         w = width / scale / 1000;

@@ -20,7 +20,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
   - Einstellbar sind Glättung, waagrechter Horizont (DJI), Zoom (laufend, fest, aus) und seine Grenze, Sichtfeld, Ränder, Rolling Shutter und Zeitversatz
   - Die Übersicht zeigt um den Bildausschnitt herum, was abgeschnitten wird
 - **Entzerren:** rechnet die Fischaugen-Verzerrung heraus, bei der O4 mit den Objektivdaten aus dem Video, sonst mit einem von rund 6900 Profilen. Das geht auch ohne Lagedaten
-- **Übergänge:** Blitz, über Schwarz, Zoom, Drehung, Schwenks, Bildstörung, Rütteln, warmes Licht, Unschärfe
+- **Übergänge:** 26 Stück mit Bewegungsunschärfe, darunter Drehung, Hineindrehen, Schwenks, Zoom durch das Bild, Würfel, Kacheln, Tor, Zerfliessen, Strudel und Blitz. Übergänge und Filter zeigen bei der Auswahl eine Vorschau mit Bildern aus dem eigenen Film
 - **Tempo** von 0,25× bis 8×, **Text**, **Filter**, Lautstärke von Originalton und Musik
 - **Formate:** 16:9, 9:16, 1:1 und 4:3; Export von 720p bis 4K nach `Movies/Videoschnitt`
 

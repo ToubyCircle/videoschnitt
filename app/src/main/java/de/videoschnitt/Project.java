@@ -12,8 +12,11 @@ final class Project {
     static final String[] FORMATS = {"Quer 16:9", "Hoch 9:16", "Quadrat 1:1", "Klassisch 4:3"};
     static final int[][] RATIOS = {{16, 9}, {9, 16}, {1, 1}, {4, 3}};
     static final String[] FILTERS = {"Original", "Kräftig", "Warm", "Kühl", "Kino", "Heller", "Schwarz-Weiss"};
-    static final String[] TRANSITIONS = {"Harter Schnitt", "Blitz", "Über Schwarz", "Zoom", "Drehung", "Schwenk seitlich", "Schwenk nach oben", "Bildstörung", "Rütteln", "Warmes Licht", "Unschärfe"};
-    static final int CUT = 0, FLASH = 1, BLACK = 2, ZOOM = 3, SPIN = 4, WHIP = 5, WHIP_UP = 6, GLITCH = 7, SHAKE = 8, LIGHT = 9, BLUR = 10;
+    static final String[] TRANSITIONS = {"Harter Schnitt", "Blitz", "Über Schwarz", "Hineinzoomen", "Drehung", "Schwenk seitlich", "Schwenk nach oben", "Bildstörung", "Rütteln",
+        "Warmes Licht", "Unschärfe", "Überblenden", "Hineindrehen", "Durch das Bild", "Herauszoomen", "Rolle", "Schieben", "Würfel", "Kreis", "Tor", "Streifen", "Kacheln", "Diagonale",
+        "Zerfliessen", "Strudel", "Verpixeln", "Drehzoom"};
+    static final int CUT = 0, FLASH = 1, BLACK = 2, ZOOM = 3, SPIN = 4, WHIP = 5, WHIP_UP = 6, GLITCH = 7, SHAKE = 8, LIGHT = 9, BLUR = 10, FADE = 11, TURN_IN = 12, THROUGH = 13,
+        ZOOM_OUT = 14, ROLL = 15, PUSH = 16, CUBE = 17, CIRCLE = 18, DOORS = 19, STRIPES = 20, TILES = 21, DIAGONAL = 22, MELT = 23, SWIRL = 24, PIXELS = 25, SPIN_ZOOM = 26;
     static final String[] PLACES = {"Unten", "Mitte", "Oben"};
 
     static final class Clip {
@@ -56,7 +59,7 @@ final class Project {
             c.uri = o.getString("uri"); c.name = o.getString("name");
             c.sourceMs = o.getLong("source"); c.startMs = o.getLong("start"); c.endMs = o.getLong("end");
             c.speed = (float) o.getDouble("speed"); c.fps = (float) o.getDouble("fps"); c.volume = o.getInt("volume");
-            c.filter = o.getInt("filter"); c.transition = o.getInt("transition");
+            c.filter = o.getInt("filter"); c.transition = Math.max(0, Math.min(TRANSITIONS.length - 1, o.getInt("transition")));
             c.auto = o.getBoolean("auto");
             // Bis Version 1.4 gab es nur Stufen
             int level = o.optInt("steady"), look = o.optInt("look");

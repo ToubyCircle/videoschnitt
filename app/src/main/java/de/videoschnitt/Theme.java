@@ -4,15 +4,19 @@ package de.videoschnitt;
 /** Ein Stil fuer Uebergaenge und Titel, damit im ganzen Film alles zusammenpasst. */
 enum Theme {
     // Uebergaenge: bei Hoehepunkten, bei neuen Abschnitten, dazwischen alle zwei Takte
-    ACTION("Action", "Blitze, Schwenks und Zooms", new int[] {Project.FLASH, Project.ZOOM}, new int[] {Project.WHIP, Project.WHIP_UP, Project.ZOOM}, new int[] {Project.SHAKE, Project.WHIP},
+    ACTION("Action", "Schnelle Schwenks, Drehzooms und Blitze", new int[] {Project.SPIN_ZOOM, Project.FLASH, Project.ZOOM}, new int[] {Project.WHIP, Project.ROLL, Project.WHIP_UP}, new int[] {Project.ZOOM, Project.WHIP, Project.SHAKE},
             Project.Text.ZOOM_IN, 1, 0, 1),
-    FLOW("Schwung", "Drehungen und weiche Zooms", new int[] {Project.SPIN, Project.ZOOM}, new int[] {Project.ZOOM, Project.SPIN, Project.WHIP}, new int[] {Project.ZOOM, Project.CUT},
+    FLOW("Schwung", "Drehungen und weiche Zooms", new int[] {Project.TURN_IN, Project.SPIN_ZOOM}, new int[] {Project.SPIN, Project.SWIRL, Project.ZOOM_OUT}, new int[] {Project.ZOOM, Project.SPIN},
             Project.Text.FLY, 2, 0, 0),
-    CINEMA("Kino", "Abblenden und warmes Licht", new int[] {Project.LIGHT, Project.BLACK}, new int[] {Project.BLACK, Project.LIGHT}, new int[] {Project.CUT},
+    CINEMA("Kino", "Abblenden, Überblenden und warmes Licht", new int[] {Project.LIGHT, Project.BLACK}, new int[] {Project.BLACK, Project.FADE}, new int[] {Project.FADE, Project.CUT},
             Project.Text.CUTOUT, 3, 1, 1),
-    GLITCH("Störung", "Bildstörungen und Farbversatz", new int[] {Project.GLITCH, Project.FLASH}, new int[] {Project.GLITCH, Project.SHAKE}, new int[] {Project.GLITCH, Project.CUT},
+    GLITCH("Störung", "Bildstörungen, Pixel und Farbversatz", new int[] {Project.GLITCH, Project.FLASH}, new int[] {Project.PIXELS, Project.GLITCH, Project.STRIPES}, new int[] {Project.GLITCH, Project.SHAKE},
             Project.Text.GLITCH, 4, 7, 0),
-    DREAM("Traum", "Unschärfe und Licht", new int[] {Project.LIGHT, Project.BLUR}, new int[] {Project.BLUR, Project.LIGHT}, new int[] {Project.BLUR, Project.CUT},
+    SHOW("Show", "Würfel, Kacheln und Tore", new int[] {Project.CUBE, Project.TURN_IN}, new int[] {Project.DOORS, Project.TILES, Project.CIRCLE}, new int[] {Project.PUSH, Project.DIAGONAL, Project.STRIPES},
+            Project.Text.POP, 1, 2, 0),
+    TRAVEL("Reise", "Durch das Bild hindurch in die nächste Szene", new int[] {Project.THROUGH, Project.LIGHT}, new int[] {Project.THROUGH, Project.CIRCLE}, new int[] {Project.ZOOM, Project.DIAGONAL},
+            Project.Text.CUTOUT, 1, 1, 1),
+    DREAM("Traum", "Unschärfe, Zerfliessen und Licht", new int[] {Project.LIGHT, Project.MELT}, new int[] {Project.BLUR, Project.MELT, Project.SWIRL}, new int[] {Project.FADE, Project.BLUR},
             Project.Text.FADE, 5, 0, 0),
     CLEAN("Schlicht", "Harte Schnitte, nur bei Höhepunkten ein Blitz", new int[] {Project.FLASH}, new int[] {Project.CUT}, new int[] {Project.CUT},
             Project.Text.POP, 0, 0, 0),
@@ -31,6 +35,14 @@ enum Theme {
     }
 
     void style(Project.Text t) { t.effect = effect; t.font = font; t.colour = colour; if (opener == 1) t.place = 1; }
+
+    /** Alle Uebergaenge dieses Themes, fuer die Vorschau. */
+    int[] all() {
+        java.util.LinkedHashSet<Integer> out = new java.util.LinkedHashSet<>();
+        for (int[] list : new int[][] {strong, section, bar}) for (int t : list) if (t != Project.CUT) out.add(t);
+        if (out.isEmpty()) out.add(Project.CUT);
+        return out.stream().mapToInt(i -> i).toArray();
+    }
 
     static Theme of(int i) { return values()[Math.max(0, Math.min(values().length - 1, i))]; }
 

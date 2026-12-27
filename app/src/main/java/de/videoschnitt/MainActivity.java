@@ -296,9 +296,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool("Löschen", () -> { project.clips.remove(selected); selected = -1; changed(); });
             tool("Stabilisieren", this::openPanel);
             tool("Tempo", this::askSpeed);
-            tool("Filter", () -> choose("Filter", Project.FILTERS, clip().filter, (i, all) -> each(all, c -> c.filter = i)));
+            tool("Filter", () -> openTiles(this::fillFilters));
             tool("Markieren", () -> { selected = -1; markFrom = position; refresh(); });
-            if (selected > 0) tool("Übergang", () -> choose("Übergang am Anfang des Clips", Project.TRANSITIONS, clip().transition, (i, all) -> each(all, c -> c.transition = i)));
+            if (selected > 0) tool("Übergang", () -> openTiles(this::fillTransitions));
             tool("Ton", this::askVolume);
             tool("Ton ablösen", this::detach);
             tool("Kopieren", () -> { project.clips.add(selected + 1, clip().copy()); selected++; changed(); });
@@ -480,7 +480,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     }
 
     @Override public void onBackPressed() {
-        if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); } else super.onBackPressed();
+        if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); }
+        else if (selected >= 0 || picked != null || markFrom >= 0) { selected = -1; picked = null; markFrom = -1; refresh(); }
+        else super.onBackPressed();
     }
 
     @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
@@ -607,17 +609,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         changed();
     }
 
-    private interface Choice { void take(int index, boolean all); }
-
-    private void choose(String title, String[] names, int current, Choice choice) {
-        int[] pick = {current};
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(title)
-                .setSingleChoiceItems(names, current, (d, i) -> pick[0] = i)
-                .setPositiveButton("Übernehmen", (d, w) -> choice.take(pick[0], false)).setNegativeButton("Abbrechen", null);
-        if (project.clips.size() > 1) b.setNeutralButton("Für alle Clips", (d, w) -> choice.take(pick[0], true));
-        b.show();
-    }
-
     private void askSpeed() {
         String[] names = new String[SPEEDS.length];
         int now = 3;
@@ -672,6 +663,82 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         c.speed = speed;
         changed();
+    }
+
+    // ---------- Filter und Uebergaenge ----------
+
+    private String tileKey = "";
+    private android.graphics.Bitmap tileAfter;
+    private android.graphics.Bitmap[][] tileMoves;
+
+    /** Holt je ein Bild vom Ende des vorigen und vom Anfang dieses Clips und zeigt damit die Auswahl. */
+    private void openTiles(Runnable fill) {
+        show(fill);
+        refresh();
+        tileImages(selected, () -> { if (panelFill == fill) fillPanel(); });
+    }
+
+    private void tileImages(int index, Runnable done) {
+        if (project.clips.isEmpty()) return;
+        Project.Clip b = project.clips.get(Math.max(0, Math.min(index, project.clips.size() - 1))), a = index > 0 ? project.clips.get(index - 1) : b;
+        String key = a.uri + a.endMs + "|" + b.uri + b.startMs;
+        if (key.equals(tileKey)) { done.run(); return; }
+        long endA = Math.max(a.startMs, a.endMs - 300), startB = Math.min(b.endMs, b.startMs + 500);
+        String uriA = a.uri, uriB = b.uri;
+        worker.execute(() -> {
+            android.graphics.Bitmap x = null, y = null;
+            try (android.media.MediaMetadataRetriever m = Media.open(this, Uri.parse(uriA))) { x = Media.frame(m, endA, 320, 320); } catch (IOException e) { Log.w("videoschnitt", "Vorschaubild", e); }
+            try (android.media.MediaMetadataRetriever m = Media.open(this, Uri.parse(uriB))) { y = Media.frame(m, startB, 320, 320); } catch (IOException e) { Log.w("videoschnitt", "Vorschaubild", e); }
+            android.graphics.Bitmap after = y;
+            android.graphics.Bitmap[][] moves = null;
+            if (x != null && y != null) try { moves = TransitionEffect.previews(x, y, 192, 108, Project.TRANSITIONS.length); }
+            catch (androidx.media3.common.VideoFrameProcessingException | RuntimeException e) { Log.w("videoschnitt", "Vorschau der Übergänge", e); }
+            android.graphics.Bitmap[][] ready = moves;
+            Log.i("videoschnitt", "Kacheln bereit " + (ready == null ? 0 : ready.length));
+            runOnUiThread(() -> { if (isDestroyed()) return; tileMoves = ready; tileAfter = after; tileKey = key; done.run(); });
+        });
+    }
+
+    /** Eine Reihe von Kacheln mit Namen darunter. */
+    private void tiles(String[] names, int now, boolean moving, IntConsumer done) {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        View current = null;
+        for (int i = 0; i < names.length; i++) {
+            int index = i;
+            LinearLayout one = column();
+            one.setPadding(0, 0, dp(8), 0);
+            one.addView(new EffectTile(this, tileAfter, moving && tileMoves != null ? new android.graphics.Bitmap[][] {tileMoves[i]} : null, moving ? 0 : i, i == now));
+            TextView name = label(names[i], 13);
+            name.setGravity(Gravity.CENTER);
+            name.setWidth(dp(112));
+            name.setLines(2);
+            if (i == now) { name.setTextColor(getColor(R.color.accent)); current = one; }
+            one.addView(name);
+            one.setContentDescription(names[i]);
+            one.setOnClickListener(v -> done.accept(index));
+            row.addView(one);
+        }
+        scroll.addView(row);
+        panel.addView(scroll);
+        View target = current;
+        if (target != null) scroll.post(() -> scroll.scrollTo(Math.max(0, target.getLeft() - dp(60)), 0));
+    }
+
+    private void fillFilters() {
+        if (selected < 0) return;
+        head("Filter");
+        tiles(Project.FILTERS, clip().filter, false, i -> { clip().filter = i; settle(); });
+        if (project.clips.size() > 1) panel.addView(button("Für alle Clips übernehmen", v -> { int i = clip().filter; for (Project.Clip c : project.clips) c.filter = i; settle(); toast("Filter gilt für alle Clips"); }));
+    }
+
+    private void fillTransitions() {
+        if (selected < 1) return;
+        head("Übergang am Anfang des Clips");
+        tiles(Project.TRANSITIONS, clip().transition, true, i -> { clip().transition = i; position = Math.max(0, project.startOf(selected) - 900); playNext = true; settle(); });
+        panel.addView(button("Nochmals abspielen", v -> { position = Math.max(0, project.startOf(selected) - 900); playNext = true; load(); }));
+        panel.addView(button("Für alle Schnitte übernehmen", v -> { int i = clip().transition; for (int k = 1; k < project.clips.size(); k++) project.clips.get(k).transition = i; settle(); toast("Übergang gilt für alle Schnitte"); }));
     }
 
     // ---------- Stabilisieren ----------
@@ -1015,10 +1082,39 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     }
 
     private void pickTheme(int now, IntConsumer done) {
-        Theme[] all = Theme.values();
-        CharSequence[] names = new CharSequence[all.length];
-        for (int i = 0; i < all.length; i++) names[i] = twoLines(all[i].title, all[i].about);
-        new AlertDialog.Builder(this).setTitle("Theme für Übergänge und Titel").setSingleChoiceItems(names, now, (d, i) -> { d.dismiss(); done.accept(i); }).setNegativeButton("Abbrechen", null).show();
+        LinearLayout box = column();
+        box.setPadding(dp(16), dp(8), dp(8), 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Theme für Übergänge und Titel").setView(scroll).setNegativeButton("Abbrechen", null).create();
+        Runnable fill = () -> {
+            box.removeAllViews();
+            Theme[] all = Theme.values();
+            for (int i = 0; i < all.length; i++) {
+                int index = i;
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(5), 0, dp(5));
+                row.addView(new EffectTile(this, tileAfter, moves(all[i]), 0, i == now));
+                TextView name = label("", 16);
+                name.setText(twoLines(all[i].title, all[i].about));
+                name.setPadding(dp(12), 0, dp(4), 0);
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                row.setOnClickListener(v -> { d.dismiss(); done.accept(index); });
+                box.addView(row);
+            }
+        };
+        fill.run();
+        d.show();
+        tileImages(project.clips.size() > 1 ? 1 : 0, () -> { if (d.isShowing()) fill.run(); });
+    }
+
+    private android.graphics.Bitmap[][] moves(Theme t) {
+        if (tileMoves == null) return null;
+        int[] all = t.all();
+        android.graphics.Bitmap[][] out = new android.graphics.Bitmap[all.length][];
+        for (int i = 0; i < all.length; i++) out[i] = tileMoves[all[i]];
+        return out;
     }
 
     private static CharSequence twoLines(String title, String about) {

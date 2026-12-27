@@ -39,12 +39,15 @@ final class Film {
     static Composition build(Project p, int shortSide, int maxFps, boolean export, float overview, Project.Clip shown) {
         int[] size = size(p, shortSide);
         long[] beats = p.beatsInFilm();
+        TransitionEffect.Handoff enter = null;
         List<EditedMediaItem> videos = new ArrayList<>();
         long at = 0;
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c), c == shown ? overview : 1, p.texts, beats));
+            TransitionEffect.Handoff leave = TransitionEffect.mixes(next) ? new TransitionEffect.Handoff() : null;
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c), c == shown ? overview : 1, p.texts, beats, enter, leave));
+            enter = leave;
             at += c.durationMs();
         }
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
@@ -93,7 +96,7 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, float overview, List<Project.Text> texts, long[] beats) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, float overview, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
@@ -116,7 +119,7 @@ final class Film {
             float[] m = filter(c.filter);
             video.add((RgbMatrix) (t, hdr) -> m);
         }
-        if (in != Project.CUT || TransitionEffect.leads(out)) video.add(new TransitionEffect(startUs, endUs, in, out));
+        if (in != Project.CUT || TransitionEffect.leads(out) || leave != null) video.add(new TransitionEffect(startUs, endUs, in, out, enter, leave));
         if (overview <= 1) for (Project.Text t : texts)
             if (!t.text.trim().isEmpty() && t.atMs * 1000 < endUs && (t.atMs + t.durationMs) * 1000 > startUs) video.add(new TextEffect(t, beats, size[0], size[1]));
         return b.setEffects(new Effects(audio, video)).build();

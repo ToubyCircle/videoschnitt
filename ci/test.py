@@ -98,9 +98,9 @@ def frame_line():
 def tap_tool(name):
     """Schiebt die Werkzeugleiste, bis der Knopf zu sehen ist."""
     y = None
-    for i in range(6):
+    for i in range(9):
         for label, (x1, y1, x2, y2) in screen():
-            if y1 > 2000 and x2 - x1 < 700: y = (y1 + y2) // 2
+            if y1 > 1960 and x2 - x1 < 700: y = (y1 + y2) // 2
             if label == name and x2 - x1 > 40 and x1 < 1000:
                 shell('input', 'tap', str((x1 + min(x2, 1079)) // 2), str((y1 + y2) // 2)); time.sleep(2)
                 return
@@ -116,7 +116,8 @@ def pull(px):
 def clip_tap(dx=60):
     x1, y1, x2, y2 = timeline()
     shell('input', 'tap', str((x1 + x2) // 2 + dx), str(y1 + 120)); time.sleep(2)
-def now():
+def deselect(): shell('input', 'keyevent', '4'); time.sleep(1.5)
+def where():
     m = re.search(r'(\d+):(\d\d),(\d) / ', text())
     return int(m[1]) * 60 + int(m[2]) + int(m[3]) / 10 if m else 0
 
@@ -184,14 +185,16 @@ shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
 check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
-tap_tool('Übergang'); tap('Schwenk seitlich'); tap('Übernehmen'); time.sleep(2); photo('7-uebergang')
-clip_tap(); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
+tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tool('Schwenk seitlich'); time.sleep(4); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
+tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tool('Kräftig'); time.sleep(2); tap('Fertig'); photo('7-uebergang')
+deselect(); pull(-700); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
 check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
 tap_start('Bewegung'); tap('In den Buchstaben zoomen'); time.sleep(6); check('Buchstabe waehlbar', shows('Buchstabe: 1. F')); photo('6-text-zoom')
 tap('Fertig'); layout(); photo('6-spuren')
-textpos = now()
-for _ in range(9): pull(-900)
-check('Am Anfang', now() < 0.2)
+textpos = where()
+deselect()
+for _ in range(6): pull(-900)
+check('Am Anfang', where() < 0.2)
 clip_tap(); tap_tool('Ton ablösen'); check('Ton abgeloest', shows('Bearbeiten') and shows('Teilen')); photo('6-ton')
 tap('Bearbeiten'); check('Tonfeld offen', shows('Ton von flug-eins.mp4') and shows('Einblenden')); tap('Fertig')
 r = export('hand')
@@ -207,8 +210,7 @@ if r:
     check('Video nur im Text zu sehen', min(light[34:]) < 45 < max(light[34:]))
 
 # Musik und Taktschnitt
-if shows('Bearbeiten', 2): # Auswahl aufheben
-    x1, y1, x2, y2 = timeline(); shell('input', 'tap', '540', str(y2 - 8)); time.sleep(2)
+deselect()
 clear(); tap('Musik'); photo('8-musikwahl'); layout(); tap_start('Sturzflug'); time.sleep(2); tap('Verwenden')
 check('Beispielmusik', logged('Takt 174', 90)); check('Vorschau mit Beispielmusik', logged('Vorschau bereit', 60))
 clear(); tap('Musik'); photo('8-musikfeld'); layout(); tap('Anderes Lied'); tap('Eigene Datei'); choose('lied.m4a')

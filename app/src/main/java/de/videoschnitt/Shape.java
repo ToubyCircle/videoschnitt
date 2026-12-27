@@ -56,6 +56,23 @@ final class Shape {
         return in;
     }
 
+    /** Mittelt ueber fuenf mal fuenf Punkte, zweimal: aus den Treppen schraeger Kanten werden Geraden. */
+    static float[] smooth(float[] in, int w, int h) {
+        float[] a = in;
+        for (int pass = 0; pass < 4; pass++) {
+            float[] b = new float[a.length];
+            boolean across = pass % 2 == 0;
+            int step = across ? 1 : w, length = across ? w : h, lines = across ? h : w, jump = across ? w : 1;
+            for (int l = 0; l < lines; l++) for (int i = 0; i < length; i++) {
+                float sum = 0;
+                for (int k = -2; k <= 2; k++) sum += a[l * jump + Math.max(0, Math.min(length - 1, i + k)) * step];
+                b[l * jump + i * step] = sum / 5;
+            }
+            a = b;
+        }
+        return a;
+    }
+
     /** Punkt im Rechteck, der am tiefsten in der Form liegt: x, y und Abstand zur Kante. */
     static float[] deepest(float[] distance, int w, int h, int left, int top, int right, int bottom) {
         float[] best = {(left + right) / 2f, (top + bottom) / 2f, 0};

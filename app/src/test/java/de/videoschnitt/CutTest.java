@@ -184,6 +184,11 @@ public class CutTest {
         assertEquals(1, d[10 * w + 25], 0.01);
         assertEquals(-1, d[9 * w + 25], 0.01);
         assertEquals(-5, d[20 * w + 0], 0.01);
+        // Eine schraege Kante wird durch das Glaetten gleichmaessig
+        byte[] slope = new byte[200 * 200];
+        for (int y = 0; y < 200; y++) for (int x = 0; x < 200; x++) if (x > 60 + y * 0.3) slope[y * 200 + x] = (byte) 255;
+        float[] e = Shape.smooth(Shape.distance(slope, 200, 200), 200, 200);
+        for (int y = 40; y < 160; y++) { int x = Math.round(60 + y * 0.3f); double want = (x - 60 - y * 0.3) / Math.sqrt(1.09); assertEquals(want, e[y * 200 + x], 0.45); }
         float[] c = Shape.deepest(d, w, h, 0, 0, w, h);
         assertEquals(10, c[2], 0.01);
         assertEquals(20, c[1], 1);
