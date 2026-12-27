@@ -111,6 +111,19 @@ def tap_tool(name):
         shell('input', 'swipe', '800', str(y or 2250), '450', str(y or 2250), '400'); time.sleep(1)
     print('nicht gefunden:', name, '|', text())
 
+def tap_tile(name):
+    """Schiebt die Kacheln im Einstellungsfeld bis zur gesuchten."""
+    for i in range(16):
+        found = [(b, t) for t, b in screen() if name in t.split(' / ')]
+        found = [b for b, t in found if b[2] - b[0] > 150 and b[1] > 1900]
+        if found:
+            b = found[0]; shell('input', 'tap', str((b[0] + b[2]) // 2), str(b[1] + 60)); time.sleep(3)
+            return
+        tiles = [b for t, b in screen() if t.split(' / ')[0] in ('Harter Schnitt', 'Original')] or [(0, 2000, 0, 2100)]
+        y = str(max(1990, tiles[0][1] + 60)) if i == 0 else y
+        shell('input', 'swipe', '900', y, '300', y, '500'); time.sleep(1)
+    print('nicht gefunden:', name, '|', text())
+
 def timeline(): return [b for t, b in screen() if t == 'Zeitleiste'][0]
 def pull(px):
     """Zeitleiste verschieben, positiv heisst vorwaerts."""
@@ -189,8 +202,8 @@ shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
 check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
-tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tool('Schwenk seitlich'); time.sleep(4); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
-tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tool('Kräftig'); time.sleep(2); tap('Fertig'); photo('7-uebergang')
+tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
+tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tile('Kräftig'); tap('Fertig'); photo('7-uebergang')
 deselect(); pull(-700); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
 check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
 tap_start('Bewegung'); tap('In den Buchstaben zoomen'); time.sleep(6); check('Buchstabe waehlbar', shows('Buchstabe: 1. F')); photo('6-text-zoom')
@@ -209,6 +222,17 @@ if r:
     print('  ', f[::4])
     check('Clip nach dem Tempowechsel hat Bild', max(f[-4]) > 25)
     check('Abgeloester Ton ist zu hoeren', r[3] > -40)
+    def still(sec):
+        import numpy as np
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(sec), '-i', 'hand.mp4', '-frames:v', '1', '-vf', 'scale=64:36', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
+        return np.frombuffer(raw, np.uint8).astype(float)
+    old, new = still(19.9), still(20.72)
+    parts = []
+    for sec in (20.05, 20.15, 20.3, 20.45, 20.55):
+        d = new - old
+        parts.append(round(float(((still(sec) - old) * d).sum() / (d * d).sum()), 2))
+    print('   Anteil des neuen Bildes beim Ueberblenden', parts)
+    check('Beide Bilder im Uebergang', parts[0] < 0.25 and 0.3 < parts[2] < 0.75 and parts[4] > 0.8 and parts == sorted(parts))
     light = [sum(c) / 3 for c in f]
     print('   Text endet bei', textpos, 'Helligkeit', [round(v) for v in light[30:]])
     check('Video nur im Text zu sehen', min(light[34:]) < 45 < max(light[34:]))
