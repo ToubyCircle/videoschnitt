@@ -54,6 +54,16 @@ final class TransitionEffect implements GlEffect {
             + "vec3 face(vec2 centre, vec2 along) { float x = pos.x * 0.5, u = (centre.y * x - centre.x) / (along.x - along.y * x), z = centre.y + u * along.y; return vec3(u, pos.y * 0.5 * z, z); }\n"
             + "vec3 both(float t) {\n"
             + "  float e = ease(t);\n"
+            + "  if (kind == 3 || kind == 26) {\n" // das alte Bild zieht an der Kamera vorbei, das neue kommt aus der Tiefe
+            + "    float u = clamp(t / 0.85, 0.0, 1.0), rest = pow(1.0 - u, 3.0), spin = kind == 26 ? 1.3 : 0.0;\n"
+            + "    vec2 b = turn(pos, exp(-1.15 * rest), -spin * rest);\n"
+            + "    float seen = max(inside(b, 0.02 + 0.45 * rest), smoothstep(0.75, 1.0, u)) * smoothstep(0.0, 0.16, t);\n"
+            + "    return mix(A(turn(pos, 2.4 * exp(5.25 * min(t, 0.4)), spin * (1.0 + 4.0 * min(t, 0.4)))), B(b), seen);\n"
+            + "  }\n"
+            + "  if (kind == 14) {\n" // das neue Bild ist zuerst ganz nah und faellt zurueck
+            + "    float rest = pow(1.0 - clamp(t / 0.9, 0.0, 1.0), 3.0);\n"
+            + "    return mix(A(turn(pos, exp(-0.5 * t), 0.0)), B(turn(pos, exp(1.25 * rest), 0.0)), smoothstep(0.0, 0.22, t));\n"
+            + "  }\n"
             + "  if (kind == 11) return mix(A(pos), B(pos), smoothstep(0.0, 1.0, t));\n"
             + "  if (kind == 12) {\n" // Hineindrehen
             + "    float k = 1.0 - pow(1.0 - t, 3.0), s = max(0.02, k);\n"
@@ -98,7 +108,7 @@ final class TransitionEffect implements GlEffect {
             + "  float grain = hash(gl_FragCoord.xy);\n"
             + "  vec3 sum = vec3(0.0);\n"
             + "  if (when.y >= 0.0) {\n"
-            + "    int n = kind == 11 || kind == 23 ? 1 : 8;\n"
+            + "    int n = kind == 11 || kind == 23 ? 1 : kind == 3 || kind == 26 || kind == 14 ? 16 : 8;\n"
             + "    for (int i = 0; i < n; i++) sum += both(mix(when.x, when.y, (float(i) + grain) / float(n)));\n"
             + "    colour = vec4(sum / float(n), 1.0);\n"
             + "    return;\n"
@@ -130,10 +140,10 @@ final class TransitionEffect implements GlEffect {
     }
 
     /** Zeigt beide Bilder zugleich. */
-    static boolean mixes(int t) { return t >= 11 && t <= 13 || t >= 16 && t <= 23; }
+    static boolean mixes(int t) { return t == Project.ZOOM || t == Project.ZOOM_OUT || t == Project.SPIN_ZOOM || t >= 11 && t <= 13 || t >= 16 && t <= 23; }
 
     /** Beginnt schon vor dem Schnitt. */
-    static boolean leads(int t) { return t != Project.CUT && t != Project.FLASH && t != Project.SHAKE && !mixes(t); }
+    static boolean leads(int t) { return t != Project.CUT && t != Project.FLASH && t != Project.SHAKE && (!mixes(t) || t == Project.ZOOM || t == Project.SPIN_ZOOM); }
 
     private static final int SCALE = 0, ANGLE = 1, X = 2, Y = 3, SWIRL = 4, PIXEL = 5, BLUR = 6, LIGHT = 7, TORN = 11, SPLIT = 12;
 
@@ -146,11 +156,10 @@ final class TransitionEffect implements GlEffect {
             case Project.FLASH: v[SCALE] = 1 + 0.08f * k; light(v, 1, 1, 1, 0.95f * soft); break;
             case Project.BLACK: light(v, 0, 0, 0, soft); break;
             case Project.LIGHT: v[SCALE] = 1 + 0.1f * k; v[BLUR] = 0.06f * soft; light(v, 1, 0.7f, 0.36f, 1.35f * soft); break;
-            case Project.ZOOM: v[SCALE] = (float) Math.pow(side < 0 ? 3.2 : 0.42, k); break;   // hinein, und im neuen Bild weiter hinein
-            case Project.ZOOM_OUT: v[SCALE] = (float) Math.pow(side < 0 ? 0.42 : 3.2, k); break;
+            case Project.ZOOM: v[SCALE] = (float) Math.pow(2.4, k); break; // danach uebernimmt der Teil mit beiden Bildern
             case Project.SPIN: v[ANGLE] = -side * 1.5708f * k; v[SCALE] = 1 + 0.5f * soft; break;
             case Project.ROLL: v[ANGLE] = -side * 3.14159f * k; v[SCALE] = 1 + 0.35f * soft; break;
-            case Project.SPIN_ZOOM: v[ANGLE] = -side * 1.9f * k; v[SCALE] = (float) Math.pow(side < 0 ? 3.4 : 0.4, k); break;
+            case Project.SPIN_ZOOM: v[ANGLE] = 1.3f * k; v[SCALE] = (float) Math.pow(2.4, k); break;
             case Project.WHIP: v[X] = -side * 2.2f * k; break;
             case Project.WHIP_UP: v[Y] = side * 2.2f * k; break;
             case Project.SWIRL: v[SWIRL] = -side * 5.5f * k; v[SCALE] = 1 + 0.3f * soft; break;
