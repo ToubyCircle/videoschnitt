@@ -13,6 +13,25 @@ final class AutoCut {
         /** Nur dieser Bereich des Originals darf verwendet werden. */
         Source(long fromMs, long toMs, Scenes scenes) { this.fromMs = fromMs; this.toMs = toMs; this.scenes = scenes; }
         long length() { return toMs - fromMs; }
+
+        /** Gesperrte Bereiche und solche, die vollstaendig vorkommen muessen; Sperren gehen vor. */
+        final List<long[]> banned = new ArrayList<>(), wanted = new ArrayList<>();
+    }
+
+    /** Zusammenhaengendes Stueck eines Videos zwischen zwei Sperren, unterteilt in freie und gewuenschte Teile. */
+    private static final class Region {
+        final int source;
+        final long from, to, low, high; // low und high: Grenzen des zusammenhaengenden Stuecks
+        final boolean wanted;
+        Region(int source, long from, long to, long low, long high, boolean wanted) { this.source = source; this.from = from; this.to = to; this.low = low; this.high = high; this.wanted = wanted; }
+        long length() { return to - from; }
+    }
+
+    static final class Result {
+        final List<Piece> pieces = new ArrayList<>();
+        /** Gewuenschte Bereiche, die nicht oder nicht ganz untergebracht wurden. */
+        int missed;
+        long durationMs;
     }
 
     static final class Piece {
@@ -28,127 +47,201 @@ final class AutoCut {
         long sourceMs() { return durationMs * speed; }
     }
 
-    /**
-     * @param startBeat Schlag, mit dem der Film beginnt
-     * @param lengthMs gewuenschte Laenge
-     * @param ramps einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte
-     * @param pace Schlaege je Einstellung in normal lauten Teilen (2, 4 oder 8)
-     */
-    static List<Piece> cut(Beats beats, int startBeat, long lengthMs, int pace, boolean ramps, List<Source> sources) {
-        long material = 0;
-        for (Source s : sources) material += s.length();
-        lengthMs = Math.min(lengthMs, material);
-
-        List<Integer> from = new ArrayList<>();
-        List<Integer> accents = new ArrayList<>();
-        int beat = startBeat;
-        long begin = beats.times[startBeat];
-        int accent = HARD;
-        while (true) {
-            float e = beats.energy[beat];
-            int n = e > 1.2f ? pace / 2 : e < 0.7f ? pace * 2 : pace;
-            n = Math.max(1, n);
-            // Lange Einstellungen beginnen nur dort, wo sie wieder auf einem Taktanfang enden
-            int inBar = (beat - startBeat) % 16;
-            while (n > 1 && inBar % n != 0) n /= 2;
-            int next = beat + n;
-            if (next >= beats.times.length) break;
-            if (beats.times[next] - begin > lengthMs + 40) break;
-            from.add(beat);
-            accents.add(accent);
-            float rise = beats.energy[next] - beats.energy[Math.max(0, next - 4)];
-            accent = rise > 0.3f ? STRONG : (next - startBeat) % 16 == 0 ? SOFT : HARD;
-            beat = next;
-        }
-        from.add(beat);
-        int n = accents.size();
-        // Je Einstellung: Teilstuecke aus Laenge im Film und Tempo, alle Grenzen auf Schlaegen
-        List<long[][]> parts = new ArrayList<>();
-        long total = 0;
-        for (int i = 0; i < n; i++) {
-            int a = from.get(i), b = from.get(i + 1), count = b - a;
-            long[][] plain = {{beats.times[b] - beats.times[a], 1}}, fast = plain;
-            if (ramps && i + 1 < n && accents.get(i + 1) == STRONG && count >= 2) {
-                int mid = a + count / 2;
-                fast = new long[][] {{beats.times[mid] - beats.times[a], 2}, {beats.times[b] - beats.times[mid], 4}};
-            } else if (ramps && accents.get(i) == SOFT && count >= 4) {
-                int mid = a + count / 4;
-                fast = new long[][] {{beats.times[mid] - beats.times[a], 3}, {beats.times[b] - beats.times[mid], 1}};
+    private static List<Region> regions(List<Source> sources) {
+        List<Region> out = new ArrayList<>();
+        for (int s = 0; s < sources.size(); s++) {
+            Source src = sources.get(s);
+            for (long[] open : without(src.fromMs, src.toMs, merge(src.banned))) {
+                long at = open[0];
+                for (long[] w : merge(src.wanted)) {
+                    long a = Math.max(open[0], w[0]), b = Math.min(open[1], w[1]);
+                    if (b - a < 40) continue;
+                    if (a > at) out.add(new Region(s, at, a, open[0], open[1], false));
+                    out.add(new Region(s, a, b, open[0], open[1], true));
+                    at = b;
+                }
+                if (open[1] > at) out.add(new Region(s, at, open[1], open[0], open[1], false));
             }
-            parts.add(fast);
-            total += need(fast);
-        }
-        // Reicht das Material nicht, fallen die Beschleunigungen von hinten her weg
-        for (int i = n - 1; i >= 0 && total > material * 0.95; i--) {
-            long[][] p = parts.get(i);
-            if (p.length == 1) continue;
-            total -= need(p);
-            parts.set(i, new long[][] {{beats.times[from.get(i + 1)] - beats.times[from.get(i)], 1}});
-            total += need(parts.get(i));
-        }
-        List<Long> lengths = new ArrayList<>();
-        for (long[][] p : parts) lengths.add(need(p));
-        List<Piece> out = new ArrayList<>();
-        int i = 0;
-        for (Piece p : place(lengths, accents, sources, material)) {
-            long at = p.startMs;
-            int kind = p.accent;
-            for (long[] part : parts.get(i)) {
-                out.add(new Piece(p.source, at, part[0], kind, (int) part[1]));
-                at += part[0] * part[1];
-                kind = HARD;
-            }
-            i++;
         }
         return out;
+    }
+
+    /** Sortiert Bereiche und fasst ueberlappende zusammen. */
+    static List<long[]> merge(List<long[]> in) {
+        List<long[]> sorted = new ArrayList<>(in), out = new ArrayList<>();
+        sorted.sort((x, y) -> Long.compare(x[0], y[0]));
+        for (long[] r : sorted) {
+            if (r[1] <= r[0]) continue;
+            long[] last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else out.add(r.clone());
+        }
+        return out;
+    }
+
+    /** Zieht die (sortierten) Bereiche von from bis to ab. */
+    static List<long[]> without(long from, long to, List<long[]> ranges) {
+        List<long[]> out = new ArrayList<>();
+        for (long[] r : ranges) {
+            if (r[1] <= from || r[0] >= to) continue;
+            if (r[0] > from) out.add(new long[] {from, r[0]});
+            from = r[1];
+        }
+        if (to > from) out.add(new long[] {from, to});
+        return out;
+    }
+
+    /**
+     * @param startBeat Schlag, mit dem der Film beginnt
+     * @param lengthMs gewuenschte Laenge; gewuenschte Bereiche duerfen sie ueberschreiten
+     * @param pace Schlaege je Einstellung in normal lauten Teilen (2, 4 oder 8)
+     * @param ramps einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte
+     */
+    static Result cut(Beats beats, int startBeat, long lengthMs, int pace, boolean ramps, List<Source> sources) {
+        List<Region> regions = regions(sources);
+        long free = 0, wanted = 0;
+        for (Region r : regions) if (r.wanted) wanted += r.length(); else free += r.length();
+        long goal = Math.min(lengthMs, free + wanted);
+        Result best = null;
+        double share = 1;
+        // Kurze Reststuecke lassen sich nicht immer fuellen; dann bekommen die uebrigen im naechsten Anlauf mehr
+        for (int attempt = 0; attempt < 6; attempt++) {
+            Result r = new Walk(beats, startBeat, goal, pace, ramps && free > 1.4 * Math.max(0, goal - wanted), sources, regions, free, wanted, share).run();
+            if (best == null || r.missed < best.missed || r.missed == best.missed && r.durationMs > best.durationMs) best = r;
+            if (r.durationMs >= goal * 0.93 || r.durationMs == 0 && attempt > 2) break;
+            share *= Math.min(3, Math.max(1.15, goal / (double) Math.max(1, r.durationMs)));
+        }
+        return best;
+    }
+
+    private static final class Walk {
+        private final Beats beats;
+        private final int start, pace;
+        private final long goal, free;
+        private long wantedLeft;
+        private final boolean ramps;
+        private final List<Source> sources;
+        private final List<Region> regions;
+        private final double freeGoal;
+        private final Result out = new Result();
+        private int beat;
+
+        Walk(Beats beats, int start, long goal, int pace, boolean ramps, List<Source> sources, List<Region> regions, long free, long wanted, double share) {
+            this.beats = beats; this.start = beat = start; this.goal = goal; this.pace = pace; this.ramps = ramps; this.sources = sources; this.regions = regions; this.free = free;
+            wantedLeft = wanted;
+            freeGoal = Math.max(0, goal - wanted) * share;
+        }
+
+        private int accent(int b) {
+            if (b == start) return HARD;
+            return beats.energy[b] - beats.energy[Math.max(0, b - 4)] > 0.3f ? STRONG : (b - start) % 16 == 0 ? SOFT : HARD;
+        }
+
+        private long span(int a, int b) { return beats.times[b] - beats.times[a]; }
+
+        private int step(int b) {
+            float e = beats.energy[b];
+            int n = Math.max(1, e > 1.2f ? pace / 2 : e < 0.7f ? pace * 2 : pace);
+            // Lange Einstellungen beginnen nur dort, wo sie wieder auf einem Taktanfang enden
+            while (n > 1 && (b - start) % 16 % n != 0) n /= 2;
+            return n;
+        }
+
+        /** Teilstuecke einer Einstellung aus Laenge im Film und Tempo, alle Grenzen auf Schlaegen. */
+        private long[][] parts(int a, int b) {
+            int count = b - a, mid;
+            if (ramps && accent(b) == STRONG && count >= 2) {
+                mid = a + count / 2;
+                return new long[][] {{span(a, mid), 2}, {span(mid, b), 4}};
+            }
+            if (ramps && accent(a) == SOFT && count >= 4) {
+                mid = a + count / 4;
+                return new long[][] {{span(a, mid), 3}, {span(mid, b), 1}};
+            }
+            return new long[][] {{span(a, b), 1}};
+        }
+
+        Result run() {
+            long used = Long.MIN_VALUE; // bis hierhin ist das aktuelle Video verbraucht
+            int source = -1, lastFree = -1;
+            for (int i = 0; i < regions.size(); i++) if (!regions.get(i).wanted) lastFree = i;
+            double target = 0, done = 0;
+            for (int i = 0; i < regions.size(); i++) {
+                Region r = regions.get(i);
+                if (r.source != source) { source = r.source; used = Long.MIN_VALUE; }
+                long from = Math.max(r.from, used);
+                if (r.wanted) {
+                    wantedLeft -= r.length();
+                    if (from >= r.to - 40) continue; // schon mit dem vorigen Stueck gezeigt
+                    used = want(r, from, Math.max(r.low, used));
+                    continue;
+                }
+                target += freeGoal * r.length() / Math.max(1, free);
+                List<Integer> marks = new ArrayList<>();
+                List<long[][]> slots = new ArrayList<>();
+                long need = 0;
+                while (true) {
+                    int next = beat + step(beat);
+                    if (next >= beats.times.length || span(start, next) + wantedLeft > goal + 40) break;
+                    long[][] p = parts(beat, next);
+                    if (need(p) > r.to - from - need) p = new long[][] {{span(beat, next), 1}};
+                    long film = span(beat, next);
+                    if (need(p) > r.to - from - need || i != lastFree && done + film / 2.0 >= target) break;
+                    marks.add(beat);
+                    slots.add(p);
+                    need += need(p);
+                    done += film;
+                    beat = next;
+                }
+                if (!slots.isEmpty()) used = fill(r, from, need, marks, slots);
+            }
+            out.durationMs = span(start, beat);
+            return out;
+        }
+
+        /** Zeigt den ganzen gewuenschten Bereich an einem Stueck, bis zum naechsten Schlag danach. */
+        private long want(Region r, long from, long low) {
+            int end = beat + 1;
+            while (end < beats.times.length && span(beat, end) < r.to - from - 20) end++;
+            if (end >= beats.times.length) end = beats.times.length - 1;
+            while (end > beat && span(beat, end) > r.high - low) end--;
+            if (end <= beat) { out.missed++; return from; }
+            long length = span(beat, end);
+            if (length < r.to - from - 60) out.missed++;
+            // Der Ueberhang bis zum Schlag wird vorn und hinten verteilt
+            long at = Math.max(low, Math.min(r.high - length, from - Math.max(0, length - (r.to - from)) / 2));
+            out.pieces.add(new Piece(r.source, at, length, accent(beat), 1));
+            beat = end;
+            return at + length;
+        }
+
+        /** Verteilt die Einstellungen im freien Bereich; der freie Platz geht an die besten Stellen. */
+        private long fill(Region r, long at, long need, List<Integer> marks, List<long[][]> slots) {
+            Scenes scenes = sources.get(r.source).scenes;
+            long spare = r.to - at - need, left = need;
+            for (int m = 0; m < slots.size(); m++) {
+                long d = need(slots.get(m)), latest = Math.min(r.to - left, at + 2 * spare / slots.size()), best = at;
+                double bestScore = Double.NEGATIVE_INFINITY;
+                for (long t = at; t <= latest; t += 100) {
+                    double v = scenes.score(t, t + d);
+                    if (v > bestScore + 1e-9) { bestScore = v; best = t; }
+                }
+                int kind = accent(marks.get(m));
+                long from = best;
+                for (long[] part : slots.get(m)) {
+                    out.pieces.add(new Piece(r.source, from, part[0], kind, (int) part[1]));
+                    from += part[0] * part[1];
+                    kind = HARD;
+                }
+                at = best + d;
+                left -= d;
+            }
+            return at;
+        }
     }
 
     private static long need(long[][] parts) {
         long sum = 0;
         for (long[] p : parts) sum += p[0] * p[1];
-        return sum;
-    }
-
-    private static List<Piece> place(List<Long> lengths, List<Integer> accents, List<Source> sources, long material) {
-        List<Piece> out = new ArrayList<>();
-        long total = 0;
-        for (long l : lengths) total += l;
-        if (total == 0) return out;
-        int k = 0;
-        long done = 0, seen = 0;
-        for (int s = 0; s < sources.size() && k < lengths.size(); s++) {
-            Source src = sources.get(s);
-            seen += src.length();
-            // Jedes Video bekommt so viel Filmzeit, wie es Material hat; die Reihenfolge bleibt erhalten
-            double share = (double) seen / material * total;
-            List<Integer> mine = new ArrayList<>();
-            long need = 0;
-            while (k < lengths.size() && need + lengths.get(k) <= src.length()
-                    && (s == sources.size() - 1 || done + lengths.get(k) / 2 < share)) {
-                need += lengths.get(k); done += lengths.get(k); mine.add(k++);
-            }
-            long free = src.length() - need, at = src.fromMs;
-            for (int m = 0; m < mine.size(); m++) {
-                long d = lengths.get(mine.get(m));
-                // Der freie Platz wird gleichmaessig verteilt, innerhalb davon gewinnt die beste Stelle
-                long latest = src.toMs - remaining(lengths, mine, m);
-                long window = Math.min(latest, at + 2 * free / mine.size());
-                long best = at;
-                double bestScore = Double.NEGATIVE_INFINITY;
-                for (long t = at; t <= window; t += 100) {
-                    double v = src.scenes.score(t, t + d);
-                    if (v > bestScore + 1e-9) { bestScore = v; best = t; }
-                }
-                out.add(new Piece(s, best, d, accents.get(mine.get(m)), 1));
-                at = best + d;
-            }
-        }
-        return out;
-    }
-
-    private static long remaining(List<Long> lengths, List<Integer> mine, int from) {
-        long sum = 0;
-        for (int i = from; i < mine.size(); i++) sum += lengths.get(mine.get(i));
         return sum;
     }
 

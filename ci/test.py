@@ -95,6 +95,31 @@ def frame_line():
     print('   Rahmenpunkte', n)
     return n
 
+def tap_tool(name):
+    """Schiebt die Werkzeugleiste, bis der Knopf zu sehen ist."""
+    y = None
+    for i in range(6):
+        for label, (x1, y1, x2, y2) in screen():
+            if y1 > 2000 and x2 - x1 < 700: y = (y1 + y2) // 2
+            if label == name and x2 - x1 > 40 and x1 < 1000:
+                shell('input', 'tap', str((x1 + min(x2, 1079)) // 2), str((y1 + y2) // 2)); time.sleep(2)
+                return
+        shell('input', 'swipe', '850', str(y or 2250), '350', str(y or 2250), '400'); time.sleep(1)
+    print('nicht gefunden:', name, '|', text())
+
+def timeline(): return [b for t, b in screen() if t == 'Zeitleiste'][0]
+def pull(px):
+    """Zeitleiste verschieben, positiv heisst vorwaerts."""
+    x1, y1, x2, y2 = timeline()
+    y, a = str(y1 + 130), 540 + px // 2
+    shell('input', 'swipe', str(a), y, str(a - px), y, '700'); time.sleep(2)
+def clip_tap(dx=60):
+    x1, y1, x2, y2 = timeline()
+    shell('input', 'tap', str((x1 + x2) // 2 + dx), str(y1 + 120)); time.sleep(2)
+def now():
+    m = re.search(r'(\d+):(\d\d),(\d) / ', text())
+    return int(m[1]) * 60 + int(m[2]) + int(m[3]) / 10 if m else 0
+
 def layout():
     for label, box in screen(): print('  LAGE', box, label[:60].replace('\n', ' ; '))
 
@@ -159,10 +184,16 @@ shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
 check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
-tap('Text'); shell('input', 'text', 'Testflug'); time.sleep(1); tap('Oben'); tap('Übernehmen'); time.sleep(3); photo('6-text')
-row = [b for t, b in screen() if t == 'Tempo'][0]
-shell('input', 'swipe', '900', str(row[1] + 60), '300', str(row[1] + 60), '400'); time.sleep(2)
-tap('Übergang'); tap('Zoom'); tap('Übernehmen'); time.sleep(2); photo('7-uebergang')
+tap_tool('Übergang'); tap('Schwenk seitlich'); tap('Übernehmen'); time.sleep(2); photo('7-uebergang')
+clip_tap(); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
+check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
+tap_start('Bewegung'); tap('In den Buchstaben zoomen'); time.sleep(6); check('Buchstabe waehlbar', shows('Buchstabe: 1. F')); photo('6-text-zoom')
+tap('Fertig'); layout(); photo('6-spuren')
+textpos = now()
+for _ in range(9): pull(-900)
+check('Am Anfang', now() < 0.2)
+clip_tap(); tap_tool('Ton ablösen'); check('Ton abgeloest', shows('Bearbeiten') and shows('Teilen')); photo('6-ton')
+tap('Bearbeiten'); check('Tonfeld offen', shows('Ton von flug-eins.mp4') and shows('Einblenden')); tap('Fertig')
 r = export('hand')
 if r:
     check('Laenge mit Tempo', abs(r[0] - 26) < 0.4)
@@ -170,27 +201,39 @@ if r:
     f = frames('hand.mp4')
     print('  ', f[::4])
     check('Clip nach dem Tempowechsel hat Bild', max(f[-4]) > 25)
+    check('Abgeloester Ton ist zu hoeren', r[3] > -40)
+    light = [sum(c) / 3 for c in f]
+    print('   Text endet bei', textpos, 'Helligkeit', [round(v) for v in light[30:]])
+    check('Video nur im Text zu sehen', min(light[34:]) < 45 < max(light[34:]))
 
 # Musik und Taktschnitt
-line = [b for t, b in screen() if t == 'Zeitleiste'][0]
-shell('input', 'tap', str(line[0] + 5), str(line[3] - 4)); time.sleep(2)
+if shows('Bearbeiten', 2): # Auswahl aufheben
+    x1, y1, x2, y2 = timeline(); shell('input', 'tap', '540', str(y2 - 8)); time.sleep(2)
 clear(); tap('Musik'); photo('8-musikwahl'); layout(); tap_start('Sturzflug'); time.sleep(2); tap('Verwenden')
 check('Beispielmusik', logged('Takt 174', 90)); check('Vorschau mit Beispielmusik', logged('Vorschau bereit', 60))
-clear(); tap('Musik'); tap('Anderes Lied'); tap('Eigene Datei'); choose('lied.m4a')
+clear(); tap('Musik'); photo('8-musikfeld'); layout(); tap('Anderes Lied'); tap('Eigene Datei'); choose('lied.m4a')
 check('Takt 120', logged('Takt 120', 90)); photo('8-musik')
-clear(); tap('Zum Takt schneiden'); time.sleep(1); photo('9-takt-dialog'); layout(); tap('Schneiden')
+tap_tool('Markieren'); pull(400); photo('9-markieren'); tap('Sperren'); pull(700); pull(300); tap('Hier beginnen'); pull(250); tap('Muss rein'); photo('9-markiert'); tap('Fertig')
+for _ in range(4): pull(-900)
+clear(); tap_tool('Zum Takt schneiden'); time.sleep(1); check('Markierungen im Dialog', shows('Markiert: 1 müssen rein, 1 gesperrt'))
+tap_start('Titel am Anfang'); shell('input', 'text', 'FLUG'); shell('input', 'keyevent', '4'); time.sleep(1); photo('9-takt-dialog'); layout(); tap('Schneiden')
 check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
 check('Vorschau Taktschnitt', logged('Vorschau bereit', 60))
 play(4, '11-takt-spielt')
 total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
 print('   Filmlaenge', seconds)
-tap('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
+tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
 r = export('takt')
 if r:
     check('Laenge Taktschnitt', seconds > 10 and abs(r[0] - seconds) < 0.4)
     check('Hochformat', r[1:3] in ((720, 1280), (1280, 720)))
     check('Musik ist zu hoeren', r[3] > -40)
+    light = [sum(c) / 3 for c in frames('takt.mp4')]
+    print('   Helligkeit', [round(v) for v in light[:12]])
+    check('Titel am Anfang', light[1] < 60 < max(light[4:12]))
+clear(); tap_tool('Theme'); layout(); photo('12-themes'); tap_start('Störung'); check('Theme gewechselt', logged('Vorschau bereit', 60)); play(5, '12-stoerung')
+tap_tool('Rohmaterial'); check('Rohmaterial zurueck', shows('/ 0:26,0', 20))
 
 # Verwackelte Aufnahme mit Lagedaten wie von der O4
 def shake(path):

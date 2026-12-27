@@ -41,9 +41,9 @@ final class Media {
         }
     }
 
-    static Project.Music music(Context c, Uri uri) throws IOException {
+    static Project.Sound sound(Context c, Uri uri) throws IOException {
         try (MediaMetadataRetriever r = open(c, uri)) {
-            Project.Music m = new Project.Music();
+            Project.Sound m = new Project.Sound();
             m.uri = uri.toString();
             Tracks own = Tracks.of(m.uri);
             m.name = own != null ? own.title : name(c, uri);

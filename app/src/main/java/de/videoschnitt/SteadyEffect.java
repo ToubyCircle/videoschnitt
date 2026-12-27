@@ -61,28 +61,29 @@ final class SteadyEffect implements GlEffect {
 
     @Override public BaseGlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException { return new Program(useHdr); }
 
+    static int link(String vertex, String fragment, String name) throws VideoFrameProcessingException {
+        int program = GLES30.glCreateProgram();
+        int[] ok = {0};
+        for (int i = 0; i < 2; i++) {
+            int s = GLES30.glCreateShader(i == 0 ? GLES30.GL_VERTEX_SHADER : GLES30.GL_FRAGMENT_SHADER);
+            GLES30.glShaderSource(s, i == 0 ? vertex : fragment);
+            GLES30.glCompileShader(s);
+            GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, ok, 0);
+            if (ok[0] == 0) throw new VideoFrameProcessingException(name + ": " + GLES30.glGetShaderInfoLog(s));
+            GLES30.glAttachShader(program, s);
+            GLES30.glDeleteShader(s);
+        }
+        GLES30.glLinkProgram(program);
+        GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new VideoFrameProcessingException(name + ": " + GLES30.glGetProgramInfoLog(program));
+        return program;
+    }
+
     private final class Program extends BaseGlShaderProgram {
         private final int program;
         Program(boolean hdr) throws VideoFrameProcessingException {
             super(hdr, 1);
-            program = GLES30.glCreateProgram();
-            attach(GLES30.GL_VERTEX_SHADER, VERTEX);
-            attach(GLES30.GL_FRAGMENT_SHADER, FRAGMENT);
-            GLES30.glLinkProgram(program);
-            int[] ok = {0};
-            GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, ok, 0);
-            if (ok[0] == 0) throw new VideoFrameProcessingException("Stabilisierung: " + GLES30.glGetProgramInfoLog(program));
-        }
-
-        private void attach(int type, String source) throws VideoFrameProcessingException {
-            int s = GLES30.glCreateShader(type);
-            GLES30.glShaderSource(s, source);
-            GLES30.glCompileShader(s);
-            int[] ok = {0};
-            GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, ok, 0);
-            if (ok[0] == 0) throw new VideoFrameProcessingException("Stabilisierung: " + GLES30.glGetShaderInfoLog(s));
-            GLES30.glAttachShader(program, s);
-            GLES30.glDeleteShader(s);
+            program = link(VERTEX, FRAGMENT, "Stabilisierung");
         }
 
         private int at(String name) { return GLES30.glGetUniformLocation(program, name); }

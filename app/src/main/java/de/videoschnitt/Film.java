@@ -1,15 +1,6 @@
 package de.videoschnitt;
 
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Matrix;
-import android.graphics.Paint;
-import android.graphics.Typeface;
 import android.net.Uri;
-import android.text.Layout;
-import android.text.StaticLayout;
-import android.text.TextPaint;
 import androidx.media3.common.C;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
@@ -17,10 +8,7 @@ import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.audio.GainProcessor;
 import androidx.media3.common.audio.SonicAudioProcessor;
 import androidx.media3.common.audio.SpeedProvider;
-import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.FrameDropEffect;
-import androidx.media3.effect.MatrixTransformation;
-import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.Presentation;
 import androidx.media3.effect.RgbMatrix;
 import androidx.media3.effect.SpeedChangeEffect;
@@ -36,8 +24,6 @@ import java.util.List;
 
 /** Uebersetzt das Projekt in eine Media3-Komposition, fuer Vorschau und Export gleich. */
 final class Film {
-    private static final long FADE_MS = 2000;
-
     private Film() {}
 
     /** Breite und Hoehe fuer die gewuenschte kurze Seite, beide gerade. */
@@ -52,32 +38,54 @@ final class Film {
     /** overview: groesser als 1 zeigt um den Bildausschnitt herum auch, was abgeschnitten wird (nur fuer clip, nur Vorschau). */
     static Composition build(Project p, int shortSide, int maxFps, boolean export, float overview, Project.Clip shown) {
         int[] size = size(p, shortSide);
+        long[] beats = p.beatsInFilm();
         List<EditedMediaItem> videos = new ArrayList<>();
         long at = 0;
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c), c == shown ? overview : 1));
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c), c == shown ? overview : 1, p.texts, beats));
             at += c.durationMs();
         }
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
         tracks.add(new EditedMediaItemSequence.Builder(new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
-        if (p.music != null && p.music.volume > 0) {
-            EditedMediaItemSequence.Builder b = new EditedMediaItemSequence.Builder(Collections.singleton(C.TRACK_TYPE_AUDIO));
-            long left = at, start = Math.min(p.music.startMs, p.music.sourceMs - 500);
-            while (left > 0) {
-                // Ist das Lied zu kurz, beginnt es wieder von vorn
-                long part = Math.min(left, p.music.sourceMs - start);
-                left -= part;
-                Volume volume = new Volume(p.music.volume, left == 0 ? part : -1);
-                b.addItem(new EditedMediaItem.Builder(item(p.music.uri, start, start + part)).setRemoveVideo(true)
-                        .setDurationUs(p.music.sourceMs * 1000)
-                        .setEffects(new Effects(Collections.singletonList(new GainProcessor(volume)), Collections.emptyList())).build());
+        List<Project.Sound> all = new ArrayList<>(p.sounds);
+        if (p.music != null) all.add(p.music);
+        addSounds(tracks, all, at, export);
+        return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
+    }
+
+    /** Verteilt die Toene auf moeglichst wenige Spuren, in denen sich nichts ueberschneidet; Luecken bleiben still. */
+    private static void addSounds(List<EditedMediaItemSequence> tracks, List<Project.Sound> sounds, long filmMs, boolean export) {
+        sounds.sort((x, y) -> Long.compare(x.atMs, y.atMs));
+        List<EditedMediaItemSequence.Builder> rows = new ArrayList<>();
+        List<Long> ends = new ArrayList<>();
+        for (Project.Sound s : sounds) {
+            long length = s.length(filmMs);
+            if (s.volume <= 0 || length < 50) continue;
+            int row = 0;
+            while (row < rows.size() && ends.get(row) > s.atMs) row++;
+            if (row == rows.size()) { rows.add(new EditedMediaItemSequence.Builder(Collections.singleton(C.TRACK_TYPE_AUDIO))); ends.add(0L); }
+            EditedMediaItemSequence.Builder b = rows.get(row);
+            long gap = s.atMs - ends.get(row), done = 0, start = Math.max(0, Math.min(s.startMs, s.sourceMs - 200));
+            if (gap > 0) b.addGap(gap * 1000);
+            while (done < length) {
+                // Ist das Original zu kurz, beginnt es wieder von vorn
+                long part = Math.min(length - done, (long) ((s.sourceMs - start) / s.speed));
+                if (part < 1) break;
+                List<AudioProcessor> audio = new ArrayList<>();
+                EditedMediaItem.Builder e = new EditedMediaItem.Builder(item(s.uri, start, Math.min(s.sourceMs, start + Math.round(part * (double) s.speed)))).setRemoveVideo(true).setDurationUs(s.sourceMs * 1000);
+                if (s.speed != 1) {
+                    if (export) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(s.speed); audio.add(sonic); } else e.setSpeed(new Speed(s.speed));
+                }
+                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut)));
+                b.addItem(e.setEffects(new Effects(audio, Collections.emptyList())).build());
+                done += part;
                 start = 0;
             }
-            tracks.add(b.build());
+            ends.set(row, s.atMs + done);
         }
-        return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
+        for (EditedMediaItemSequence.Builder b : rows) tracks.add(b.build());
     }
 
     private static MediaItem item(String uri, long startMs, long endMs) {
@@ -85,7 +93,7 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, float overview) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, float overview, List<Project.Text> texts, long[] beats) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
@@ -101,50 +109,17 @@ final class Film {
                 video.add(new SpeedChangeEffect(c.speed));
             } else b.setSpeed(new Speed(c.speed));
         }
-        if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, -1)));
+        if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0)));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
         if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
         if (c.filter != 0) {
             float[] m = filter(c.filter);
             video.add((RgbMatrix) (t, hdr) -> m);
         }
-        if (moves(in) || moves(out)) video.add((MatrixTransformation) t -> move(t, startUs, endUs, in, out, size[0] / (float) size[1]));
-        if (!c.text.trim().isEmpty() && overview <= 1)
-            video.add(new OverlayEffect(Collections.singletonList(BitmapOverlay.createStaticBitmapOverlay(text(c.text.trim(), c.place, size[0], size[1])))));
-        if (in == Project.FLASH || in == Project.BLACK || out == Project.BLACK) video.add((RgbMatrix) (t, hdr) -> fade(t, startUs, endUs, in, out));
+        if (in != Project.CUT || TransitionEffect.leads(out)) video.add(new TransitionEffect(startUs, endUs, in, out));
+        if (overview <= 1) for (Project.Text t : texts)
+            if (!t.text.trim().isEmpty() && t.atMs * 1000 < endUs && (t.atMs + t.durationMs) * 1000 > startUs) video.add(new TextEffect(t, beats, size[0], size[1]));
         return b.setEffects(new Effects(audio, video)).build();
-    }
-
-    private static boolean moves(int transition) { return transition == Project.ZOOM || transition == Project.SPIN; }
-
-    /** 1 direkt am Schnitt, 0 ab der angegebenen Entfernung davon; hoechstens ein Drittel des Clips. */
-    private static float near(long distanceUs, long rangeUs, long clipUs) {
-        float range = Math.min(rangeUs, clipUs / 3f);
-        float x = Math.max(0, Math.min(1, 1 - distanceUs / range));
-        return x * x * (3 - 2 * x);
-    }
-
-    private static Matrix move(long t, long start, long end, int in, int out, float aspect) {
-        float head = moves(in) ? near(t - start, 300_000, end - start) : 0, tail = moves(out) ? near(end - t, 200_000, end - start) : 0;
-        boolean first = head >= tail;
-        float k = first ? head : tail;
-        Matrix m = new Matrix();
-        if (k <= 0) return m;
-        boolean spin = (first ? in : out) == Project.SPIN;
-        m.postScale(aspect, 1);
-        // Beim Drehen muss staerker vergroessert werden, sonst sind die Ecken zu sehen
-        if (spin) m.postRotate((first ? 1 : -1) * 25 * k);
-        float zoom = 1 + (spin ? 0.9f : 0.5f) * k;
-        m.postScale(zoom, zoom);
-        m.postScale(1 / aspect, 1);
-        return m;
-    }
-
-    private static float[] fade(long t, long start, long end, int in, int out) {
-        float white = in == Project.FLASH ? 0.9f * near(t - start, 350_000, end - start) : 0;
-        float black = Math.max(in == Project.BLACK ? near(t - start, 350_000, end - start) : 0, out == Project.BLACK ? near(end - t, 350_000, end - start) : 0);
-        float k = (1 - white) * (1 - black);
-        return new float[] {k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, white, white, white, 1};
     }
 
     /** Farbmatrix, spaltenweise. */
@@ -171,26 +146,6 @@ final class Film {
         return m;
     }
 
-    static Bitmap text(String text, int place, int w, int h) {
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(b);
-        TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        paint.setColor(Color.WHITE);
-        float size = Math.min(w, h) * (place == 1 ? 0.12f : 0.08f);
-        StaticLayout layout;
-        do {
-            paint.setTextSize(size);
-            paint.setShadowLayer(size * 0.15f, 0, size * 0.04f, 0xCC000000);
-            layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, (int) (w * 0.88f)).setAlignment(Layout.Alignment.ALIGN_CENTER).build();
-            size *= 0.85f;
-        } while (layout.getHeight() > h * 0.8f && size > 8);
-        float free = h - layout.getHeight();
-        canvas.translate(w * 0.06f, place == 1 ? free / 2 : place == 2 ? free * 0.08f : free * 0.92f);
-        layout.draw(canvas);
-        return b;
-    }
-
     private static final class Speed implements SpeedProvider {
         private final float speed;
         Speed(float speed) { this.speed = speed; }
@@ -198,15 +153,19 @@ final class Film {
         @Override public long getNextSpeedChangeTimeUs(long timeUs) { return C.TIME_UNSET; }
     }
 
-    /** Feste Lautstaerke, auf Wunsch am Ende ausgeblendet. */
+    /** Lautstaerke mit Ein- und Ausblenden; length 0 bedeutet durchgehend gleich. */
     private static final class Volume implements GainProcessor.GainProvider {
         private final float gain;
-        private final long endMs;
-        Volume(int percent, long endMs) { gain = Math.min(0.999f, percent / 100f); this.endMs = endMs; }
+        private final long from, length;
+        private final int in, out;
+        /** from: so viel des Tons lief schon vor diesem Stueck. */
+        Volume(int percent, long from, long length, int in, int out) { gain = Math.min(0.999f, percent / 100f); this.from = from; this.length = length; this.in = in; this.out = out; }
         @Override public float getGainFactorAtSamplePosition(long position, int rate) {
-            if (endMs < 0) return gain;
-            float left = endMs - position * 1000f / rate, range = Math.min(FADE_MS, endMs / 3f);
-            return gain * Math.max(0, Math.min(1, left / range));
+            if (length == 0) return gain;
+            float t = from + position * 1000f / rate, g = 1;
+            if (in > 0) g = Math.min(g, t / Math.min(in, length / 2f));
+            if (out > 0) g = Math.min(g, (length - t) / Math.min(out, length / 2f));
+            return gain * Math.max(0, Math.min(1, g));
         }
         @Override public long isUnityUntil(long position, int rate) { return C.TIME_UNSET; } // nie genau 1
     }

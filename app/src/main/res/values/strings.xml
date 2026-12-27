@@ -6,5 +6,7 @@
     <color name="text">#EEF0F2</color>
     <color name="accent">#FFC24B</color>
     <color name="music">#2F6F62</color>
+    <color name="lettering">#8A5A2B</color>
+    <color name="sound">#3D5F96</color>
     <color name="icon_bg">#20242A</color>
 </resources>
