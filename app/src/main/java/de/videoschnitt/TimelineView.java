@@ -359,7 +359,7 @@ public class TimelineView extends View {
             canvas.drawRect(x(markFrom) - dp, t - 6 * dp, x(markFrom) + dp, b + 4 * dp, paint);
         }
         if (selected >= 0 && selected < project.clips.size() && markFrom < 0) grips(canvas, x(project.startOf(selected)), x(project.startOf(selected + 1)), t, b);
-        if (picked instanceof Project.Mark && film((Project.Mark) picked) != null) { long[] at = film((Project.Mark) picked); grips(canvas, x(at[0]), x(at[1]), t, b); }
+        if (picked instanceof Project.Mark && film((Project.Mark) picked) != null) { long[] m = film((Project.Mark) picked); grips(canvas, x(m[0]), x(m[1]), t, b); }
         if (picked != null) for (Bar bar : bars) if (bar.item == picked) grips(canvas, x(from(picked)), x(to(picked)), rowTop(bar.row), rowTop(bar.row) + 24 * dp);
         paint.setColor(0xFFFFFFFF);
         canvas.drawRect(getWidth() / 2f - dp, 4 * dp, getWidth() / 2f + dp, getHeight() - 4 * dp, paint);
