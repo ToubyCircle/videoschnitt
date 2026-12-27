@@ -139,6 +139,8 @@ check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
 tap('Text'); shell('input', 'text', 'Testflug'); time.sleep(1); tap('Oben'); tap('Übernehmen'); time.sleep(3); photo('6-text')
+row = [b for t, b in screen() if t == 'Tempo'][0]
+shell('input', 'swipe', '900', str(row[1] + 60), '300', str(row[1] + 60), '400'); time.sleep(2)
 tap('Übergang'); tap('Zoom'); tap('Übernehmen'); time.sleep(2); photo('7-uebergang')
 r = export('hand')
 if r:

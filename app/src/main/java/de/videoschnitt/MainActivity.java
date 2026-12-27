@@ -240,6 +240,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         tools.removeAllViews();
         if (selected >= 0) {
             tool("Teilen", this::split);
+            tool("Löschen", () -> { project.clips.remove(selected); selected = -1; changed(); });
             tool("Stabilisieren", this::askSteady);
             tool("Tempo", this::askSpeed);
             tool("Text", this::askText);
@@ -249,7 +250,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool("Kopieren", () -> { project.clips.add(selected + 1, clip().copy()); selected++; changed(); });
             if (selected > 0) tool("Nach links", () -> swap(-1));
             if (selected < project.clips.size() - 1) tool("Nach rechts", () -> swap(1));
-            tool("Löschen", () -> { project.clips.remove(selected); selected = -1; changed(); });
         } else {
             tool("Musik", this::askMusic);
             if (some) tool("Zum Takt schneiden", this::askBeat);
