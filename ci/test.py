@@ -1,0 +1,166 @@
+"""Schneidet im Emulator einen Film zum Takt, exportiert ihn und prueft das Ergebnis."""
+import html, json, re, subprocess, sys, time
+
+APP = 'de.videoschnitt'
+
+def adb(*a, timeout=60):
+    try: return subprocess.run(['adb', *a], capture_output=True, text=True, errors='replace', timeout=timeout).stdout
+    except subprocess.TimeoutExpired: return ''
+
+def shell(*a): return adb('shell', *a)
+
+def screen():
+    for _ in range(4):
+        if 'dumped' in adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', timeout=25):
+            out = []
+            for node in re.findall(r'<node [^>]*>', shell('cat', '/sdcard/ui.xml')):
+                texts = [re.search(k + r'="([^"]*)"', node)[1] for k in (' text', 'content-desc')]
+                label = html.unescape(' / '.join(t for t in texts if t))
+                if label: out.append((label, [int(v) for v in re.findall(r'\d+', re.search(r'bounds="([^"]*)"', node)[1])]))
+            return out
+        time.sleep(1)
+    return []
+
+def text(): return ' | '.join(t.replace('\n', ' ; ') for t, _ in screen())
+
+def photo(name):
+    with open(f'bild-{name}.png', 'wb') as f: subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, timeout=60)
+
+def tap(name):
+    """Wartet auf genau diese Beschriftung und tippt sie an."""
+    for _ in range(6):
+        for label, (x1, y1, x2, y2) in screen():
+            if name.casefold() in label.casefold().split(' / '):
+                shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+                time.sleep(2)
+                return
+        time.sleep(1)
+    print('nicht gefunden:', name, '|', text())
+
+failed = []
+def check(name, ok):
+    print('OK    ' if ok else 'FEHLER', name, flush=True)
+    if not ok:
+        failed.append(name)
+        print('  ', text())
+
+def shows(part, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        if part in text(): return True
+        time.sleep(1)
+    return False
+
+
+def log(): return [l for l in adb('logcat', '-d').splitlines() if ' videoschnitt: ' in l]
+def logged(part, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if any(part in l for l in log()): return True
+        time.sleep(2)
+    for l in adb('logcat', '-d').splitlines()[-60:]: print('   ', l[:200])
+    return False
+crashed = []
+def clear():
+    crashed.extend(l for l in adb('logcat', '-d').splitlines() if 'AndroidRuntime' in l and ' E ' in l)
+    adb('logcat', '-c')
+
+def choose(name):
+    """Datei in der Android-Dateiauswahl antippen, notfalls ueber den Ordner Downloads."""
+    time.sleep(4)
+    if name not in text():
+        photo('auswahl')
+        tap('Show roots'); tap('Downloads'); time.sleep(3)
+    tap(name)
+    time.sleep(3)
+
+def frames(path):
+    """Mittlere Farbe von zwei Bildern je Sekunde, 1x1 verkleinert."""
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'fps=2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    return [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)]
+
+def export(name):
+    """Exportiert mit 720p und gibt Laenge, Breite, Hoehe und Lautstaerke zurueck."""
+    clear()
+    tap('Exportieren'); 
+    if 'Allow' in text() or 'allow' in text(): tap('Allow')
+    tap('720p, kleine Datei'); photo(name + '-dialog'); tap('Film erstellen')
+    ok = logged('Export fertig', 420)
+    check(name + ': Export fertig', ok)
+    time.sleep(2); photo(name + '-fertig')
+    check(name + ': Meldung', shows('Dein Film ist fertig'))
+    tap('Schliessen')
+    if not ok: return None
+    file = sorted(shell('ls', '/sdcard/Movies/Videoschnitt').split())[-1]
+    adb('pull', '/sdcard/Movies/Videoschnitt/' + file, name + '.mp4', timeout=120)
+    info = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', name + '.mp4'], capture_output=True, text=True).stdout)
+    video = [s for s in info['streams'] if s['codec_type'] == 'video'][0]
+    vol = subprocess.run(['ffmpeg', '-i', name + '.mp4', '-af', 'volumedetect', '-vn', '-f', 'null', '-'], capture_output=True, text=True).stderr
+    vol = float((re.search(r'mean_volume: (-?[\d.]+)', vol) or [0, '-99'])[1])
+    out = float(video['duration']), int(video['width']), int(video['height']), vol
+    print('  ', name, out, video['codec_name'], video.get('tags', {}), video.get('side_data_list'), 'Bilder', video.get('nb_frames'), info['format']['duration'])
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', name + '.mp4', '-vf', 'fps=2,scale=240:-2,tile=8x4', '-frames:v', '1', 'bild-' + name + '-streifen.png'])
+    return out
+
+print(adb('install', '-g', 'videoschnitt.apk', timeout=180))
+shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
+for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a'):
+    adb('push', 'ci/' + f, '/sdcard/Download/' + f, timeout=120)
+    shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + f)
+shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')
+clear()
+shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
+check('Start', shows('Videos auswählen', 60)); photo('1-leer')
+tap('Videos auswählen'); choose('flug-eins.mp4')
+check('Erster Clip', shows('/ 0:20,0', 30)); check('Vorschau bereit', logged('Vorschau bereit', 40)); photo('2-ein-clip')
+clear(); tap('+ Video'); choose('flug-zwei.mp4')
+check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-clips')
+
+tap('Abspielen'); time.sleep(4); photo('4-spielt'); tap('Pause')
+now = re.search(r'(\d+):(\d\d),(\d) / ', text())
+check('Wiedergabe laeuft', bool(now) and int(now[2]) >= 13)
+
+# Den zweiten Clip antippen und bearbeiten
+line = [b for t, b in screen() if t == 'Zeitleiste'][0]
+mx, my = (line[0] + line[2]) // 2, line[1] + (line[3] - line[1]) * 45 // 112
+shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
+check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl')
+tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
+check('Tempo', shows('/ 0:26,0'))
+tap('Text'); shell('input', 'text', 'Testflug'); time.sleep(1); tap('Oben'); tap('Übernehmen'); time.sleep(3); photo('6-text')
+tap('Übergang'); tap('Zoom'); tap('Übernehmen'); time.sleep(2); photo('7-uebergang')
+r = export('hand')
+if r:
+    check('Laenge mit Tempo', abs(r[0] - 26) < 0.4)
+    check('Groesse', r[1:3] == (1280, 720))
+    f = frames('hand.mp4')
+    print('  ', f[::4])
+    check('Clip nach dem Tempowechsel hat Bild', max(f[-4]) > 25)
+
+# Musik und Taktschnitt
+line = [b for t, b in screen() if t == 'Zeitleiste'][0]
+shell('input', 'tap', str(line[0] + 5), str(line[3] - 4)); time.sleep(2)
+clear(); tap('Musik'); choose('lied.m4a')
+check('Takt 120', logged('Takt 120', 90)); photo('8-musik')
+clear(); tap('Zum Takt schneiden'); time.sleep(1); photo('9-takt-dialog'); tap('Schneiden')
+check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
+check('Vorschau Taktschnitt', logged('Vorschau bereit', 60))
+tap('Abspielen'); time.sleep(5); photo('11-takt-spielt'); tap('Pause')
+total = re.search(r'/ (\d+):(\d\d),(\d)', text())
+seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
+print('   Filmlaenge', seconds)
+tap('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
+r = export('takt')
+if r:
+    check('Laenge Taktschnitt', seconds > 10 and abs(r[0] - seconds) < 0.4)
+    check('Hochformat', r[1:3] in ((720, 1280), (1280, 720)))
+    check('Musik ist zu hoeren', r[3] > -40)
+
+shell('am', 'force-stop', APP); clear()
+shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
+check('Film nach Neustart noch da', shows('Zum Takt schneiden', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
+shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer')
+clear()
+for l in crashed[:40]: print('LOG', l[:220])
+check('Kein Absturz', not any('Process: ' + APP in l for l in crashed))
+sys.exit(1 if failed else 0)

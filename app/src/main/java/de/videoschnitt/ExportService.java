@@ -1,0 +1,164 @@
+package de.videoschnitt;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.Uri;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.MediaStore;
+import android.util.Log;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.transformer.Composition;
+import androidx.media3.transformer.DefaultEncoderFactory;
+import androidx.media3.transformer.ExportException;
+import androidx.media3.transformer.ExportResult;
+import androidx.media3.transformer.ProgressHolder;
+import androidx.media3.transformer.Transformer;
+import androidx.media3.transformer.VideoEncoderSettings;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/** Rechnet den Film im Hintergrund und legt ihn unter Movies/Videoschnitt ab. */
+public class ExportService extends Service {
+    static final int IDLE = 0, RUNNING = 1, DONE = 2, FAILED = 3;
+    static final String STOP = "de.videoschnitt.STOP";
+    // Nur vom Hauptthread aus benutzt
+    static int state = IDLE, percent;
+    static Uri result;
+    static String error;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Transformer transformer;
+    private PowerManager.WakeLock lock;
+    private File part;
+
+    static void start(Context c, int shortSide, int fps) {
+        state = RUNNING; percent = 0; result = null; error = null;
+        c.startForegroundService(new Intent(c, ExportService.class).putExtra("side", shortSide).putExtra("fps", fps));
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        if (STOP.equals(intent.getAction())) {
+            state = IDLE;
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("export", "Export", NotificationManager.IMPORTANCE_LOW));
+        startForeground(1, note(0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        if (transformer != null) return START_NOT_STICKY;
+        lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videoschnitt:export");
+        lock.acquire(6 * 3600_000L);
+        try { run(intent.getIntExtra("side", 1080), intent.getIntExtra("fps", 30)); }
+        catch (RuntimeException e) { fail(e); }
+        return START_NOT_STICKY;
+    }
+
+    private void run(int side, int fps) {
+        Project p = Project.load(this);
+        part = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "export.mp4");
+        double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
+        boolean large = side > 1440;
+        int bitrate = (int) Math.max(4e6, pixels * (large ? 0.16 : 0.25));
+        transformer = new Transformer.Builder(this)
+                .setVideoMimeType(large ? MimeTypes.VIDEO_H265 : MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setEncoderFactory(new DefaultEncoderFactory.Builder(this).setEnableFallback(true)
+                        .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build())
+                .addListener(new Transformer.Listener() {
+                    @Override public void onCompleted(Composition composition, ExportResult r) { new Thread(ExportService.this::publish).start(); }
+                    @Override public void onError(Composition composition, ExportResult r, ExportException e) { fail(e); }
+                }).build();
+        transformer.start(Film.build(p, side, fps, true), part.getPath());
+        handler.post(this::poll);
+    }
+
+    private void poll() {
+        if (state != RUNNING || transformer == null) return;
+        ProgressHolder holder = new ProgressHolder();
+        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE && holder.progress != percent) {
+            percent = holder.progress;
+            getSystemService(NotificationManager.class).notify(1, note(percent));
+        }
+        handler.postDelayed(this::poll, 500);
+    }
+
+    private void publish() {
+        ContentResolver r = getContentResolver();
+        Uri uri = null;
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Video.Media.DISPLAY_NAME, "Film-" + new SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(new Date()) + ".mp4");
+            v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Videoschnitt");
+            v.put(MediaStore.Video.Media.IS_PENDING, 1);
+            uri = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+            if (uri == null) throw new IOException("Speicher nicht erreichbar");
+            try (OutputStream out = r.openOutputStream(uri)) { Files.copy(part.toPath(), out); }
+            v.clear();
+            v.put(MediaStore.Video.Media.IS_PENDING, 0);
+            r.update(uri, v, null, null);
+            Uri done = uri;
+            handler.post(() -> {
+                state = DONE; percent = 100; result = done;
+                Log.i("videoschnitt", "Export fertig");
+                finishNote("Dein Film ist fertig");
+                stopSelf();
+            });
+        } catch (IOException | RuntimeException e) {
+            if (uri != null) r.delete(uri, null, null);
+            handler.post(() -> fail(e));
+        }
+    }
+
+    private void fail(Exception e) {
+        Log.e("videoschnitt", "Export", e);
+        state = FAILED;
+        error = e instanceof ExportException ? ((ExportException) e).getErrorCodeName() : String.valueOf(e.getMessage());
+        finishNote("Export fehlgeschlagen");
+        stopSelf();
+    }
+
+    private PendingIntent open() {
+        return PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification note(int percent) {
+        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, ExportService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, "export").setSmallIcon(R.drawable.ic_stat).setContentTitle("Film wird erstellt")
+                .setContentText(percent + " %").setProgress(100, percent, percent == 0).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open())
+                .addAction(new Notification.Action.Builder(null, "Abbrechen", stop).build()).build();
+    }
+
+    private void finishNote(String text) {
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "export").setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(text).setAutoCancel(true).setContentIntent(open()).build());
+    }
+
+    @Override public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (transformer != null) transformer.cancel();
+        transformer = null;
+        if (part != null && part.exists() && !part.delete()) Log.w("videoschnitt", "Zwischendatei bleibt liegen");
+        if (lock != null && lock.isHeld()) lock.release();
+        if (state == RUNNING) { state = FAILED; error = "vom System beendet"; }
+        super.onDestroy();
+    }
+}

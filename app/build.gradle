@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'de.videoschnitt'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'de.videoschnitt'
+        minSdk 29
+        targetSdk 34
+        versionCode build
+        versionName "${project.property('app.major')}.${build}"
+    }
+    signingConfigs {
+        // Der Schluessel liegt nur im GitHub-Secret SIGNATUR, der Workflow legt ihn bereit. Ohne ihn (am eigenen PC) gilt der Debug-Schluessel.
+        app {
+            if (System.getenv('SIGN_STORE')) {
+                storeFile file(System.getenv('SIGN_STORE'))
+                storePassword System.getenv('SIGN_PASS')
+                keyAlias 'app'
+                keyPassword System.getenv('SIGN_PASS')
+            }
+        }
+    }
+    buildTypes { release { signingConfig System.getenv('SIGN_STORE') ? signingConfigs.app : signingConfigs.debug } }
+    lint {
+        textReport true
+        // Bewusst so: deutsche Texte im Code, Versionen werden von Hand angehoben
+        disable 'UnsafeOptInUsageError', 'SetTextI18n', 'GradleDependency', 'OldTargetApi', 'AndroidGradlePluginVersion'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.media3:media3-transformer:1.9.5'
+    implementation 'androidx.media3:media3-effect:1.9.5'
+    implementation 'androidx.media3:media3-exoplayer:1.9.5'
+    implementation 'androidx.media3:media3-common:1.9.5'
+    testImplementation 'junit:junit:4.13.2'
+}

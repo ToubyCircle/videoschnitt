@@ -1,0 +1,777 @@
+package de.videoschnitt;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.transformer.CompositionPlayer;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+
+public class MainActivity extends Activity implements TimelineView.Listener {
+    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2;
+    private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 4, 8};
+    private static final int[] SIDES = {720, 1080, 1440, 2160};
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ArrayDeque<String> undo = new ArrayDeque<>();
+    private final Map<String, Scenes> scenes = new HashMap<>();
+    private Project project;
+    private String saved;
+    private int selected = -1;
+    private long position;
+    private boolean visible, scrubbing;
+
+    private CompositionPlayer player;
+    private LinearLayout root, tools;
+    private Frame frame;
+    private TextView time, message;
+    private Button play, undoButton, export, empty;
+    private TimelineView timeline;
+    private AlertDialog exportDialog;
+    private ProgressBar exportBar;
+
+    // ---------- Aufbau ----------
+
+    /** Haelt die Vorschau im Seitenverhaeltnis des Films. */
+    private final class Frame extends FrameLayout {
+        final SurfaceView surface = new SurfaceView(MainActivity.this);
+        Frame() { super(MainActivity.this); addView(surface); }
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int[] ratio = Project.RATIOS[project.format];
+            int w = r - l, h = b - t, sw = Math.min(w, h * ratio[0] / ratio[1]), sh = Math.min(h, w * ratio[1] / ratio[0]);
+            surface.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(sh, MeasureSpec.EXACTLY));
+            surface.layout((w - sw) / 2, (h - sh) / 2, (w + sw) / 2, (h + sh) / 2);
+            message.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            message.layout(0, 0, w, h);
+        }
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        project = Project.load(this);
+        saved = project.write();
+
+        root = new LinearLayout(this);
+        root.setBackgroundColor(getColor(R.color.surface));
+        LinearLayout view = column(), edit = column();
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label(getString(R.string.app_name), 18);
+        title.setPadding(dp(14), 0, 0, 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        undoButton = button("↶", v -> undo());
+        undoButton.setTextSize(22);
+        undoButton.setContentDescription("Rückgängig");
+        bar.addView(undoButton);
+        bar.addView(button("Neu", v -> askNew()));
+        export = button("Exportieren", v -> askExport());
+        export.setTextColor(getColor(R.color.accent));
+        bar.addView(export);
+        view.addView(bar);
+
+        message = label("", 15);
+        message.setGravity(Gravity.CENTER);
+        message.setPadding(dp(24), 0, dp(24), 0);
+        frame = new Frame();
+        frame.addView(message);
+        frame.setBackgroundColor(0xFF000000);
+        view.addView(frame, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        play = button("Abspielen", v -> toggle());
+        controls.addView(play);
+        time = label("", 14);
+        time.setGravity(Gravity.CENTER);
+        controls.addView(time, new LinearLayout.LayoutParams(0, dp(52), 1));
+        controls.addView(button("+ Video", v -> pick(PICK_VIDEO)));
+        edit.addView(controls);
+
+        empty = button("Videos auswählen", v -> pick(PICK_VIDEO));
+        empty.setTextSize(17);
+        edit.addView(empty, new LinearLayout.LayoutParams(-1, dp(112)));
+        timeline = new TimelineView(this);
+        timeline.setListener(this);
+        edit.addView(timeline);
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER);
+        scroll.addView(tools);
+        edit.addView(scroll, new LinearLayout.LayoutParams(-1, dp(68)));
+
+        root.addView(view);
+        root.addView(edit);
+        setContentView(root);
+        orient(getResources().getConfiguration());
+        refresh();
+        checkFiles();
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); orient(c); }
+
+    /** Hochkant untereinander, im breiten Querformat nebeneinander. */
+    private void orient(Configuration c) {
+        boolean wide = c.screenWidthDp > c.screenHeightDp && c.screenHeightDp < 600;
+        root.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        View view = root.getChildAt(0), edit = root.getChildAt(1);
+        ((LinearLayout) edit).setGravity(Gravity.CENTER_VERTICAL);
+        view.setLayoutParams(wide ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
+        edit.setLayoutParams(wide ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private TextView label(String text, int sp) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(sp);
+        t.setTextColor(getColor(R.color.text));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        return t;
+    }
+
+    private Button button(String text, View.OnClickListener l) {
+        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setMinWidth(dp(48));
+        b.setMinimumWidth(dp(48));
+        b.setMinHeight(dp(52));
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    // ---------- Zustand ----------
+
+    /** Nach jeder Aenderung: speichern, Rueckgaengig merken, Vorschau neu bauen. */
+    private void changed() {
+        String now = project.write();
+        if (!now.equals(saved)) {
+            undo.push(saved);
+            if (undo.size() > 60) undo.removeLast();
+            saved = now;
+            Project.save(this, now);
+        }
+        position = Math.max(0, Math.min(position, Math.max(0, project.durationMs() - 1)));
+        refresh();
+        load();
+    }
+
+    private void undo() {
+        if (undo.isEmpty()) return;
+        saved = undo.pop();
+        try { project = Project.read(saved); } catch (org.json.JSONException e) { Log.w("videoschnitt", "Rueckgaengig", e); }
+        Project.save(this, saved);
+        selected = -1;
+        position = Math.min(position, Math.max(0, project.durationMs() - 1));
+        refresh();
+        load();
+    }
+
+    private void refresh() {
+        boolean some = !project.clips.isEmpty();
+        if (selected >= project.clips.size()) selected = -1;
+        empty.setVisibility(some ? View.GONE : View.VISIBLE);
+        timeline.setVisibility(some ? View.VISIBLE : View.GONE);
+        frame.surface.setVisibility(some ? View.VISIBLE : View.INVISIBLE);
+        message.setText(some ? "" : "Wähle Videos aus und schneide sie von Hand oder automatisch zum Takt der Musik.");
+        for (Button b : new Button[] {play, export}) { b.setEnabled(some); b.setAlpha(some ? 1 : 0.4f); }
+        undoButton.setEnabled(!undo.isEmpty());
+        undoButton.setAlpha(undo.isEmpty() ? 0.4f : 1);
+        timeline.show(project, selected);
+        timeline.setPosition(position);
+        frame.requestLayout();
+        showTime();
+
+        tools.removeAllViews();
+        if (selected >= 0) {
+            tool("Teilen", this::split);
+            tool("Tempo", this::askSpeed);
+            tool("Text", this::askText);
+            tool("Filter", () -> choose("Filter", Project.FILTERS, clip().filter, (i, all) -> each(all, c -> c.filter = i)));
+            if (selected > 0) tool("Übergang", () -> choose("Übergang am Anfang des Clips", Project.TRANSITIONS, clip().transition, (i, all) -> each(all, c -> c.transition = i)));
+            tool("Ton", this::askVolume);
+            tool("Kopieren", () -> { project.clips.add(selected + 1, clip().copy()); selected++; changed(); });
+            if (selected > 0) tool("Nach links", () -> swap(-1));
+            if (selected < project.clips.size() - 1) tool("Nach rechts", () -> swap(1));
+            tool("Löschen", () -> { project.clips.remove(selected); selected = -1; changed(); });
+        } else {
+            tool("Musik", this::askMusic);
+            if (some) tool("Zum Takt schneiden", this::askBeat);
+            tool("Format", this::askFormat);
+        }
+    }
+
+    private void tool(String name, Runnable action) {
+        Button b = button(name, v -> action.run());
+        tools.addView(b, new LinearLayout.LayoutParams(-2, -1));
+    }
+
+    private Project.Clip clip() { return project.clips.get(selected); }
+
+    private interface Change { void apply(Project.Clip c); }
+
+    private void each(boolean all, Change change) {
+        if (all) for (Project.Clip c : project.clips) change.apply(c);
+        else change.apply(clip());
+        changed();
+    }
+
+    private void showTime() { time.setText(clock(position) + " / " + clock(project.durationMs())); }
+
+    static String clock(long ms) { return String.format(Locale.GERMAN, "%d:%02d,%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10); }
+
+    private void checkFiles() {
+        List<String> uris = new ArrayList<>();
+        for (Project.Clip c : project.clips) uris.add(c.uri);
+        if (project.music != null) uris.add(project.music.uri);
+        worker.execute(() -> {
+            for (String u : new java.util.LinkedHashSet<>(uris)) if (!Media.readable(this, u)) {
+                handler.post(() -> { if (!isDestroyed()) message.setText("Mindestens eine Datei dieses Films wurde gelöscht oder verschoben."); });
+                return;
+            }
+        });
+    }
+
+    // ---------- Vorschau ----------
+
+    private void load() {
+        if (!visible) return;
+        if (project.clips.isEmpty()) {
+            if (player != null) { player.release(); player = null; }
+            return;
+        }
+        if (player == null) {
+            player = new CompositionPlayer.Builder(getApplicationContext())
+                    .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build();
+            player.setVideoSurfaceView(frame.surface);
+            player.addListener(new Player.Listener() {
+                @Override public void onPlayerError(PlaybackException e) {
+                    Log.e("videoschnitt", "Vorschau", e);
+                    message.setText("Vorschau nicht möglich (" + e.getErrorCodeName() + "). Der Export kann trotzdem klappen.");
+                    if (player != null) { player.release(); player = null; }
+                    play.setText("Abspielen");
+                }
+                @Override public void onPlayWhenReadyChanged(boolean on, int reason) { buttons(); }
+                @Override public void onPlaybackStateChanged(int state) {
+                    buttons();
+                    if (state == Player.STATE_READY) Log.i("videoschnitt", "Vorschau bereit " + project.clips.size() + " Clips");
+                }
+            });
+        }
+        try {
+            player.setPlayWhenReady(false);
+            player.setComposition(Film.build(project, 720, 60, false), position);
+            player.prepare();
+            message.setText("");
+        } catch (RuntimeException e) {
+            Log.e("videoschnitt", "Vorschau", e);
+            message.setText("Vorschau nicht möglich.");
+        }
+    }
+
+    private void buttons() {
+        boolean on = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
+        play.setText(on ? "Pause" : "Abspielen");
+        frame.setKeepScreenOn(on);
+        handler.removeCallbacks(tick);
+        if (on) handler.post(tick);
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (player == null) return;
+            if (!scrubbing) {
+                position = player.getCurrentPosition();
+                timeline.setPosition(position);
+                showTime();
+            }
+            handler.postDelayed(this, 40);
+        }
+    };
+
+    private void toggle() {
+        if (player == null) load();
+        if (player == null) return;
+        if (player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED) { player.pause(); return; }
+        if (position >= project.durationMs() - 100) { position = 0; player.seekTo(0); }
+        player.play();
+        buttons();
+    }
+
+    private void pause() { if (player != null) player.pause(); }
+
+    private final Runnable seek = () -> { scrubbing = false; if (player != null) player.seekTo(position); };
+
+    @Override public void onScrub(long ms) {
+        pause();
+        position = Math.max(0, Math.min(ms, project.durationMs() - 1));
+        showTime();
+        if (!scrubbing) { scrubbing = true; handler.postDelayed(seek, 80); } // hoechstens alle 80 ms springen
+    }
+
+    @Override public void onSelect(int index) { selected = index; refresh(); }
+
+    @Override public void onTrimmed(long ms) { pause(); position = ms; changed(); }
+
+    @Override protected void onStart() {
+        super.onStart();
+        visible = true;
+        load();
+        handler.post(watchExport);
+    }
+
+    @Override protected void onStop() {
+        visible = false;
+        handler.removeCallbacksAndMessages(null);
+        scrubbing = false;
+        if (player != null) { player.release(); player = null; }
+        play.setText("Abspielen");
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+
+    // ---------- Dateien ----------
+
+    private void pick(int what) {
+        pause();
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what == PICK_VIDEO ? "video/*" : "audio/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, what == PICK_VIDEO);
+        try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("Keine Dateiauswahl gefunden"); }
+    }
+
+    @Override protected void onActivityResult(int request, int code, Intent data) {
+        if (code != RESULT_OK || data == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        for (Uri u : uris) {
+            try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (SecurityException e) { Log.w("videoschnitt", "Berechtigung nicht dauerhaft", e); }
+        }
+        if (request == PICK_MUSIC) { addMusic(uris.get(0)); return; }
+        List<Project.Clip> added = new ArrayList<>();
+        int[] bad = {0};
+        work("Videos werden gelesen", (percent, stop) -> {
+            for (Uri u : uris) {
+                try { added.add(Media.clip(this, u)); } catch (IOException e) { Log.w("videoschnitt", "Video", e); bad[0]++; }
+                percent.accept(100 * (added.size() + bad[0]) / uris.size());
+            }
+        }, () -> {
+            if (bad[0] > 0) toast(bad[0] == 1 ? "Eine Datei konnte nicht gelesen werden" : bad[0] + " Dateien konnten nicht gelesen werden");
+            if (added.isEmpty()) return;
+            long at = project.durationMs();
+            project.clips.addAll(added);
+            position = at;
+            changed();
+        });
+    }
+
+    private void addMusic(Uri uri) {
+        Project.Music[] found = {null};
+        work("Takt wird gesucht", (percent, stop) -> {
+            found[0] = Media.music(this, uri);
+            found[0].beats = Media.beats(this, found[0].uri, percent, stop::get);
+        }, () -> {
+            project.music = found[0];
+            changed();
+            Beats b = found[0].beats;
+            Log.i("videoschnitt", "Takt " + (b.found() ? Math.round(b.bpm) : 0));
+            toast(b.found() ? "Takt gefunden: " + Math.round(b.bpm) + " Schläge pro Minute" : "In diesem Stück ist kein Takt zu erkennen");
+        });
+    }
+
+    private interface Job { void run(IntConsumer percent, AtomicBoolean stop) throws IOException; }
+
+    private void work(String title, Job job, Runnable done) {
+        pause();
+        AtomicBoolean stop = new AtomicBoolean();
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setPadding(dp(24), dp(16), dp(24), dp(8));
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(bar).setCancelable(false).setNegativeButton("Abbrechen", (x, w) -> stop.set(true)).show();
+        worker.execute(() -> {
+            Exception failed = null;
+            try { job.run(p -> bar.post(() -> bar.setProgress(p)), stop); } catch (IOException | RuntimeException e) { failed = e; Log.w("videoschnitt", title, e); }
+            Exception problem = failed;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                d.dismiss();
+                if (stop.get()) return;
+                if (problem != null) toast("Das hat nicht geklappt: " + problem.getMessage()); else done.run();
+            });
+        });
+    }
+
+    private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+
+    // ---------- Clip bearbeiten ----------
+
+    private void split() {
+        long inside = position - project.startOf(selected);
+        Project.Clip c = clip();
+        if (inside < 200 || inside > c.durationMs() - 200) { toast("Schiebe die weisse Linie an die Stelle im Clip, an der geteilt werden soll"); return; }
+        Project.Clip second = c.copy();
+        c.endMs = second.startMs = c.startMs + Math.round(inside * (double) c.speed);
+        second.transition = Project.CUT;
+        project.clips.add(++selected, second);
+        changed();
+    }
+
+    private void swap(int by) {
+        Project.Clip c = project.clips.remove(selected);
+        selected += by;
+        project.clips.add(selected, c);
+        position = project.startOf(selected);
+        changed();
+    }
+
+    private interface Choice { void take(int index, boolean all); }
+
+    private void choose(String title, String[] names, int current, Choice choice) {
+        int[] pick = {current};
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(names, current, (d, i) -> pick[0] = i)
+                .setPositiveButton("Übernehmen", (d, w) -> choice.take(pick[0], false)).setNegativeButton("Abbrechen", null);
+        if (project.clips.size() > 1) b.setNeutralButton("Für alle Clips", (d, w) -> choice.take(pick[0], true));
+        b.show();
+    }
+
+    private void askSpeed() {
+        String[] names = new String[SPEEDS.length];
+        int now = 3;
+        for (int i = 0; i < SPEEDS.length; i++) {
+            names[i] = TimelineView.speedLabel(SPEEDS[i]) + (SPEEDS[i] < 1 ? "  Zeitlupe" : SPEEDS[i] > 1 ? "  schneller" : "  normal");
+            if (SPEEDS[i] == clip().speed) now = i;
+        }
+        choose("Tempo", names, now, (i, all) -> each(all, c -> c.speed = SPEEDS[i]));
+    }
+
+    private void askText() {
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        EditText input = new EditText(this);
+        input.setHint("Text über dem Clip");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setText(clip().text);
+        box.addView(input);
+        RadioGroup group = radios(Project.PLACES, clip().place);
+        box.addView(group);
+        new AlertDialog.Builder(this).setTitle("Text").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            clip().text = input.getText().toString().trim();
+            clip().place = group.getCheckedRadioButtonId();
+            changed();
+        }).show();
+    }
+
+    private void askVolume() {
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        SeekBar bar = slider(box, 10, clip().volume / 10, i -> i == 0 ? "Stumm" : "Lautstärke " + i * 10 + " %");
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Originalton").setView(box).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (d, w) -> each(false, c -> c.volume = bar.getProgress() * 10));
+        if (project.clips.size() > 1) b.setNeutralButton("Für alle Clips", (d, w) -> each(true, c -> c.volume = bar.getProgress() * 10));
+        b.show();
+    }
+
+    private RadioGroup radios(String[] names, int current) {
+        RadioGroup g = new RadioGroup(this);
+        for (int i = 0; i < names.length; i++) {
+            RadioButton r = new RadioButton(this);
+            r.setText(names[i]);
+            r.setId(i);
+            r.setMinHeight(dp(44));
+            g.addView(r);
+        }
+        g.check(current);
+        return g;
+    }
+
+    private SeekBar slider(LinearLayout box, int max, int value, IntFunction<String> name) {
+        TextView t = label(name.apply(value), 15);
+        t.setPadding(0, dp(10), 0, 0);
+        SeekBar s = new SeekBar(this);
+        s.setMax(max);
+        s.setProgress(value);
+        s.setPadding(dp(16), dp(12), dp(16), dp(12));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) { t.setText(name.apply(p)); }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        box.addView(t);
+        box.addView(s);
+        return s;
+    }
+
+    // ---------- Film ----------
+
+    private void askNew() {
+        new AlertDialog.Builder(this).setTitle("Neuen Film beginnen?").setMessage("Der jetzige Schnitt wird geleert. Deine Videos bleiben erhalten.")
+                .setNegativeButton("Abbrechen", null).setPositiveButton("Neuer Film", (d, w) -> { project = new Project(); selected = -1; position = 0; changed(); }).show();
+    }
+
+    private void askFormat() {
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        RadioGroup g = radios(Project.FORMATS, project.format);
+        CheckBox fill = new CheckBox(this);
+        fill.setText("Bild füllen und Ränder abschneiden");
+        fill.setChecked(project.fill);
+        fill.setMinHeight(dp(48));
+        box.addView(g);
+        box.addView(fill);
+        new AlertDialog.Builder(this).setTitle("Format").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            project.format = g.getCheckedRadioButtonId();
+            project.fill = fill.isChecked();
+            changed();
+        }).show();
+    }
+
+    private void askMusic() {
+        Project.Music m = project.music;
+        if (m == null) { pick(PICK_MUSIC); return; }
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        box.addView(label(m.name + (m.beats != null && m.beats.found() ? "\n" + Math.round(m.beats.bpm) + " Schläge pro Minute" : "\nKein Takt erkannt"), 14));
+        SeekBar volume = slider(box, 10, m.volume / 10, i -> i == 0 ? "Stumm" : "Lautstärke " + i * 10 + " %");
+        int seconds = (int) Math.max(0, m.sourceMs / 1000 - 1);
+        SeekBar start = slider(box, seconds, (int) Math.min(seconds, m.startMs / 1000), i -> "Beginnt im Lied bei " + i / 60 + ":" + String.format(Locale.ROOT, "%02d", i % 60));
+        Button other = button("Anderes Lied", null);
+        box.addView(other);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Musik").setView(box).setNegativeButton("Abbrechen", null)
+                .setNeutralButton("Entfernen", (x, w) -> { project.music = null; changed(); })
+                .setPositiveButton("Übernehmen", (x, w) -> {
+                    m.volume = volume.getProgress() * 10;
+                    if (start.getProgress() != m.startMs / 1000) m.startMs = start.getProgress() * 1000L;
+                    changed();
+                }).show();
+        other.setOnClickListener(v -> { d.dismiss(); pick(PICK_MUSIC); });
+    }
+
+    // ---------- Taktschnitt ----------
+
+    /** Urspruengliche Videos: Material frueherer Taktschnitte und alles, was seither dazukam. */
+    private List<Project.Clip> material() {
+        List<Project.Clip> all = new ArrayList<>();
+        boolean auto = false;
+        for (Project.Clip c : project.clips) auto |= c.auto;
+        if (auto) all.addAll(project.material);
+        for (Project.Clip c : project.clips) if (!c.auto) all.add(c);
+        return all;
+    }
+
+    private void askBeat() {
+        if (project.music == null) {
+            new AlertDialog.Builder(this).setTitle("Zuerst ein Lied").setMessage("Wähle die Musik aus. Die App sucht darin den Takt und legt die Schnitte darauf.")
+                    .setNegativeButton("Abbrechen", null).setPositiveButton("Musik auswählen", (d, w) -> pick(PICK_MUSIC)).show();
+            return;
+        }
+        Beats beats = project.music.beats;
+        if (beats == null || !beats.found()) { toast("In diesem Stück ist kein Takt zu erkennen. Nimm ein anderes Lied."); return; }
+        List<Project.Clip> material = material();
+        long total = 0;
+        for (Project.Clip c : material) total += c.durationMs();
+        int most = (int) Math.max(1, Math.min(300_000, Math.min(total, project.music.sourceMs)) / 5000);
+
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        SeekBar length = slider(box, most - 1, Math.min(most, 12) - 1, i -> "Länge höchstens " + clock((i + 1) * 5000L).replaceAll(",.*", ""));
+        box.addView(label("Schnitttempo", 15));
+        RadioGroup pace = radios(new String[] {"Ruhig, alle 2 Takte", "Mittel, jeden Takt", "Schnell, 2 Schnitte pro Takt"}, 1);
+        box.addView(pace);
+        CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen"), effects = check(box, "Übergänge passend zur Musik setzen"), mute = check(box, "Originalton stummschalten");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this).setTitle("Zum Takt schneiden").setView(scroll).setNegativeButton("Abbrechen", null)
+                .setNeutralButton("Nur ausrichten", (d, w) -> align())
+                .setPositiveButton("Schneiden", (d, w) -> cut(material, (length.getProgress() + 1) * 5000L, new int[] {8, 4, 2}[pace.getCheckedRadioButtonId()],
+                        strong.isChecked(), effects.isChecked(), mute.isChecked())).show();
+    }
+
+    private CheckBox check(LinearLayout box, String text) {
+        CheckBox c = new CheckBox(this);
+        c.setText(text);
+        c.setChecked(true);
+        c.setMinHeight(dp(44));
+        box.addView(c);
+        return c;
+    }
+
+    private void cut(List<Project.Clip> material, long length, int pace, boolean strong, boolean effects, boolean mute) {
+        Project.Music music = project.music;
+        List<Project.Clip> source = new ArrayList<>();
+        for (Project.Clip c : material) source.add(c.copy());
+        work("Szenen werden gesucht", (percent, stop) -> {
+            for (int i = 0; i < source.size() && !stop.get(); i++) {
+                Project.Clip c = source.get(i);
+                int done = i;
+                if (!scenes.containsKey(c.uri)) {
+                    Scenes s = Media.scenes(this, c.uri, c.sourceMs, p -> percent.accept((100 * done + p) / source.size()), stop::get);
+                    if (!stop.get()) scenes.put(c.uri, s);
+                }
+            }
+        }, () -> {
+            Beats beats = music.beats;
+            int first = strong ? beats.strongestStart(length) : beats.nearest(music.startMs);
+            while (first < beats.times.length - 1 && !beats.isDownbeat(first)) first++;
+            List<AutoCut.Source> sources = new ArrayList<>();
+            for (Project.Clip c : source) {
+                Scenes s = scenes.get(c.uri);
+                // Gerechnet wird in Filmzeit, deshalb das Tempo des Clips herausrechnen
+                sources.add(new AutoCut.Source((long) Math.ceil(c.startMs / c.speed), (long) (c.endMs / c.speed), new Scenes(Math.max(1, (long) (s.stepMs / c.speed)), s.action, s.change)));
+            }
+            List<AutoCut.Piece> pieces = AutoCut.cut(beats, first, length, pace, sources);
+            if (pieces.isEmpty()) { toast("Das Material oder das Lied ist dafür zu kurz"); return; }
+            List<Project.Clip> made = new ArrayList<>();
+            int zoom = 0;
+            for (AutoCut.Piece p : pieces) {
+                Project.Clip c = source.get(p.source).copy();
+                c.startMs = Math.round(p.startMs * (double) c.speed);
+                c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(p.durationMs * (double) c.speed));
+                c.auto = true;
+                c.text = "";
+                if (mute) c.volume = 0;
+                c.transition = !effects ? Project.CUT : p.accent == AutoCut.STRONG ? Project.FLASH : p.accent == AutoCut.SOFT ? (zoom++ % 2 == 0 ? Project.ZOOM : Project.SPIN) : Project.CUT;
+                made.add(c);
+            }
+            project.material.clear();
+            for (Project.Clip c : source) { c.auto = false; project.material.add(c); }
+            project.clips.clear();
+            project.clips.addAll(made);
+            music.startMs = beats.times[first];
+            selected = -1;
+            position = 0;
+            changed();
+            Log.i("videoschnitt", "Taktschnitt " + made.size());
+            toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");
+        });
+    }
+
+    private void align() {
+        int n = project.clips.size();
+        long[] now = new long[n], limit = new long[n];
+        for (int i = 0; i < n; i++) {
+            Project.Clip c = project.clips.get(i);
+            now[i] = c.durationMs();
+            limit[i] = (long) ((c.sourceMs - c.startMs) / c.speed);
+        }
+        long[] out = AutoCut.align(project.music.beats, project.music.startMs, now, limit);
+        for (int i = 0; i < n; i++) {
+            Project.Clip c = project.clips.get(i);
+            c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(out[i] * (double) c.speed));
+        }
+        changed();
+        toast("Schnitte auf den Takt gerückt");
+    }
+
+    // ---------- Export ----------
+
+    private void askExport() {
+        pause();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        RadioGroup side = radios(new String[] {"720p, kleine Datei", "1080p", "1440p", "4K"}, 1);
+        box.addView(side);
+        CheckBox smooth = check(box, "60 Bilder pro Sekunde, sofern vorhanden");
+        new AlertDialog.Builder(this).setTitle("Exportieren").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Film erstellen", (d, w) -> {
+            Project.save(this, project.write());
+            // Die Vorschau gibt ihre Decoder frei, der Export braucht sie
+            if (player != null) { player.release(); player = null; }
+            ExportService.start(this, SIDES[side.getCheckedRadioButtonId()], smooth.isChecked() ? 60 : 30);
+            handler.removeCallbacks(watchExport);
+            handler.post(watchExport);
+        }).show();
+    }
+
+    private final Runnable watchExport = new Runnable() {
+        @Override public void run() {
+            if (ExportService.state == ExportService.RUNNING) {
+                if (exportDialog == null) {
+                    exportBar = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
+                    exportBar.setPadding(dp(24), dp(16), dp(24), dp(8));
+                    exportDialog = new AlertDialog.Builder(MainActivity.this).setTitle("Film wird erstellt").setMessage("Du kannst die App verlassen, es läuft im Hintergrund weiter.")
+                            .setView(exportBar).setCancelable(false).setNegativeButton("Abbrechen", (d, w) -> {
+                                ExportService.state = ExportService.IDLE;
+                                stopService(new Intent(MainActivity.this, ExportService.class));
+                            }).show();
+                }
+                exportBar.setProgress(ExportService.percent);
+                handler.postDelayed(this, 500);
+                return;
+            }
+            boolean was = exportDialog != null;
+            if (was) { exportDialog.dismiss(); exportDialog = null; }
+            if (ExportService.state == ExportService.DONE) finished(ExportService.result);
+            if (ExportService.state == ExportService.FAILED)
+                new AlertDialog.Builder(MainActivity.this).setTitle("Export fehlgeschlagen").setMessage("Versuche eine kleinere Auflösung.\n\nMeldung: " + ExportService.error).setPositiveButton("OK", null).show();
+            ExportService.state = ExportService.IDLE;
+            if (was && player == null) load();
+        }
+    };
+
+    private void finished(Uri uri) {
+        Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent share = new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        new AlertDialog.Builder(this).setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Videoschnitt, sichtbar in der Galerie.")
+                .setPositiveButton("Ansehen", (d, w) -> open(view)).setNeutralButton("Weitergeben", (d, w) -> open(Intent.createChooser(share, "Film weitergeben"))).setNegativeButton("Schliessen", null).show();
+    }
+
+    private void open(Intent i) { try { startActivity(i); } catch (ActivityNotFoundException e) { toast("Keine passende App gefunden"); } }
+}
