@@ -253,7 +253,9 @@ def shake(path):
         last = g
     return sum(moves) / len(moves), sum(turns) / len(turns)
 
-tap('Neu'); tap('Neuer Film'); time.sleep(2); clear()
+before_name = [t for t, b in screen() if t.endswith('▾')][0]
+tap_start(before_name); layout(); tap('Neues Projekt'); shell('input', 'text', 'Wackeltest'); time.sleep(1); tap('Übernehmen')
+check('Neues Projekt', shows('Wackeltest ▾') and shows('Videos auswählen')); clear()
 tap('+ Video'); choose('wackel.mp4')
 check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
@@ -283,6 +285,9 @@ if r:
     check('Laenge mit beschleunigtem Teil', abs(r[0] - 4.5) < 0.3)
     check('Auch beschleunigt ruhig', after[0] < 0.2 * before[0])
 
+tap_start('Wackeltest'); photo('19-projekte'); layout(); tap_start(before_name.replace(' ▾', ''))
+check('Erstes Projekt wieder offen', shows('/ 0:26,0', 30)); check('Seine Vorschau', logged('Vorschau bereit', 60))
+tap_start(before_name); tap_start('Wackeltest'); check('Zweites Projekt wieder offen', shows('/ 0:04,5', 30))
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))

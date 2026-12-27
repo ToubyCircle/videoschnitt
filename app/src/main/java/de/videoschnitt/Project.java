@@ -1,10 +1,6 @@
 package de.videoschnitt;
 
 import android.content.Context;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
@@ -271,20 +267,7 @@ final class Project {
         return out.build().toArray();
     }
 
-    private static File file(Context c) { return new File(c.getFilesDir(), "projekt.json"); }
+    static void save(Context c, String json) { Projects.write(c, Projects.current(c), json); }
 
-    static void save(Context c, String json) {
-        File part = new File(c.getFilesDir(), "projekt.neu");
-        try (FileOutputStream out = new FileOutputStream(part)) {
-            out.write(json.getBytes(StandardCharsets.UTF_8));
-        } catch (java.io.IOException e) { android.util.Log.w("videoschnitt", "Speichern", e); return; }
-        if (!part.renameTo(file(c))) android.util.Log.w("videoschnitt", "Speichern: Umbenennen fehlgeschlagen");
-    }
-
-    static Project load(Context c) {
-        try {
-            if (file(c).exists()) return read(new String(Files.readAllBytes(file(c).toPath()), StandardCharsets.UTF_8));
-        } catch (Exception e) { android.util.Log.w("videoschnitt", "Laden", e); }
-        return new Project();
-    }
+    static Project load(Context c) { return Projects.read(c, Projects.current(c)); }
 }

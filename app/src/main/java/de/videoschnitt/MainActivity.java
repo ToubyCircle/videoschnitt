@@ -80,7 +80,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private android.media.MediaPlayer sample;
     private Frame frame;
     private TextView time, message;
-    private Button play, undoButton, export, empty;
+    private Button projectButton, play, undoButton, export, empty;
     private TimelineView timeline;
     private AlertDialog exportDialog;
     private ProgressBar exportBar;
@@ -112,14 +112,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = label(getString(R.string.app_name), 18);
-        title.setPadding(dp(14), 0, 0, 0);
-        bar.addView(title, new LinearLayout.LayoutParams(0, dp(52), 1));
+        projectButton = button("", v -> showProjects());
+        projectButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        projectButton.setTextSize(17);
+        projectButton.setSingleLine();
+        projectButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(projectButton, new LinearLayout.LayoutParams(0, dp(52), 1));
         undoButton = button("↶", v -> undo());
         undoButton.setTextSize(22);
         undoButton.setContentDescription("Rückgängig");
         bar.addView(undoButton);
-        bar.addView(button("Neu", v -> askNew()));
         export = button("Exportieren", v -> askExport());
         export.setTextColor(getColor(R.color.accent));
         bar.addView(export);
@@ -246,6 +248,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void refresh() {
         boolean some = !project.clips.isEmpty();
+        projectButton.setText(Projects.name(this, Projects.current(this)) + " ▾");
         if (selected >= project.clips.size()) selected = -1;
         if (picked != null && picked != project.music && !project.texts.contains(picked) && !project.sounds.contains(picked)) picked = null;
         if (selected < 0 && picked == null) closePanel();
@@ -1066,9 +1069,79 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Film ----------
 
-    private void askNew() {
-        new AlertDialog.Builder(this).setTitle("Neuen Film beginnen?").setMessage("Der jetzige Schnitt wird geleert. Deine Videos bleiben erhalten.")
-                .setNegativeButton("Abbrechen", null).setPositiveButton("Neuer Film", (d, w) -> { project = new Project(); selected = -1; position = 0; changed(); }).show();
+    // ---------- Projekte ----------
+
+    private void showProjects() {
+        pause();
+        String now = Projects.current(this);
+        LinearLayout box = column();
+        box.setPadding(dp(14), dp(8), dp(6), 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Deine Projekte").setView(scroll).setNegativeButton("Schliessen", null).setPositiveButton("Neues Projekt", (x, w) -> newProject()).create();
+        java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, Locale.GERMAN);
+        for (Projects.Entry e : Projects.list(this)) {
+            Project p = e.id.equals(now) ? project : Projects.read(this, e.id);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            Button open = button("", v -> { d.dismiss(); if (!e.id.equals(now)) switchTo(e.id); });
+            open.setText(twoLines(e.name + (e.id.equals(now) ? "  (offen)" : ""), (p.clips.isEmpty() ? "leer" : p.clips.size() + (p.clips.size() == 1 ? " Clip, " : " Clips, ") + clock(p.durationMs()).replaceAll(",.*", "") + " min") + ", " + date.format(new java.util.Date(e.changed))));
+            open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.addView(open, new LinearLayout.LayoutParams(0, -2, 1));
+            Button more = button("⋮", null);
+            more.setTextSize(20);
+            more.setContentDescription("Mehr zu " + e.name);
+            more.setOnClickListener(v -> {
+                android.widget.PopupMenu m = new android.widget.PopupMenu(this, more);
+                m.getMenu().add("Umbenennen").setOnMenuItemClickListener(i -> { d.dismiss(); askName("Projekt umbenennen", e.name, n -> { Projects.rename(this, e.id, n); refresh(); }); return true; });
+                m.getMenu().add("Duplizieren").setOnMenuItemClickListener(i -> { d.dismiss(); switchTo(Projects.copy(this, e.id)); return true; });
+                m.getMenu().add("Löschen").setOnMenuItemClickListener(i -> { d.dismiss(); askDelete(e); return true; });
+                m.show();
+            });
+            row.addView(more);
+            box.addView(row);
+        }
+        d.show();
+    }
+
+    private void newProject() { askName("Neues Projekt", Projects.suggestion(), n -> switchTo(Projects.create(this, n))); }
+
+    private void askName(String title, String old, java.util.function.Consumer<String> done) {
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setText(old);
+        input.selectAll();
+        box.addView(input);
+        new AlertDialog.Builder(this).setTitle(title).setView(box).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (d, w) -> { String n = input.getText().toString().trim(); done.accept(n.isEmpty() ? old : n); }).show();
+    }
+
+    private void askDelete(Projects.Entry e) {
+        new AlertDialog.Builder(this).setTitle("„" + e.name + "“ löschen?").setMessage("Der Schnitt lässt sich nicht wiederherstellen. Deine Videos und fertigen Filme bleiben erhalten.")
+                .setNegativeButton("Abbrechen", null).setPositiveButton("Projekt löschen", (d, w) -> {
+                    boolean open = e.id.equals(Projects.current(this));
+                    Projects.delete(this, e.id);
+                    if (open) switchTo(Projects.current(this)); else toast("Projekt gelöscht");
+                }).show();
+    }
+
+    /** Wechselt das Projekt; das bisherige ist nach jeder Aenderung schon gespeichert. */
+    private void switchTo(String id) {
+        closePanel();
+        Projects.open(this, id);
+        project = Projects.read(this, id);
+        saved = project.write();
+        undo.clear();
+        selected = -1;
+        picked = null;
+        markFrom = -1;
+        position = 0;
+        refresh();
+        load();
+        checkFiles();
     }
 
     private void askFormat() {

@@ -7,6 +7,11 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 ## Was die App kann
 
 - **Clips:** kürzen (Griffe an der Zeitleiste), teilen, kopieren, verschieben, löschen; jeder Schritt lässt sich rückgängig machen
+- **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend
+- **Spuren:** Text, Musik und weitere Töne liegen auf eigenen Spuren und lassen sich dort verschieben und kürzen. Der Originalton eines Clips lässt sich ablösen
+- **Texteffekte:** Schreibmaschine, Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
+- **Markieren:** Bereiche, die beim Taktschnitt hineinmüssen oder gesperrt sind
+- **Themes:** legen fest, welche Übergänge an Höhepunkten, neuen Abschnitten und dazwischen stehen und wie der Titel aussieht
 - **Zum Takt schneiden:** findet Tempo und Taktanfänge eines Liedes, sucht in den Videos die Stellen mit viel Bewegung und legt alle Schnitte auf die Schläge. In lauten Teilen wird schneller geschnitten, in leisen ruhiger
 - **Tempowechsel:** beschleunigt beim Taktschnitt auf Wunsch einzelne Teile, etwa auf einen Höhepunkt zu; alle Wechsel liegen auf Schlägen. Von Hand geht es für ganze Clips oder ein Stück ab der weissen Linie
 - **Musik:** sechs mitgelieferte Stücke oder eigene Dateien
@@ -15,7 +20,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
   - Einstellbar sind Glättung, waagrechter Horizont (DJI), Zoom (laufend, fest, aus) und seine Grenze, Sichtfeld, Ränder, Rolling Shutter und Zeitversatz
   - Die Übersicht zeigt um den Bildausschnitt herum, was abgeschnitten wird
 - **Entzerren:** rechnet die Fischaugen-Verzerrung heraus, bei der O4 mit den Objektivdaten aus dem Video, sonst mit einem von rund 6900 Profilen. Das geht auch ohne Lagedaten
-- **Übergänge:** Blitz, über Schwarz, Zoom, Drehung
+- **Übergänge:** Blitz, über Schwarz, Zoom, Drehung, Schwenks, Bildstörung, Rütteln, warmes Licht, Unschärfe
 - **Tempo** von 0,25× bis 8×, **Text**, **Filter**, Lautstärke von Originalton und Musik
 - **Formate:** 16:9, 9:16, 1:1 und 4:3; Export von 720p bis 4K nach `Movies/Videoschnitt`
 
@@ -31,7 +36,9 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 ## Aufbau
 
 - `Beats.java`, `Scenes.java`, `AutoCut.java`: Takt, Szenen und automatischer Schnitt (reines Java mit Tests)
-- `Project.java`: der Film und sein Speicherformat
+- `Project.java`, `Projects.java`: der Film, sein Speicherformat und die Projektliste
+- `Theme.java`, `TransitionEffect.java`: Themes und Übergänge
+- `Lettering.java`, `Shape.java`, `TextEffect.java`: Texte und ihre Bewegungen
 - `Media.java`: Dateien lesen
 - `Film.java`: baut daraus die Media3-Komposition für Vorschau und Export
 - `Telemetry.java`, `Lens.java`, `Steady.java`, `SteadyEffect.java`, `Steadies.java`: Lagedaten lesen, Kameraweg glätten, Bild auf der Grafikeinheit geraderichten
