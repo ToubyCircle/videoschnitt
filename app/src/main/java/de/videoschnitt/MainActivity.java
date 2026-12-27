@@ -54,7 +54,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private static final int[] SIDES = {720, 1080, 1440, 2160};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ArrayDeque<String> undo = new ArrayDeque<>();
     private final Map<String, Scenes> scenes = new HashMap<>();
     private Project project;
@@ -577,19 +577,27 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void work(String title, Job job, Runnable done) {
         pause();
+        // Die Vorschau gibt ihre Decoder frei, sie kommen sonst der Analyse in die Quere
+        if (player != null) { player.release(); player = null; }
         AtomicBoolean stop = new AtomicBoolean();
         ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setPadding(dp(24), dp(16), dp(24), dp(8));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(bar).setCancelable(false).setNegativeButton("Abbrechen", (x, w) -> stop.set(true)).show();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(bar).setCancelable(false).setNegativeButton("Abbrechen", (x, w) -> {
+            stop.set(true);
+            // Falls die Arbeit festhaengt, machen neue Auftraege auf einem frischen Faden weiter
+            worker.shutdownNow();
+            worker = Executors.newSingleThreadExecutor();
+            if (!Steadies.missing(project)) load();
+        }).show();
         worker.execute(() -> {
             Exception failed = null;
             try { job.run(p -> bar.post(() -> bar.setProgress(p)), stop); } catch (IOException | RuntimeException e) { failed = e; Log.w("videoschnitt", title, e); }
             Exception problem = failed;
             runOnUiThread(() -> {
-                if (isDestroyed()) return;
+                if (isDestroyed() || stop.get()) return;
                 d.dismiss();
-                if (stop.get()) return;
                 if (problem != null) toast("Das hat nicht geklappt: " + problem.getMessage()); else done.run();
+                if (player == null && !Steadies.missing(project)) load();
             });
         });
     }

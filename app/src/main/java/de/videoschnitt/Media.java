@@ -112,6 +112,16 @@ final class Media {
 
     /** Dekodiert das Lied (hoechstens 15 Minuten) und sucht den Takt. */
     static Beats beats(Context c, String uri, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
+        // Bleibt ein Decoder ohne Meldung stehen, hilft meist ein neuer
+        for (int attempt = 0; ; attempt++) {
+            try { return decode(c, uri, percent, cancelled); }
+            catch (StalledException e) { if (attempt == 2) throw e; android.util.Log.w("videoschnitt", "Decoder steht, neuer Versuch"); }
+        }
+    }
+
+    private static final class StalledException extends IOException { StalledException() { super("Der Decoder reagiert nicht"); } }
+
+    private static Beats decode(Context c, String uri, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec codec = null;
         try {
@@ -132,6 +142,7 @@ final class Media {
             Beats.Analyzer analyzer = null;
             int channels = 1;
             boolean isFloat = false, inputDone = false;
+            long alive = android.os.SystemClock.elapsedRealtime();
             while (!cancelled.getAsBoolean()) {
                 if (!inputDone) {
                     int in = codec.dequeueInputBuffer(5000);
@@ -147,7 +158,11 @@ final class Media {
                     }
                 }
                 int out = codec.dequeueOutputBuffer(info, 5000);
-                if (out < 0) continue;
+                if (out < 0) {
+                    if (android.os.SystemClock.elapsedRealtime() - alive > 8000) throw new StalledException();
+                    continue;
+                }
+                alive = android.os.SystemClock.elapsedRealtime();
                 if (info.size > 0) {
                     if (analyzer == null) {
                         MediaFormat f = codec.getOutputFormat(out);
