@@ -58,7 +58,7 @@ def logged(part, seconds):
     while time.time() < end:
         if any(part in l for l in log()): return True
         time.sleep(2)
-    for l in adb('logcat', '-d').splitlines()[-60:]: print('   ', l[:200])
+    for l in [l for l in adb('logcat', '-d').splitlines() if re.search(r' videoschnitt: |AndroidRuntime|CompositionPlayer|ExoPlayer|MediaCodec|FrameProcess', l)][-45:]: print('   ', l[:230])
     return False
 crashed = []
 def clear():
@@ -98,13 +98,17 @@ def frame_line():
 def tap_tool(name):
     """Schiebt die Werkzeugleiste, bis der Knopf zu sehen ist."""
     y = None
-    for i in range(9):
+    row = [b for t, b in screen() if b[1] > 1960 and b[2] - b[0] < 700]
+    if row: # zuerst ganz nach links
+        for _ in range(3): shell('input', 'swipe', '250', str((row[0][1] + row[0][3]) // 2), '1000', str((row[0][1] + row[0][3]) // 2), '200')
+        time.sleep(1)
+    for i in range(14):
         for label, (x1, y1, x2, y2) in screen():
             if y1 > 1960 and x2 - x1 < 700: y = (y1 + y2) // 2
-            if label == name and x2 - x1 > 40 and x1 < 1000:
+            if name in label.split(' / ') and x2 - x1 > 90 and x1 < 940:
                 shell('input', 'tap', str((x1 + min(x2, 1079)) // 2), str((y1 + y2) // 2)); time.sleep(2)
                 return
-        shell('input', 'swipe', '850', str(y or 2250), '350', str(y or 2250), '400'); time.sleep(1)
+        shell('input', 'swipe', '800', str(y or 2250), '450', str(y or 2250), '400'); time.sleep(1)
     print('nicht gefunden:', name, '|', text())
 
 def timeline(): return [b for t, b in screen() if t == 'Zeitleiste'][0]
@@ -296,5 +300,6 @@ check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach
 shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer'); layout()
 clear()
 for l in crashed[:40]: print('LOG', l[:220])
+for l in crashed[:0]: pass
 check('Kein Absturz', not any('Process: ' + APP in l for l in crashed))
 sys.exit(1 if failed else 0)

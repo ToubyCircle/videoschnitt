@@ -76,7 +76,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private long markFrom = -1;
     /** Fuellt das offene Einstellungsfeld neu; null, wenn keines offen ist. */
     private Runnable panelFill;
-    private boolean playNext;
+    private boolean playNext, retried, failed;
     private android.media.MediaPlayer sample;
     private Frame frame;
     private TextView time, message;
@@ -392,11 +392,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     message.setText("Vorschau nicht möglich (" + e.getErrorCodeName() + "). Der Export kann trotzdem klappen.");
                     if (player != null) { player.release(); player = null; }
                     play.setText("Abspielen");
+                    // Einmal von vorn versuchen, etwa wenn ein Decoder gerade noch belegt war
+                    if (!failed && visible) { failed = true; handler.postDelayed(MainActivity.this::load, 600); }
                 }
                 @Override public void onPlayWhenReadyChanged(boolean on, int reason) { buttons(); }
                 @Override public void onPlaybackStateChanged(int state) {
                     buttons();
-                    if (state == Player.STATE_READY) Log.i("videoschnitt", "Vorschau bereit " + project.clips.size() + " Clips");
+                    if (state == Player.STATE_READY) { failed = false; Log.i("videoschnitt", "Vorschau bereit " + project.clips.size() + " Clips"); }
                 }
             });
         }
@@ -407,8 +409,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             message.setText("");
             if (playNext) player.play();
             playNext = false;
+            retried = false;
         } catch (RuntimeException e) {
             Log.e("videoschnitt", "Vorschau", e);
+            // Der Player verkraftet einen Wechsel mitten im Laden nicht immer; dann hilft ein frischer
+            try { player.release(); } catch (RuntimeException again) { Log.w("videoschnitt", "Freigeben", again); }
+            player = null;
+            if (!retried) { retried = true; load(); return; }
+            retried = false;
             message.setText("Vorschau nicht möglich.");
         }
     }
