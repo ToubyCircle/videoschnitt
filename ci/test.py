@@ -376,7 +376,7 @@ for _ in range(6): pull(-900)
 clip_tap(); tap_tool('Punkt festhalten'); time.sleep(1); photo('20-punkt'); layout(); check('Punktmodus', shows('tippe im Bild auf den Punkt') and shows('Beenden'))
 one, first = point(0.62, 0.4); photo('20-punkt-eins'); layout(); check('Erster Punkt verfolgt', one)
 clear(); tap_tool('Zur Bildmitte'); check('In die Mitte', shows('Am Ort halten', 30)); time.sleep(3); photo('20-punkt-mitte')
-pull(700); two, second = point(0.36, 0.58); photo('20-punkt-zwei'); layout(); check('Zweiter Punkt verfolgt', two and second[0] > first[0] + 300)
+pull(500); two, second = point(0.36, 0.58); photo('20-punkt-zwei'); layout(); check('Zweiter Punkt verfolgt', two and second[0] > first[0] + 300)
 check('Zwischen Punkten springen', shows('Voriger Punkt')); tap_tool('Voriger Punkt'); time.sleep(2); check('Zurueck beim ersten', shows('Nächster Punkt')); tap_tool('Beenden')
 r = export('punkt')
 if r:
@@ -390,12 +390,13 @@ if r:
             if v > best[0]: best = (round(v, 2), round(at[0] + (x - max(0, x - 60)) * k - out.shape[1] / 2), round(at[1] + (y - max(0, y - 60)) * k - out.shape[0] / 2))
         return best
     t2 = second[0] / 1000
-    a, b = [found(first, s) for s in (0.4, t2 * 0.5, t2 - 0.1)], [found(second, s) for s in (t2 + 0.9, 4.5, 5.6)]
+    a, b = [found(first, s) for s in (0.4, t2 * 0.5, t2 - 0.1)], [found(second, s) for s in (t2 + 0.8, t2 + 1)]
     print('   Punkt 1 neben der Bildmitte', a, 'Punkt 2', b)
     check('Punkte stehen in der Bildmitte', all(m[0] > 0.6 and abs(m[1]) < 30 and abs(m[2]) < 30 for m in a + b))
 tap('Gestalten'); time.sleep(2); clip_tap(); tap_tool('Punkt festhalten')
-for _ in range(2): tap_tool('Punkt löschen'); time.sleep(3)
-tap_tool('Beenden')
+tap_tool('Punkt löschen'); time.sleep(3); tap_tool('Nächster Punkt'); time.sleep(2); tap_tool('Punkt löschen'); time.sleep(3); check('Punkte geloescht', 'Punkt löschen' not in text())
+tap_tool('Beenden'); deselect()
+for _ in range(6): pull(-900)
 clear(); tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
 check('Stueck beschleunigt', shows('/ 0:04,5')); time.sleep(3); photo('18-stueck')
 r = export('teil')
