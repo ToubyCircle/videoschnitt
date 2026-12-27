@@ -50,6 +50,26 @@ final class Steadies {
 
     static Steady get(Project p, Project.Clip c) { return active(c) ? READY.get(key(p, c)) : null; }
 
+    private static final Map<String, Steady> PLAIN = new ConcurrentHashMap<>();
+
+    /** Fuer die Ansicht der Aufnahmen: auch ein Clip ohne Stabilisierung zeigt, was vom Kamerabild im Film bleibt. */
+    static Steady view(Project p, Project.Clip c) {
+        Steady s = get(p, c);
+        if (s != null) return s;
+        return PLAIN.computeIfAbsent(p.format + "|" + c.ratio, k -> {
+            Steady.Settings set = new Steady.Settings();
+            set.straight = 0;
+            return new Steady(null, Lens.plain(c.ratio), set, Film.aspect(p), 0, 1000);
+        });
+    }
+
+    /** Sichtfeld dazu; ohne Stabilisierung haengt es nur davon ab, ob das Bild gefuellt oder eingepasst wird. */
+    static double fov(Project p, Project.Clip c) {
+        if (get(p, c) != null) return c.fov / 100.0;
+        double k = Film.aspect(p) / c.ratio;
+        return p.fill ? 1 : Math.max(k, 1 / k);
+    }
+
     static boolean missing(Project p) {
         for (Project.Clip c : p.clips) if (active(c) && !READY.containsKey(key(p, c)) && !FAILED.containsKey(key(p, c))) return true;
         return false;

@@ -273,6 +273,18 @@ final class Steady {
         return out;
     }
 
+    /** Halbe Breite und Hoehe des ganzen Kamerabilds im fertigen Bild (halbe Bildhoehen), im Mittel ueber den Bereich. */
+    double[] span(double fromMs, double toMs, double fov) {
+        double f = 0;
+        for (int i = 0; i < 20; i++) f += focal(fromMs + (toMs - fromMs) * (i + 0.5) / 20) / 20 / fov;
+        double[] out = new double[2];
+        for (int i = 0; i < 2; i++) {
+            double[] d = i == 0 ? lens.ray(1, lens.cy) : lens.ray(lens.cx, 1);
+            out[i] = f * Math.tan(Math.min(1.35, straight * Math.acos(d[2]))) / straight;
+        }
+        return out;
+    }
+
     float focal(double ms) {
         double x = Math.max(0, Math.min(focal.length - 1, (ms - focalStart) / FOCAL_STEP));
         int i = (int) x;

@@ -107,7 +107,7 @@ public class ExportService extends Service {
                         }, 1500);
                     }
                 }).build();
-        transformer.start(Film.build(p, side, fps, true, 1, null), part.getPath());
+        transformer.start(Film.build(p, side, fps, true, false, 1, null), part.getPath());
         handler.post(this::poll);
     }
 

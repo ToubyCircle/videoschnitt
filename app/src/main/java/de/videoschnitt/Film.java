@@ -33,11 +33,29 @@ final class Film {
         return new int[] {even(shortSide * r[0] / (double) small), even(shortSide * r[1] / (double) small)};
     }
 
+    static double aspect(Project p) { return Project.RATIOS[p.format][0] / (double) Project.RATIOS[p.format][1]; }
+
+    /** Seitenverhaeltnis der Ansicht: bei den Aufnahmen so breit wie das breiteste Kamerabild. */
+    static double canvas(Project p, boolean whole) {
+        double a = aspect(p);
+        if (whole) for (Project.Clip c : p.clips) a = Math.max(a, c.ratio);
+        return a;
+    }
+
+    /** Wie viel mehr als der Film quer und hoch zu sehen ist, damit das ganze Kamerabild hineinpasst. */
+    static float[] whole(Project p, Project.Clip c) {
+        double film = aspect(p), canvas = canvas(p, true);
+        double[] s = Steadies.view(p, c).span(c.startMs, c.endMs, Steadies.fov(p, c));
+        double high = Math.min(3.4, 1.06 * Math.max(Math.max(1, s[1]), Math.max(film, s[0]) / canvas));
+        return new float[] {(float) (high * canvas / film), (float) high};
+    }
+
     private static int even(double v) { return (int) Math.round(v / 2) * 2; }
 
-    /** overview: groesser als 1 zeigt um den Bildausschnitt herum auch, was abgeschnitten wird (nur fuer clip, nur Vorschau). */
-    static Composition build(Project p, int shortSide, int maxFps, boolean export, float overview, Project.Clip shown) {
+    /** whole: Ansicht der Aufnahmen, alle Clips mit dem ganzen Kamerabild. overview: groesser als 1 zeigt um den Bildausschnitt herum auch, was abgeschnitten wird (nur fuer clip, nur Vorschau). */
+    static Composition build(Project p, int shortSide, int maxFps, boolean export, boolean whole, float overview, Project.Clip shown) {
         int[] size = size(p, shortSide);
+        if (whole) { double a = canvas(p, true); size = new int[] {even(shortSide * Math.max(1, a)), even(shortSide * Math.max(1, 1 / a))}; }
         long[] beats = p.beatsInFilm();
         TransitionEffect.Handoff enter = null;
         List<EditedMediaItem> videos = new ArrayList<>();
@@ -46,7 +64,7 @@ final class Film {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
             TransitionEffect.Handoff leave = TransitionEffect.mixes(next) ? new TransitionEffect.Handoff() : null;
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c), c == shown ? overview : 1, p.texts, beats, enter, leave));
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, p.texts, beats, enter, leave));
             enter = leave;
             at += c.durationMs();
         }
@@ -96,13 +114,13 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, float overview, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, double fov, double aspect, float[] wide, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
         EditedMediaItem.Builder b = new EditedMediaItem.Builder(item(c.uri, c.startMs, c.endMs)).setDurationUs(c.sourceMs * 1000);
         // Vor der Tempoaenderung stehen beim Export noch die Zeiten des Originals, in der Vorschau schon die des Films
-        if (steady != null) video.add(new SteadyEffect(steady, startUs, c.startMs, export ? 1 : c.speed, size[0], size[1], c.fov, c.edge, overview));
+        if (steady != null) video.add(new SteadyEffect(steady, startUs, c.startMs, export ? 1 : c.speed, size[0], size[1], fov, c.edge, aspect, wide));
         if (c.speed != 1) {
             if (export) {
                 // setSpeed() rechnet beim Export den Versatz spaeterer Clips mit um, diese beiden nicht
@@ -120,7 +138,7 @@ final class Film {
             video.add((RgbMatrix) (t, hdr) -> m);
         }
         if (in != Project.CUT || TransitionEffect.leads(out) || leave != null) video.add(new TransitionEffect(startUs, endUs, in, out, enter, leave));
-        if (overview <= 1) for (Project.Text t : texts)
+        if (wide[1] <= 1) for (Project.Text t : texts)
             if (!t.text.trim().isEmpty() && t.atMs * 1000 < endUs && (t.atMs + t.durationMs) * 1000 > startUs) video.add(new TextEffect(t, beats, size[0], size[1]));
         return b.setEffects(new Effects(audio, video)).build();
     }

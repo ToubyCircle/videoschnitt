@@ -363,7 +363,7 @@ if r:
     print('   Verschiebung und Drehung je Bild vorher', before, 'nachher', after)
     check('Bild steht ruhig', after[0] < 0.15 * before[0] and after[1] < 0.15 * before[1])
 
-# Zwei Punkte an verschiedenen Stellen festhalten
+# Bei den Aufnahmen ist immer das ganze Kamerabild zu sehen, auch beim Setzen der Punkte
 def point(fx, fy):
     b = [b for t, b in screen() if t == 'Bild'][0]; w = b[2] - b[0]; h = min(b[3] - b[1], w * 9 / 16); clear()
     shell('input', 'tap', str(int(b[0] + w * fx)), str(int((b[1] + b[3]) / 2 + h * (fy - 0.5))))
@@ -371,6 +371,14 @@ def point(fx, fy):
     lines = [l.split('videoschnitt: ')[1] for l in log() if 'Punkt' in l]; print('  ', lines, flush=True)
     set_at = [re.findall(r'[\d.]+', l) for l in lines if 'gesetzt' in l]
     return good, [float(v) for v in set_at[0]] if set_at else None
+tap('Aufnahmen'); time.sleep(4); photo('21-rand'); check('Rand bei den Aufnahmen', frame_line() > 200)
+tap_tool('Format'); tap('Hoch 9:16'); clear(); tap('Übernehmen'); check('Hochformat', logged('Vorschau bereit', 60)); time.sleep(2); photo('21-rand-hoch'); check('Rand im Hochformat', frame_line() > 200)
+clip_tap(); tap_tool('Punkt festhalten'); time.sleep(1); check('Rand beim Festhalten', frame_line() > 200)
+outside, at = point(0.2, 0.5); photo('21-rand-punkt'); check('Punkt ausserhalb des Ausschnitts', outside and at[1] < 0.3 and 0.35 < at[2] < 0.65); check('Rand mit Punkt', frame_line() > 200)
+clear(); tap_tool('Punkt löschen'); time.sleep(3); tap_tool('Beenden'); deselect()
+tap_tool('Format'); tap('Quer 16:9'); tap('Übernehmen'); time.sleep(4)
+
+# Zwei Punkte an verschiedenen Stellen festhalten
 tap('Gestalten'); time.sleep(2)
 for _ in range(6): pull(-900)
 clip_tap(); tap_tool('Punkt festhalten'); time.sleep(1); photo('20-punkt'); layout(); check('Punktmodus', shows('tippe im Bild auf den Punkt') and shows('Beenden'))

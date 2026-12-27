@@ -137,8 +137,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             });
         }
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            int[] ratio = Project.RATIOS[project.format];
-            int w = r - l, h = b - t, sw = Math.min(w, h * ratio[0] / ratio[1]), sh = Math.min(h, w * ratio[1] / ratio[0]);
+            double ratio = Film.canvas(shown, raw);
+            int w = r - l, h = b - t, sw = (int) Math.min(w, h * ratio), sh = (int) Math.min(h, w / ratio);
             surface.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(sh, MeasureSpec.EXACTLY));
             surface.layout((w - sw) / 2, (h - sh) / 2, (w + sw) / 2, (h + sh) / 2);
             ring.layout(surface.getLeft(), surface.getTop(), surface.getRight(), surface.getBottom());
@@ -616,10 +616,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (selected < 0) return;
         pause();
         Project.Clip c = clip();
-        double ms = source(), aspect = Project.RATIOS[shown.format][0] / (double) Project.RATIOS[shown.format][1];
+        double ms = source(), aspect = Film.aspect(shown);
         double[] p;
-        Steady s = Steadies.get(shown, c);
-        if (s != null) p = s.map(x * aspect, y, s.focal(ms) * 100 / c.fov, s.matrices(ms));
+        Steady s = raw ? Steadies.view(shown, c) : Steadies.get(shown, c);
+        if (raw) { float[] wide = Film.whole(shown, c); x *= wide[0]; y *= wide[1]; }
+        if (s != null) p = s.map(x * aspect, y, s.focal(ms) / Steadies.fov(shown, c), s.matrices(ms));
         else {
             // Ohne Stabilisierung ist das Bild nur gefuellt oder eingepasst
             double k = aspect / c.ratio;
@@ -661,7 +662,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         double ms = source();
         double[] p = s == null ? null : s.aimed(ms, s.focal(ms) * 100 / c.fov);
         if (p == null) return null;
-        return new float[] {(float) (p[0] * Project.RATIOS[shown.format][1] / Project.RATIOS[shown.format][0]), (float) p[1]};
+        float[] wide = raw ? Film.whole(shown, c) : new float[] {1, 1};
+        return new float[] {(float) (p[0] / Film.aspect(shown) / wide[0]), (float) p[1] / wide[1]};
     }
 
     private void showTime() { time.setText(clock(position) + " / " + clock(shown.durationMs())); }
@@ -748,7 +750,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         try {
             player.setPlayWhenReady(false);
-            player.setComposition(Film.build(shown, 720, 60, false, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, selected >= 0 ? clip() : null), position);
+            player.setComposition(Film.build(shown, 720, 60, false, raw, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, selected >= 0 ? clip() : null), position);
             player.prepare();
             message.setText("");
             if (playNext) player.play();
@@ -1185,7 +1187,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         lens.setPadding(0, 0, 0, 0);
         panel.addView(lens);
         if (c.fix) {
-            toggle("Abgeschnittenen Rand zeigen", overview, on -> { overview = on; load(); });
+            if (!raw) toggle("Abgeschnittenen Rand zeigen", overview, on -> { overview = on; load(); });
             if (c.motion) {
                 dial("Glättung", 0, 100, 5, c.smooth, v -> v == 0 ? "aus" : v + " %", v -> c.smooth = v);
                 if (c.upright) dial("Horizont waagrecht halten", 0, 100, 10, c.horizon, v -> v == 0 ? "aus" : v + " %", v -> c.horizon = v);

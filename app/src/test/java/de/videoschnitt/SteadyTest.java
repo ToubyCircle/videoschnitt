@@ -231,6 +231,21 @@ public class SteadyTest {
         assertEquals(q[1], p[1], 1e-6);
     }
 
+    /** Ohne Stabilisierung: genau der mittige Ausschnitt, und span() nennt die Raender des Kamerabilds. */
+    @Test public void ganzesBild() {
+        for (double film : new double[] {16 / 9.0, 9 / 16.0, 1}) {
+            Steady s = new Steady(null, Lens.plain(16 / 9.0), set(0, 0), film, 0, 1000);
+            double[] span = s.span(0, 1000, 1), edge = s.map(span[0], 0, s.focal(0), s.matrices(0)), low = s.map(0, span[1], s.focal(0), s.matrices(0));
+            assertEquals(1, edge[0], 1e-3);
+            assertEquals(1, low[1], 1e-3);
+            assertEquals(16 / 9.0, span[0], 0.02);
+            assertEquals(1, span[1], 0.02);
+        }
+        Steady wide = new Steady(null, new Lens("", 0.44, 0.78, 0.5, 0.5, K, 0), set(0, 1), 9 / 16.0, 0, 1000);
+        double[] span = wide.span(0, 1000, 1), edge = wide.map(span[0], 0, wide.focal(0), wide.matrices(0));
+        assertEquals(1, edge[0], 1e-3);
+    }
+
     @Test public void liestGoPro() throws IOException {
         byte[][] s = new byte[5][];
         for (int i = 0; i < s.length; i++) {
