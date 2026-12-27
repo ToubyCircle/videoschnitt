@@ -347,9 +347,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         @Override public void run() {
             if (player == null) return;
             if (!scrubbing) {
-                position = player.getCurrentPosition();
+                position = Math.min(player.getCurrentPosition(), project.durationMs());
                 timeline.setPosition(position);
                 showTime();
+                if (position >= project.durationMs()) { player.pause(); return; } // der Player liefe sonst noch etwas weiter
             }
             handler.postDelayed(this, 40);
         }

@@ -74,6 +74,14 @@ def choose(name):
     tap(name)
     time.sleep(3)
 
+def play(seconds, name):
+    """Abspielen und anhalten; waehrend der Wiedergabe laesst sich der Bildschirm nicht auslesen, deshalb feste Stelle."""
+    x1, y1, x2, y2 = [b for t, b in screen() if t == 'Abspielen'][0]
+    for wait in (seconds, 1.5):
+        shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+        time.sleep(wait)
+        if wait == seconds: photo(name)
+
 def frames(path):
     """Mittlere Farbe von zwei Bildern je Sekunde, 1x1 verkleinert."""
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'fps=2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
@@ -116,9 +124,9 @@ check('Erster Clip', shows('/ 0:20,0', 30)); check('Vorschau bereit', logged('Vo
 clear(); tap('+ Video'); choose('flug-zwei.mp4')
 check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-clips')
 
-tap('Abspielen'); time.sleep(4); photo('4-spielt'); tap('Pause')
+play(3, '4-spielt')
 now = re.search(r'(\d+):(\d\d),(\d) / ', text())
-check('Wiedergabe laeuft', bool(now) and int(now[2]) >= 13)
+check('Wiedergabe laeuft', bool(now) and 21 <= int(now[2]) <= 31)
 
 # Den zweiten Clip antippen und bearbeiten
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
@@ -145,7 +153,7 @@ check('Takt 120', logged('Takt 120', 90)); photo('8-musik')
 clear(); tap('Zum Takt schneiden'); time.sleep(1); photo('9-takt-dialog'); tap('Schneiden')
 check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
 check('Vorschau Taktschnitt', logged('Vorschau bereit', 60))
-tap('Abspielen'); time.sleep(5); photo('11-takt-spielt'); tap('Pause')
+play(4, '11-takt-spielt')
 total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
 print('   Filmlaenge', seconds)
