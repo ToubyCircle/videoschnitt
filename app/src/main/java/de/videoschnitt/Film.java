@@ -56,7 +56,7 @@ final class Film {
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export));
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, Steadies.get(p, c)));
             at += c.durationMs();
         }
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
@@ -84,11 +84,13 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
         EditedMediaItem.Builder b = new EditedMediaItem.Builder(item(c.uri, c.startMs, c.endMs)).setDurationUs(c.sourceMs * 1000);
+        // Vor der Tempoaenderung stehen beim Export noch die Zeiten des Originals, in der Vorschau schon die des Films
+        if (steady != null) video.add(new SteadyEffect(steady, startUs, c.startMs, export ? 1 : c.speed, size[0], size[1]));
         if (c.speed != 1) {
             if (export) {
                 // setSpeed() rechnet beim Export den Versatz spaeterer Clips mit um, diese beiden nicht
@@ -100,7 +102,7 @@ final class Film {
         }
         if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, -1)));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
-        video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
+        if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
         if (c.filter != 0) {
             float[] m = filter(c.filter);
             video.add((RgbMatrix) (t, hdr) -> m);

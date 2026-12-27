@@ -39,7 +39,8 @@ public class ExportService extends Service {
     static final int IDLE = 0, RUNNING = 1, DONE = 2, FAILED = 3;
     static final String STOP = "de.videoschnitt.STOP";
     // Nur vom Hauptthread aus benutzt
-    static int state = IDLE, percent;
+    static volatile int state = IDLE;
+    static int percent;
     static Uri result;
     static String error;
 
@@ -47,6 +48,7 @@ public class ExportService extends Service {
     private Transformer transformer;
     private PowerManager.WakeLock lock;
     private File part;
+    private volatile boolean gone;
 
     static void start(Context c, int shortSide, int fps) {
         state = RUNNING; percent = 0; result = null; error = null;
@@ -63,16 +65,22 @@ public class ExportService extends Service {
         }
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("export", "Export", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, note(0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        if (transformer != null) return START_NOT_STICKY;
+        if (lock != null) return START_NOT_STICKY;
         lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "videoschnitt:export");
         lock.acquire(6 * 3600_000L);
-        try { run(intent.getIntExtra("side", 1080), intent.getIntExtra("fps", 30)); }
-        catch (RuntimeException e) { fail(e); }
+        int side = intent.getIntExtra("side", 1080), fps = intent.getIntExtra("fps", 30);
+        Project p = Project.load(this);
+        new Thread(() -> {
+            Steadies.prepare(this, p, x -> { }, () -> gone || state != RUNNING);
+            handler.post(() -> {
+                if (gone || state != RUNNING) return;
+                try { run(p, side, fps); } catch (RuntimeException e) { fail(e); }
+            });
+        }).start();
         return START_NOT_STICKY;
     }
 
-    private void run(int side, int fps) {
-        Project p = Project.load(this);
+    private void run(Project p, int side, int fps) {
         part = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "export.mp4");
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
         boolean large = side > 1440;
@@ -153,6 +161,7 @@ public class ExportService extends Service {
     }
 
     @Override public void onDestroy() {
+        gone = true;
         handler.removeCallbacksAndMessages(null);
         if (transformer != null) transformer.cancel();
         transformer = null;

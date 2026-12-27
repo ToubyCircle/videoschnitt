@@ -104,7 +104,7 @@ def export(name):
 
 print(adb('install', '-g', 'videoschnitt.apk', timeout=180))
 shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
-for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a'):
+for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4'):
     adb('push', 'ci/' + f, '/sdcard/Download/' + f, timeout=120)
     shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + f)
 shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')
@@ -156,9 +156,40 @@ if r:
     check('Hochformat', r[1:3] in ((720, 1280), (1280, 720)))
     check('Musik ist zu hoeren', r[3] > -40)
 
+# Verwackelte Aufnahme mit Lagedaten wie von der O4
+def shake(path):
+    """Mittlere Verschiebung von Bild zu Bild in Bildpunkten bei 640 Breite und mittlere Drehung in Grad."""
+    import cv2, numpy as np
+    v, last, moves, turns = cv2.VideoCapture(path), None, [], []
+    while True:
+        ok, img = v.read()
+        if not ok: break
+        g = cv2.cvtColor(cv2.resize(img, (640, 360)), cv2.COLOR_BGR2GRAY)
+        if last is not None:
+            p = cv2.goodFeaturesToTrack(last, 200, 0.01, 12)
+            q, st, _ = cv2.calcOpticalFlowPyrLK(last, g, p, None)
+            m, _ = cv2.estimateAffinePartial2D(p[st == 1], q[st == 1])
+            c = m @ np.array([320, 180, 1]) - np.array([320, 180])
+            moves.append(float(np.hypot(*c))); turns.append(abs(float(np.degrees(np.arctan2(m[1, 0], m[0, 0])))))
+        last = g
+    return sum(moves) / len(moves), sum(turns) / len(turns)
+
+tap('Neu'); tap('Neuer Film'); time.sleep(2); clear()
+tap('+ Video'); choose('wackel.mp4')
+check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
+line = [b for t, b in screen() if t == 'Zeitleiste'][0]
+shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
+tap('Stabilisieren'); photo('15-stabil-dialog'); check('Dialog', shows('DJI O4, Bewegungsdaten gefunden')); tap('Objektiv: laut Kamera'); time.sleep(2); photo('16-objektive')
+check('Objektivliste', shows('Flywoo O4 Wide')); tap('Abbrechen'); tap('Übernehmen'); time.sleep(3)
+r = export('ruhig')
+if r:
+    before, after = shake('ci/wackel.mp4'), shake('ruhig.mp4')
+    print('   Verschiebung und Drehung je Bild vorher', before, 'nachher', after)
+    check('Bild steht ruhig', after[0] < 0.15 * before[0] and after[1] < 0.15 * before[1])
+
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
-check('Film nach Neustart noch da', shows('Zum Takt schneiden', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
+check('Film nach Neustart noch da', shows('/ 0:06,0', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
 shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer')
 clear()
 for l in crashed[:40]: print('LOG', l[:220])

@@ -240,6 +240,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         tools.removeAllViews();
         if (selected >= 0) {
             tool("Teilen", this::split);
+            tool("Stabilisieren", this::askSteady);
             tool("Tempo", this::askSpeed);
             tool("Text", this::askText);
             tool("Filter", () -> choose("Filter", Project.FILTERS, clip().filter, (i, all) -> each(all, c -> c.filter = i)));
@@ -293,6 +294,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (!visible) return;
         if (project.clips.isEmpty()) {
             if (player != null) { player.release(); player = null; }
+            return;
+        }
+        if (Steadies.missing(project)) {
+            message.setText("");
+            String[] problem = {null};
+            Project now = project;
+            work("Stabilisierung wird berechnet", (percent, stop) -> problem[0] = Steadies.prepare(this, now, percent, stop::get), () -> {
+                if (problem[0] != null) toast(problem[0]);
+                load();
+            });
             return;
         }
         if (player == null) {
@@ -415,6 +426,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }, () -> {
             if (bad[0] > 0) toast(bad[0] == 1 ? "Eine Datei konnte nicht gelesen werden" : bad[0] + " Dateien konnten nicht gelesen werden");
             if (added.isEmpty()) return;
+            int steady = 0;
+            for (Project.Clip c : added) {
+                if (!c.motion || c.inCamera) continue;
+                c.lens = getPreferences(MODE_PRIVATE).getString("lens " + c.camera, "");
+                if (c.lens.isEmpty() && !c.ownLens) continue;
+                c.steady = 2;
+                c.look = 1;
+                steady++;
+            }
+            if (steady > 0) toast("Bewegungsdaten gefunden, Stabilisierung ist eingeschaltet");
             long at = project.durationMs();
             project.clips.addAll(added);
             position = at;
@@ -499,6 +520,91 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (SPEEDS[i] == clip().speed) now = i;
         }
         choose("Tempo", names, now, (i, all) -> each(all, c -> c.speed = SPEEDS[i]));
+    }
+
+    private void askSteady() {
+        Project.Clip c = clip();
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        String about = c.camera.isEmpty() ? "Dieses Video enthält keine Bewegungsdaten. Die Verzerrung lässt sich trotzdem herausrechnen."
+                : c.inCamera ? c.camera + ". Die Kamera hat dieses Video schon selbst stabilisiert. Schalte das in der Kamera aus, wenn die App es übernehmen soll."
+                : c.motion ? c.camera + ", Bewegungsdaten gefunden" : c.camera + ", keine Bewegungsdaten im Video";
+        box.addView(label(about, 14));
+        RadioGroup level = radios(Steadies.LEVELS, c.motion ? c.steady : 0);
+        if (c.motion) { box.addView(label("\nStabilisierung", 15)); box.addView(level); }
+        box.addView(label("\nBildwirkung", 15));
+        RadioGroup look = radios(Steadies.LOOKS, c.look);
+        box.addView(look);
+        String[] lens = {c.lens};
+        Button pick = button("", null);
+        Runnable show = () -> pick.setText("Objektiv: " + (!lens[0].isEmpty() ? lens[0] : c.ownLens ? "laut Kamera" : "bitte wählen"));
+        show.run();
+        pick.setOnClickListener(v -> pickLens(c, name -> { lens[0] = name; show.run(); }));
+        box.addView(pick);
+        box.addView(label("Hast du an der Kamera ein anderes Objektiv montiert, etwa ein Weitwinkel an der O4, dann wähle es hier aus.", 13));
+        Change take = x -> {
+            x.steady = x.motion ? level.getCheckedRadioButtonId() : 0;
+            x.look = look.getCheckedRadioButtonId();
+            if (x.camera.equals(c.camera) && Math.abs(x.ratio - c.ratio) < 0.05) x.lens = lens[0];
+            if (x.lens.isEmpty() && !x.ownLens) { x.steady = 0; x.look = 0; }
+        };
+        Choice done = (i, all) -> {
+            if ((level.getCheckedRadioButtonId() > 0 || look.getCheckedRadioButtonId() > 0) && lens[0].isEmpty() && !c.ownLens) toast("Wähle zuerst das Objektiv aus");
+            getPreferences(MODE_PRIVATE).edit().putString("lens " + c.camera, lens[0]).apply();
+            for (Project.Clip m : project.material) if (all || m.uri.equals(c.uri)) take.apply(m); // gilt auch fuer den naechsten Taktschnitt
+            each(all, take);
+        };
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Stabilisieren und entzerren").setView(scroll).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (d, w) -> done.take(0, false));
+        if (project.clips.size() > 1) b.setNeutralButton("Für alle Clips", (d, w) -> done.take(0, true));
+        b.show();
+    }
+
+    /** Suchbare Liste der Objektive, die zum Seitenverhaeltnis des Videos passen. */
+    private void pickLens(Project.Clip c, java.util.function.Consumer<String> done) {
+        List<String> all = new ArrayList<>();
+        if (c.ownLens) all.add("Laut Kamera");
+        try { for (String line : Steadies.lenses(this)) if (Math.abs(Steadies.lensRatio(line) - c.ratio) < 0.03) all.add(Steadies.lensName(line)); }
+        catch (IOException e) { Log.w("videoschnitt", "Objektive", e); }
+        LinearLayout box = column();
+        box.setPadding(dp(22), 0, dp(22), 0);
+        EditText search = new EditText(this);
+        search.setHint("Suchen, zum Beispiel O4 Wide");
+        search.setSingleLine();
+        android.widget.ListView list = new android.widget.ListView(this);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
+        list.setAdapter(adapter);
+        box.addView(search);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(360)));
+        java.util.function.Consumer<String> filter = text -> {
+            String[] words = text.toLowerCase(Locale.ROOT).trim().split("\\s+");
+            List<String> hits = new ArrayList<>();
+            for (String name : all) {
+                String low = name.toLowerCase(Locale.ROOT);
+                boolean ok = true;
+                for (String w : words) ok &= low.contains(w);
+                if (ok) hits.add(name);
+            }
+            adapter.clear();
+            adapter.addAll(hits);
+        };
+        String first = c.camera.contains("O4") ? "O4" : c.camera.replace("DJI ", "");
+        search.setText(first);
+        filter.accept(first);
+        if (adapter.isEmpty()) { search.setText(""); filter.accept(""); }
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int n) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int n) { filter.accept(s.toString()); }
+            @Override public void afterTextChanged(android.text.Editable e) { }
+        });
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Objektiv").setView(box).setNegativeButton("Abbrechen", null).show();
+        list.setOnItemClickListener((p, v, i, id) -> {
+            String name = adapter.getItem(i);
+            done.accept("Laut Kamera".equals(name) ? "" : name);
+            d.dismiss();
+        });
     }
 
     private void askText() {

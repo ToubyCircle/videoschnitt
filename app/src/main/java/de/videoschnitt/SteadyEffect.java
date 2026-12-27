@@ -1,0 +1,105 @@
+package de.videoschnitt;
+
+import android.content.Context;
+import android.opengl.GLES30;
+import androidx.media3.common.VideoFrameProcessingException;
+import androidx.media3.common.util.GlUtil;
+import androidx.media3.common.util.Size;
+import androidx.media3.effect.BaseGlShaderProgram;
+import androidx.media3.effect.GlEffect;
+
+/** Richtet jedes Bild auf der Grafikeinheit gerade: Entzerrung, Drehung und Rolling-Shutter-Ausgleich in einem Schritt. */
+final class SteadyEffect implements GlEffect {
+    private static final String VERTEX = "#version 300 es\nout vec2 pos;\n"
+            + "void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0; pos = p; gl_Position = vec4(p, 0.0, 1.0); }\n";
+    // Gleiche Rechnung wie Steady.map()
+    private static final String FRAGMENT = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+            + "in vec2 pos;\nout vec4 colour;\nuniform sampler2D tex;\nuniform mat3 rows[17];\n"
+            + "uniform vec4 bend;\nuniform vec4 lens;\nuniform vec4 view;\n" // lens: fx fy cx cy; view: Seitenverhaeltnis, Brennweite, Geradheit, Grenzwinkel
+            + "vec2 project(vec3 v) {\n"
+            + "  float r = length(v.xy), a = atan(r, v.z), q = a * a;\n"
+            + "  if (a > view.w) return vec2(-9.0);\n"
+            + "  float s = r < 1e-6 ? 1.0 : a * (1.0 + q * (bend.x + q * (bend.y + q * (bend.z + q * bend.w)))) / r;\n"
+            + "  return v.xy * s * lens.xy + lens.zw;\n"
+            + "}\n"
+            + "void main() {\n"
+            + "  vec2 p = vec2(pos.x * view.x, -pos.y) / view.y;\n"
+            + "  float r = length(p), a = atan(view.z * r) / view.z;\n"
+            + "  vec3 d = vec3(p * (r < 1e-6 ? 1.0 : sin(a) / r), cos(a));\n"
+            + "  vec2 uv = vec2(0.5);\n"
+            + "  for (int k = 0; k < 3; k++) {\n"
+            + "    float at = clamp(uv.y, 0.0, 1.0) * 16.0;\n"
+            + "    int i = min(int(at), 15);\n"
+            + "    uv = project(mix(rows[i] * d, rows[i + 1] * d, at - float(i)));\n"
+            + "  }\n"
+            + "  uv.y = 1.0 - uv.y;\n"
+            + "  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }\n"
+            + "  vec2 x = dFdx(uv) * 0.25, y = dFdy(uv) * 0.25;\n" // vier Proben je Punkt gegen Flimmern beim Verkleinern
+            + "  colour = 0.25 * (texture(tex, uv + x + y) + texture(tex, uv + x - y) + texture(tex, uv - x + y) + texture(tex, uv - x - y));\n"
+            + "  colour.a = 1.0;\n"
+            + "}\n";
+
+    private final Steady steady;
+    private final long startUs, clipMs;
+    private final double speed;
+    private final int width, height;
+
+    /** speed: Tempo, falls die Zeitstempel hier schon in Filmzeit umgerechnet sind, sonst 1. */
+    SteadyEffect(Steady steady, long startUs, long clipMs, double speed, int width, int height) {
+        this.steady = steady; this.startUs = startUs; this.clipMs = clipMs; this.speed = speed; this.width = width; this.height = height;
+    }
+
+    @Override public BaseGlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException { return new Program(useHdr); }
+
+    private final class Program extends BaseGlShaderProgram {
+        private final int program;
+        Program(boolean hdr) throws VideoFrameProcessingException {
+            super(hdr, 1);
+            program = GLES30.glCreateProgram();
+            attach(GLES30.GL_VERTEX_SHADER, VERTEX);
+            attach(GLES30.GL_FRAGMENT_SHADER, FRAGMENT);
+            GLES30.glLinkProgram(program);
+            int[] ok = {0};
+            GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, ok, 0);
+            if (ok[0] == 0) throw new VideoFrameProcessingException("Stabilisierung: " + GLES30.glGetProgramInfoLog(program));
+        }
+
+        private void attach(int type, String source) throws VideoFrameProcessingException {
+            int s = GLES30.glCreateShader(type);
+            GLES30.glShaderSource(s, source);
+            GLES30.glCompileShader(s);
+            int[] ok = {0};
+            GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, ok, 0);
+            if (ok[0] == 0) throw new VideoFrameProcessingException("Stabilisierung: " + GLES30.glGetShaderInfoLog(s));
+            GLES30.glAttachShader(program, s);
+            GLES30.glDeleteShader(s);
+        }
+
+        private int at(String name) { return GLES30.glGetUniformLocation(program, name); }
+
+        @Override public Size configure(int w, int h) { return new Size(width, height); }
+
+        @Override public void drawFrame(int texture, long timeUs) throws VideoFrameProcessingException {
+            double ms = clipMs + (timeUs - startUs) * speed / 1000;
+            Lens l = steady.lens;
+            GLES30.glUseProgram(program);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+            GLES30.glUniform1i(at("tex"), 0);
+            GLES30.glUniformMatrix3fv(at("rows"), Steady.ROWS, false, steady.matrices(ms), 0);
+            GLES30.glUniform4f(at("bend"), (float) l.k[0], (float) l.k[1], (float) l.k[2], (float) l.k[3]);
+            GLES30.glUniform4f(at("lens"), (float) l.fx, (float) l.fy, (float) l.cx, (float) l.cy);
+            GLES30.glUniform4f(at("view"), width / (float) height, steady.focal(ms), (float) steady.straight, (float) l.limit);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+            try { GlUtil.checkGlError(); } catch (GlUtil.GlException e) { throw new VideoFrameProcessingException(e, timeUs); }
+        }
+
+        @Override public void release() throws VideoFrameProcessingException {
+            super.release();
+            GLES30.glDeleteProgram(program);
+        }
+    }
+}

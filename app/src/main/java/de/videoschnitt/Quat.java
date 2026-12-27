@@ -1,0 +1,52 @@
+package de.videoschnitt;
+
+/** Rechnen mit Drehungen als Quaternion w, x, y, z. */
+final class Quat {
+    private Quat() {}
+
+    static double[] times(double[] a, double[] b) {
+        return new double[] {
+            a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]};
+    }
+
+    static double[] unit(double[] q) {
+        double n = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        return new double[] {q[0] / n, q[1] / n, q[2] / n, q[3] / n};
+    }
+
+    static double[] inverse(double[] q) { return new double[] {q[0], -q[1], -q[2], -q[3]}; }
+
+    /** Drehung um den Vektor, dessen Laenge der Winkel ist. */
+    static double[] rotation(double x, double y, double z) {
+        double a = Math.sqrt(x * x + y * y + z * z), s = a < 1e-12 ? 0.5 : Math.sin(a / 2) / a;
+        return new double[] {Math.cos(a / 2), x * s, y * s, z * s};
+    }
+
+    static double angle(double[] a, double[] b) {
+        double d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+        return 2 * Math.acos(Math.min(1, d));
+    }
+
+    static double[] slerp(double[] a, double[] b, double t) {
+        double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], sign = d < 0 ? -1 : 1;
+        d = Math.min(1, Math.abs(d));
+        double u = 1 - t, v = t;
+        if (d < 0.9999) {
+            double w = Math.acos(d), s = Math.sin(w);
+            u = Math.sin((1 - t) * w) / s;
+            v = Math.sin(t * w) / s;
+        }
+        v *= sign;
+        return unit(new double[] {u * a[0] + v * b[0], u * a[1] + v * b[1], u * a[2] + v * b[2], u * a[3] + v * b[3]});
+    }
+
+    /** Drehmatrix, zeilenweise. */
+    static double[] matrix(double[] q) {
+        double w = q[0], x = q[1], y = q[2], z = q[3];
+        return new double[] {
+            1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+            2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+            2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)};
+    }
+}

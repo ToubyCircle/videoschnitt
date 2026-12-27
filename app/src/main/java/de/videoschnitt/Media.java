@@ -30,6 +30,13 @@ final class Media {
             clip.sourceMs = clip.endMs = ms;
             long frames = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT);
             if (frames > 0) clip.fps = frames * 1000f / ms;
+            long w = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), h = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            if (w > 0 && h > 0) clip.ratio = w / (double) h;
+            boolean turned = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) != 0;
+            try {
+                Telemetry t = turned ? null : Steadies.telemetry(c, clip.uri, true, p -> { }, () -> false);
+                if (t != null) { clip.camera = t.camera; clip.motion = t.hasMotion(); clip.ownLens = t.lens != null; clip.inCamera = t.stabilised; }
+            } catch (IOException | RuntimeException e) { android.util.Log.w("videoschnitt", "Lagedaten", e); }
             return clip;
         }
     }
