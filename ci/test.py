@@ -115,12 +115,12 @@ def tap_tile(name):
     """Schiebt die Kacheln im Einstellungsfeld bis zur gesuchten."""
     for i in range(16):
         found = [(b, t) for t, b in screen() if name in t.split(' / ')]
-        found = [b for b, t in found if b[2] - b[0] > 150 and b[1] > 1900]
+        found = [b for b, t in found if b[2] - b[0] > 150 and b[1] > 1500]
         if found:
             b = found[0]; shell('input', 'tap', str((b[0] + b[2]) // 2), str(b[1] + 60)); time.sleep(3)
             return
         tiles = [b for t, b in screen() if t.split(' / ')[0] in ('Harter Schnitt', 'Original')] or [(0, 2000, 0, 2100)]
-        y = str(max(1990, tiles[0][1] + 60)) if i == 0 else y
+        y = str(tiles[0][1] + 60) if i == 0 else y
         shell('input', 'swipe', '900', y, '300', y, '500'); time.sleep(1)
     print('nicht gefunden:', name, '|', text())
 
