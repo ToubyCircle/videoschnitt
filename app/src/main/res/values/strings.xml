@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Videoschnitt</string>
+    <string name="app_name">Gyrocut</string>
     <color name="surface">#15171A</color>
     <color name="panel">#2A2E34</color>
     <color name="text">#EEF0F2</color>

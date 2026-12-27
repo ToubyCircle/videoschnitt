@@ -1829,7 +1829,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void finished(Uri uri) {
         Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         Intent share = new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        new AlertDialog.Builder(this).setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Videoschnitt, sichtbar in der Galerie.")
+        new AlertDialog.Builder(this).setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Gyrocut, sichtbar in der Galerie.")
                 .setPositiveButton("Ansehen", (d, w) -> open(view)).setNeutralButton("Weitergeben", (d, w) -> open(Intent.createChooser(share, "Film weitergeben"))).setNegativeButton("Schliessen", null).show();
     }
 

@@ -34,7 +34,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** Rechnet den Film im Hintergrund und legt ihn unter Movies/Videoschnitt ab. */
+/** Rechnet den Film im Hintergrund und legt ihn unter Movies/Gyrocut ab. */
 public class ExportService extends Service {
     static final int IDLE = 0, RUNNING = 1, DONE = 2, FAILED = 3;
     static final String STOP = "de.videoschnitt.STOP";
@@ -148,7 +148,7 @@ public class ExportService extends Service {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Video.Media.DISPLAY_NAME, "Film-" + new SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(new Date()) + ".mp4");
             v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
-            v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Videoschnitt");
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Gyrocut");
             v.put(MediaStore.Video.Media.IS_PENDING, 1);
             uri = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
             if (uri == null) throw new IOException("Speicher nicht erreichbar");

@@ -31,9 +31,9 @@ jobs:
       - run: gradle --no-daemon testReleaseUnitTest lintRelease assembleRelease
       - run: cat app/build/reports/lint-results-release.txt
         if: always()
-      - run: mv app/build/outputs/apk/release/app-release.apk videoschnitt.apk
+      - run: mv app/build/outputs/apk/release/app-release.apk gyrocut.apk
       - uses: actions/upload-artifact@v4
-        with: { name: apk, path: videoschnitt.apk }
+        with: { name: apk, path: gyrocut.apk }
 
   emulator:
     needs: bauen
@@ -67,4 +67,4 @@ jobs:
       - env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           v="$(sed -n 's/^app.major=//p' gradle.properties).${{ github.run_number }}"
-          gh release create "v$v" videoschnitt.apk --target "$GITHUB_SHA" --title "Videoschnitt $v" --notes "videoschnitt.apk auf dem Handy öffnen und installieren (Android 10 oder neuer)."
+          gh release create "v$v" gyrocut.apk --target "$GITHUB_SHA" --title "Gyrocut $v" --notes "gyrocut.apk auf dem Handy öffnen und installieren (Android 10 oder neuer)."

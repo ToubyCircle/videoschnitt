@@ -176,8 +176,8 @@ def export(name):
     check(name + ': Meldung', shows('Dein Film ist fertig'))
     tap('Schliessen')
     if not ok: return None
-    file = sorted(shell('ls', '/sdcard/Movies/Videoschnitt').split())[-1]
-    adb('pull', '/sdcard/Movies/Videoschnitt/' + file, name + '.mp4', timeout=120)
+    file = sorted(shell('ls', '/sdcard/Movies/Gyrocut').split())[-1]
+    adb('pull', '/sdcard/Movies/Gyrocut/' + file, name + '.mp4', timeout=120)
     info = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', name + '.mp4'], capture_output=True, text=True).stdout)
     video = [s for s in info['streams'] if s['codec_type'] == 'video'][0]
     vol = subprocess.run(['ffmpeg', '-i', name + '.mp4', '-af', 'volumedetect', '-vn', '-f', 'null', '-'], capture_output=True, text=True).stderr
@@ -187,7 +187,7 @@ def export(name):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', name + '.mp4', '-vf', 'fps=2,scale=240:-2,tile=8x4', '-frames:v', '1', 'bild-' + name + '-streifen.png'])
     return out
 
-print(adb('install', '-g', 'videoschnitt.apk', timeout=180))
+print(adb('install', '-g', 'gyrocut.apk', timeout=180))
 shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
 for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4'):
     adb('push', 'ci/' + f, '/sdcard/Download/' + f, timeout=120)
