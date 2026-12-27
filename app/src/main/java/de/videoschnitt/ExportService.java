@@ -19,6 +19,7 @@ import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.util.Log;
 import androidx.media3.common.MimeTypes;
+import androidx.media3.effect.DebugTraceUtil;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.DefaultEncoderFactory;
 import androidx.media3.transformer.ExportException;
@@ -85,6 +86,7 @@ public class ExportService extends Service {
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
         boolean large = side > 1440;
         int bitrate = (int) Math.max(4e6, pixels * (large ? 0.16 : 0.25));
+        DebugTraceUtil.enableTracing = true;
         transformer = new Transformer.Builder(this)
                 .setVideoMimeType(large ? MimeTypes.VIDEO_H265 : MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -98,6 +100,25 @@ public class ExportService extends Service {
         handler.post(this::poll);
     }
 
+    private int seen = -1;
+    private long moved;
+    private boolean told;
+
+    /** Schreibt ins Protokoll, woran der Export haengt, wenn es laenger nicht weitergeht. */
+    private void watch(int now) {
+        long time = android.os.SystemClock.elapsedRealtime();
+        if (now != seen) { seen = now; moved = time; told = false; Log.i("videoschnitt", "Export " + now + " %"); }
+        if (told || time - moved < 9000) return;
+        told = true;
+        Log.w("videoschnitt", "Export steht bei " + now + " %");
+        for (java.util.Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) {
+            StackTraceElement[] at = t.getValue();
+            StringBuilder b = new StringBuilder("Faden " + t.getKey().getName() + ' ' + t.getKey().getState());
+            for (int i = 0; i < Math.min(9, at.length); i++) b.append(" < ").append(at[i].getClassName().replaceAll(".*\\.", "")).append('.').append(at[i].getMethodName()).append(':').append(at[i].getLineNumber());
+            Log.w("videoschnitt", b.toString());
+        }
+    }
+
     private void poll() {
         if (state != RUNNING || transformer == null) return;
         ProgressHolder holder = new ProgressHolder();
@@ -105,6 +126,7 @@ public class ExportService extends Service {
             percent = holder.progress;
             getSystemService(NotificationManager.class).notify(1, note(percent));
         }
+        watch(holder.progress);
         handler.postDelayed(this::poll, 500);
     }
 

@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     strategy: { fail-fast: false, matrix: { lauf: [1, 2, 3] } }
+    env: { DAUER: '1' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

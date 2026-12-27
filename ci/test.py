@@ -1,5 +1,5 @@
 """Schneidet im Emulator einen Film zum Takt, exportiert ihn und prueft das Ergebnis."""
-import html, json, re, subprocess, sys, time
+import html, json, os, re, subprocess, sys, time
 
 APP = 'de.videoschnitt'
 
@@ -230,6 +230,22 @@ for _ in range(6): pull(-900)
 check('Am Anfang', where() < 0.2)
 clip_tap(); tap_tool('Ton ablösen'); check('Ton abgeloest', shows('Bearbeiten') and shows('Teilen')); photo('6-ton')
 tap('Bearbeiten'); check('Tonfeld offen', shows('Ton von flug-eins.mp4') and shows('Einblenden')); tap('Fertig')
+if os.environ.get('DAUER'):
+    # Derselbe Export immer wieder, um seltene Haenger zu finden
+    adb('logcat', '-G', '16M')
+    for n in range(8):
+        t = time.time(); adb('logcat', '-c'); tap('Export'); tap('Film erstellen'); tap('720p, kleine Datei'); tap('Starten')
+        end = time.time() + 300
+        while time.time() < end and not any('Export fertig' in l or ' E videoschnitt: Export' in l for l in log()): time.sleep(2)
+        lines = log(); good = any('Export fertig' in l for l in lines)
+        print('DAUER', n, good, round(time.time() - t), flush=True)
+        if not good:
+            print(text())
+            for l in lines: print('   HAENGT', l[:3500])
+            for l in [l for l in adb('logcat', '-d').splitlines() if re.search(r'MediaCodec|CCodec|C2|goldfish|Codec|GL_|EGL|FrameProcess|Transformer|MuxerWrapper|OutOfMem|lowmem', l)][-150:]: print('   UMFELD', l[:260])
+            tap('OK')
+        else: time.sleep(2); tap('Schliessen')
+    sys.exit(1)
 r = export('hand')
 if r:
     check('Laenge mit Tempo', abs(r[0] - 26) < 0.4)
