@@ -115,6 +115,10 @@ public class TimelineView extends View {
         setContentDescription("Zeitleiste");
     }
 
+    /** Massstab in Bildpunkten je Millisekunde und Dichte; 0 laesst ihn unveraendert. */
+    void zoom(float z) { if (z > 0) { pxPerMs = Math.max(0.004, Math.min(0.4, z)) * dp; invalidate(); } }
+    float zoom() { return (float) (pxPerMs / dp); }
+
     @Override public boolean performClick() { return super.performClick(); }
 
     void setListener(Listener l) { listener = l; }

@@ -10,7 +10,8 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend
 - **Spuren:** Text, Musik und weitere Töne liegen auf eigenen Spuren und lassen sich dort verschieben und kürzen. Der Originalton eines Clips lässt sich ablösen
 - **Texteffekte:** Schreibmaschine, Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
-- **Zwei Bereiche:** Unter „Aufnahmen“ wählst du Videos aus und markierst, was hineinmuss und was gesperrt ist. Die so getrennten Teile kommen als einzelne Clips in den „Schnitt“ und passen sich an, wenn sich Markierungen später ändern; ein Taktschnitt lässt sich mit einem Druck neu berechnen
+- **Vier Schritte:** Aufnahmen, Schnitt, Gestalten und Export. Jeder zeigt nur, was dort gebraucht wird, und ein Knopf führt weiter. Jedes Projekt merkt sich Schritt, Stelle und die Einstellungen aller Werkzeuge
+- **Aufnahmen und Schnitt:** Unter „Aufnahmen“ wählst du Videos aus und markierst, was hineinmuss und was gesperrt ist. Die so getrennten Teile kommen als einzelne Clips in den „Schnitt“ und passen sich an, wenn sich Markierungen später ändern; ein Taktschnitt lässt sich mit einem Druck neu berechnen
 - **Themes:** legen fest, welche Übergänge an Höhepunkten, neuen Abschnitten und dazwischen stehen und wie der Titel aussieht
 - **Zum Takt schneiden:** findet Tempo und Taktanfänge eines Liedes, sucht in den Videos die Stellen mit viel Bewegung und legt alle Schnitte auf die Schläge. In lauten Teilen wird schneller geschnitten, in leisen ruhiger
 - **Tempowechsel:** beschleunigt beim Taktschnitt auf Wunsch einzelne Teile, etwa auf einen Höhepunkt zu; alle Wechsel liegen auf Schlägen. Von Hand geht es für ganze Clips oder ein Stück ab der weissen Linie

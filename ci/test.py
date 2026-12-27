@@ -98,13 +98,13 @@ def frame_line():
 def tap_tool(name):
     """Schiebt die Werkzeugleiste, bis der Knopf zu sehen ist."""
     y = None
-    row = [b for t, b in screen() if b[1] > 1960 and b[2] - b[0] < 700]
+    row = [b for t, b in screen() if b[1] > 1850 and b[2] - b[0] < 700]
     if row: # zuerst ganz nach links
         for _ in range(3): shell('input', 'swipe', '250', str((row[0][1] + row[0][3]) // 2), '1000', str((row[0][1] + row[0][3]) // 2), '200')
         time.sleep(1)
     for i in range(14):
         for label, (x1, y1, x2, y2) in screen():
-            if y1 > 1960 and x2 - x1 < 700: y = (y1 + y2) // 2
+            if y1 > 1850 and x2 - x1 < 700: y = (y1 + y2) // 2
             if name in label.split(' / ') and x2 - x1 > 90 and x1 < 940:
                 shell('input', 'tap', str((x1 + min(x2, 1079)) // 2), str((y1 + y2) // 2)); time.sleep(2)
                 return
@@ -134,7 +134,7 @@ def clip_tap(dx=60):
     x1, y1, x2, y2 = timeline()
     shell('input', 'tap', str((x1 + x2) // 2 + dx), str(y1 + 120)); time.sleep(2)
 def takeover():
-    tap_tool('In den Schnitt'); photo('uebernehmen'); tap('Übernehmen'); time.sleep(3)
+    tap('Weiter zum Schnitt'); check('Auswahl der Schnittart', shows('Automatisch') and shows('Von Hand')); photo('schnittart'); layout(); tap('Von Hand'); photo('uebernehmen'); tap('Übernehmen'); time.sleep(3)
 def deselect(): shell('input', 'keyevent', '4'); time.sleep(1.5)
 def where():
     m = re.search(r'(\d+):(\d\d),(\d) / ', text())
@@ -159,9 +159,9 @@ def frames(path):
 def export(name):
     """Exportiert mit 720p und gibt Laenge, Breite, Hoehe und Lautstaerke zurueck."""
     clear()
-    tap('Exportieren'); 
+    tap('Export'); tap('Film erstellen'); 
     if 'Allow' in text() or 'allow' in text(): tap('Allow')
-    tap('720p, kleine Datei'); photo(name + '-dialog'); tap('Film erstellen')
+    tap('720p, kleine Datei'); photo(name + '-dialog'); tap('Starten')
     ok = logged('Export fertig', 420)
     check(name + ': Export fertig', ok)
     time.sleep(2); photo(name + '-fertig')
@@ -188,12 +188,12 @@ shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', 
 clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Start', shows('Videos auswählen', 60)); photo('1-leer')
-check('Zwei Bereiche', shows('1  Aufnahmen') and shows('2  Schnitt'))
+check('Vier Schritte', all(x in text() for x in ('1  Aufnahmen', '2  Schnitt', '3  Gestalten', '4  Export'))); layout()
 tap('Videos auswählen'); choose('flug-eins.mp4')
 check('Erster Clip', shows('/ 0:20,0', 30)); check('Vorschau bereit', logged('Vorschau bereit', 40)); photo('2-ein-clip')
-clear(); tap('+ Video'); choose('flug-zwei.mp4')
+clear(); tap_tool('Video dazu'); choose('flug-zwei.mp4')
 check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-aufnahmen'); layout()
-takeover(); check('Teile im Schnitt', shows('+ Teile') and shows('/ 0:32,0')); photo('3-schnitt'); layout()
+takeover(); check('Teile im Schnitt', shows('Teile holen') and shows('/ 0:32,0')); photo('3-schnitt'); layout()
 for _ in range(9): pull(-900)
 for _ in range(3): pull(900)
 
@@ -210,7 +210,7 @@ shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
 check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
-tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
+tap('Gestalten'); tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
 tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tile('Kräftig'); tap('Fertig'); photo('7-uebergang')
 deselect(); pull(-700); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
 check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
@@ -246,7 +246,7 @@ if r:
     check('Video nur im Text zu sehen', min(light[34:]) < 45 < max(light[34:]))
 
 # Musik und Taktschnitt
-deselect()
+tap('Schnitt'); time.sleep(2); layout()
 clear(); tap('Musik'); photo('8-musikwahl'); layout(); tap('Rock und Akustik'); time.sleep(1); check('Nach Stimmung gefiltert', 'Asphalt' in text() and 'Sturzflug' not in text()); tap('Alle'); tap_start('Sturzflug'); time.sleep(2); tap('Verwenden')
 check('Beispielmusik', logged('Takt 174', 90)); check('Vorschau mit Beispielmusik', logged('Vorschau bereit', 60))
 clear(); tap('Musik'); photo('8-musikfeld'); layout(); tap('Anderes Lied'); tap('Eigene Datei'); choose('lied.m4a')
@@ -254,16 +254,19 @@ check('Takt 120', logged('Takt 120', 90)); photo('8-musik')
 # Markieren in den Aufnahmen: der Schnitt von Hand folgt
 films = lambda: re.search(r' / (\d+:\d\d,\d)', text())[1]
 before_mark = films()
-tap('1  Aufnahmen'); check('Aufnahmen', shows('/ 0:32,0') and shows('+ Video')); layout()
+tap('Aufnahmen'); check('Aufnahmen', shows('/ 0:32,0') and shows('Video dazu')); layout()
 for _ in range(9): pull(-900)
 tap_tool('Markieren'); pull(400); photo('9-markieren'); tap('Sperren'); locked = where()
-tap('2  Schnitt'); time.sleep(4); after_mark = films(); photo('9-angepasst')
+tap('Schnitt'); time.sleep(4); after_mark = films(); photo('9-angepasst')
 seconds_of = lambda t: int(t.split(':')[0]) * 60 + float(t.split(':')[1].replace(',', '.'))
 print('   Film vorher', before_mark, 'nachher', after_mark, 'gesperrt bis', locked)
 check('Schnitt folgt der Sperre', locked > 1 and abs(seconds_of(before_mark) - seconds_of(after_mark) - locked) < 0.25)
-tap('1  Aufnahmen'); tap_tool('Markieren'); pull(700); pull(300); tap('Hier beginnen'); pull(250); tap('Muss rein'); photo('9-markiert'); tap('Fertig')
-tap('2  Schnitt'); time.sleep(3)
+tap('Aufnahmen'); tap_tool('Markieren'); pull(700); pull(300); tap('Hier beginnen'); pull(250); tap('Muss rein'); photo('9-markiert'); tap('Beenden')
+tap('Schnitt'); time.sleep(3)
 clear(); tap_tool('Zum Takt schneiden'); time.sleep(1); check('Markierungen im Dialog', shows('Markiert: 1 müssen rein, 1 gesperrt'))
+row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]
+shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1)
+wanted_length = [t for t, b in screen() if t.startswith('Länge höchstens')][0]
 tap_start('Titel am Anfang'); shell('input', 'text', 'FLUG'); shell('input', 'keyevent', '4'); time.sleep(1); photo('9-takt-dialog'); layout(); tap('Schneiden')
 check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
 check('Vorschau Taktschnitt', logged('Vorschau bereit', 60))
@@ -271,23 +274,23 @@ play(4, '11-takt-spielt')
 total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
 print('   Filmlaenge', seconds)
-tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
+tap('Export'); tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
 r = export('takt')
 if r:
-    check('Laenge Taktschnitt', seconds > 10 and abs(r[0] - seconds) < 0.4)
+    check('Laenge Taktschnitt', seconds > 7 and abs(r[0] - seconds) < 0.4)
     check('Hochformat', r[1:3] in ((720, 1280), (1280, 720)))
     check('Musik ist zu hoeren', r[3] > -40)
     light = [sum(c) / 3 for c in frames('takt.mp4')]
     print('   Helligkeit', [round(v) for v in light[:12]])
     check('Titel am Anfang', light[1] < 60 < max(light[4:12]))
-clear(); tap_tool('Theme'); layout(); photo('12-themes'); tap_start('Störung'); check('Theme gewechselt', logged('Vorschau bereit', 60)); play(5, '12-stoerung')
+tap('Gestalten'); clear(); tap_tool('Theme'); layout(); photo('12-themes'); tap_start('Störung'); check('Theme gewechselt', logged('Vorschau bereit', 60)); play(5, '12-stoerung')
 film_now = films()
-tap('1  Aufnahmen'); time.sleep(3)
+tap('Aufnahmen'); time.sleep(3)
 for _ in range(9): pull(-900)
 clip_tap(20); check('Markierung antippbar', shows('Markierung löschen')); photo('13-markierung'); layout(); tap('Markierung löschen'); time.sleep(2)
-tap('2  Schnitt'); check('Hinweis auf Aenderung', shows('Aufnahmen geändert: Taktschnitt neu berechnen')); photo('13-veraltet')
+tap('Schnitt'); check('Hinweis auf Aenderung', shows('Aufnahmen geändert: Taktschnitt neu berechnen')); photo('13-veraltet')
 clear(); tap('Aufnahmen geändert: Taktschnitt neu berechnen'); check('Neu berechnet', logged('Taktschnitt', 120)); time.sleep(4)
-check('Hinweis weg', 'neu berechnen' not in text()); film_now = films(); check('Film nach Neuberechnung', seconds_of(film_now) > 8)
+check('Hinweis weg', 'neu berechnen' not in text()); film_now = films(); check('Film nach Neuberechnung', seconds_of(film_now) > 7)
 
 # Verwackelte Aufnahme mit Lagedaten wie von der O4
 def shake(path):
@@ -310,11 +313,11 @@ def shake(path):
 before_name = [t for t, b in screen() if t.endswith('▾')][0]
 tap_start(before_name); layout(); tap('Neues Projekt'); shell('input', 'text', 'Wackeltest'); time.sleep(1); tap('Übernehmen')
 check('Neues Projekt', shows('Wackeltest ▾') and shows('Videos auswählen')); clear()
-tap('+ Video'); choose('wackel.mp4')
-check('Aufnahme da', shows('In den Schnitt', 60)); takeover(); check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
+tap('Videos auswählen'); choose('wackel.mp4')
+check('Aufnahme da', shows('Video dazu', 60)); takeover(); tap('Gestalten'); check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
-tap('Stabilisieren'); time.sleep(2); photo('15-stabil'); layout(); check('Einstellungen', shows('DJI O4, Bewegungsdaten gefunden'))
+tap_tool('Stabilisieren'); time.sleep(2); photo('15-stabil'); layout(); check('Einstellungen', shows('DJI O4, Bewegungsdaten gefunden'))
 plain = frame_line()
 clear(); tap('Abgeschnittenen Rand zeigen'); check('Uebersicht geladen', logged('Vorschau bereit', 60)); time.sleep(2); photo('15-uebersicht')
 check('Bildausschnitt eingezeichnet', frame_line() > plain + 200)
@@ -330,7 +333,7 @@ if r:
     print('   Verschiebung und Drehung je Bild vorher', before, 'nachher', after)
     check('Bild steht ruhig', after[0] < 0.15 * before[0] and after[1] < 0.15 * before[1])
 
-tap('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
+tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
 check('Stueck beschleunigt', shows('/ 0:04,5')); time.sleep(3); photo('18-stueck')
 r = export('teil')
 if r:
@@ -340,7 +343,7 @@ if r:
     check('Auch beschleunigt ruhig', after[0] < 0.2 * before[0])
 
 tap_start('Wackeltest'); photo('19-projekte'); layout(); tap_start(before_name.replace(' ▾', ''))
-check('Erstes Projekt wieder offen', shows('/ ' + film_now, 30)); check('Seine Vorschau', logged('Vorschau bereit', 60))
+check('Erstes Projekt wieder offen', shows('/ ' + film_now, 30)); check('Seine Vorschau', logged('Vorschau bereit', 60)); tap('Schnitt'); tap_tool('Zum Takt schneiden'); print('  ', wanted_length); check('Einstellungen behalten', shows(wanted_length)); tap('Abbrechen')
 tap_start(before_name); tap_start('Wackeltest'); check('Zweites Projekt wieder offen', shows('/ 0:04,5', 30))
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')

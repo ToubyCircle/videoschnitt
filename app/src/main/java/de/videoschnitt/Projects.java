@@ -70,12 +70,20 @@ final class Projects {
     static String copy(Context c, String id) {
         String made = create(c, name(c, id) + " (Kopie)");
         write(c, made, read(c, id).write());
+        SharedPreferences.Editor e = c.getSharedPreferences("werkzeuge_" + made, Context.MODE_PRIVATE).edit();
+        for (java.util.Map.Entry<String, ?> x : c.getSharedPreferences("werkzeuge_" + id, Context.MODE_PRIVATE).getAll().entrySet()) {
+            if (x.getValue() instanceof Integer) e.putInt(x.getKey(), (Integer) x.getValue());
+            else if (x.getValue() instanceof Float) e.putFloat(x.getKey(), (Float) x.getValue());
+            else e.putString(x.getKey(), String.valueOf(x.getValue()));
+        }
+        e.apply();
         return made;
     }
 
     static void delete(Context c, String id) {
         if (!file(c, id).delete()) Log.w("videoschnitt", "Projekt nicht geloescht");
         prefs(c).edit().remove("name " + id).apply();
+        c.deleteSharedPreferences("werkzeuge_" + id);
         // Zugriff auf Dateien zurueckgeben, die kein Projekt mehr braucht; Android erlaubt nur eine begrenzte Zahl
         StringBuilder rest = new StringBuilder();
         for (Entry e : list(c)) rest.append(text(c, e.id).replace("\\/", "/"));
