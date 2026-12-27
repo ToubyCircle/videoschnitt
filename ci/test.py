@@ -42,7 +42,15 @@ def check(name, ok):
     print('OK    ' if ok else 'FEHLER', name, flush=True)
     if not ok:
         failed.append(name)
-        print('  ', text())
+        seen = text(); print('  ', seen)
+        if 'Aufnahmen / Aufnahmen' not in seen: why()
+
+def why():
+    """Warum ist die App nicht mehr zu sehen?"""
+    print('   Prozess:', shell('pidof', APP).strip() or 'weg', flush=True)
+    print(shell('dumpsys', 'activity', 'exit-info', APP)[:1500])
+    for l in adb('logcat', '-b', 'crash', '-d').splitlines()[-60:]: print('   ABSTURZ', l[:220])
+    for l in [l for l in adb('logcat', '-b', 'all', '-d').splitlines() if re.search(r'am_proc_died|am_kill|am_crash|am_anr|wm_finish|wm_task|lowmemorykiller|START u0|Displayed|Force finishing', l)][-40:]: print('   SYSTEM', l[:220])
 
 def shows(part, seconds=15):
     end = time.time() + seconds
