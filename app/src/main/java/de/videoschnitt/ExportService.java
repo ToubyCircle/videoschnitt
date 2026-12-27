@@ -19,7 +19,6 @@ import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.util.Log;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.effect.DebugTraceUtil;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.DefaultEncoderFactory;
 import androidx.media3.transformer.ExportException;
@@ -50,6 +49,7 @@ public class ExportService extends Service {
     private PowerManager.WakeLock lock;
     private File part;
     private volatile boolean gone;
+    private int tries;
 
     static void start(Context c, int shortSide, int fps) {
         state = RUNNING; percent = 0; result = null; error = null;
@@ -86,7 +86,6 @@ public class ExportService extends Service {
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
         boolean large = side > 1440;
         int bitrate = (int) Math.max(4e6, pixels * (large ? 0.16 : 0.25));
-        DebugTraceUtil.enableTracing = true;
         transformer = new Transformer.Builder(this)
                 .setVideoMimeType(large ? MimeTypes.VIDEO_H265 : MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -94,7 +93,19 @@ public class ExportService extends Service {
                         .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build())
                 .addListener(new Transformer.Listener() {
                     @Override public void onCompleted(Composition composition, ExportResult r) { new Thread(ExportService.this::publish).start(); }
-                    @Override public void onError(Composition composition, ExportResult r, ExportException e) { fail(e); }
+                    @Override public void onError(Composition composition, ExportResult r, ExportException e) {
+                        // Decoder und Encoder fallen gelegentlich aus, ohne dass am Film etwas falsch waere
+                        if (gone || state != RUNNING) return;
+                        int code = e.errorCode;
+                        boolean codec = code == ExportException.ERROR_CODE_MUXING_TIMEOUT || code >= 3000 && code < 5000;
+                        if (!codec || ++tries > 2) { fail(e); return; }
+                        Log.w("videoschnitt", "Neuer Versuch " + tries + " nach " + e.getErrorCodeName());
+                        handler.removeCallbacksAndMessages(null);
+                        handler.postDelayed(() -> {
+                            if (gone || state != RUNNING) return;
+                            try { run(p, side, fps); } catch (RuntimeException x) { fail(x); }
+                        }, 1500);
+                    }
                 }).build();
         transformer.start(Film.build(p, side, fps, true, 1, null), part.getPath());
         handler.post(this::poll);

@@ -238,13 +238,12 @@ if os.environ.get('DAUER'):
         end = time.time() + 300
         while time.time() < end and not any('Export fertig' in l or ' E videoschnitt: Export' in l for l in log()): time.sleep(2)
         lines = log(); good = any('Export fertig' in l for l in lines)
-        print('DAUER', n, good, round(time.time() - t), flush=True)
-        if not good:
+        print('DAUER', n, good, round(time.time() - t), 'Neuversuche', sum('Neuer Versuch' in l for l in lines), flush=True)
+        if not good or any('Neuer Versuch' in l for l in lines):
             print(text())
             for l in lines: print('   HAENGT', l[:3500])
             for l in [l for l in adb('logcat', '-d').splitlines() if re.search(r'MediaCodec|CCodec|C2|goldfish|Codec|GL_|EGL|FrameProcess|Transformer|MuxerWrapper|OutOfMem|lowmem', l)][-150:]: print('   UMFELD', l[:260])
-            tap('OK')
-        else: time.sleep(2); tap('Schliessen')
+        time.sleep(2); tap('Schliessen' if good else 'OK')
     sys.exit(1)
 r = export('hand')
 if r:

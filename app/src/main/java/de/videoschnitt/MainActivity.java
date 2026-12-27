@@ -548,10 +548,23 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Vorschau ----------
 
+    private boolean held; // Laden bis nach dem Export aufgeschoben
+
+    /** Gibt die Vorschau und ihre Decoder frei. Erst vergessen, dann freigeben: Dauert das zu lange, meldet der Player dabei noch einen Fehler. */
+    private void drop() {
+        CompositionPlayer old = player;
+        player = null;
+        if (old != null) try { old.release(); } catch (RuntimeException e) { Log.w("videoschnitt", "Freigeben", e); }
+        play.setImageResource(R.drawable.i_play);
+        play.setContentDescription("Abspielen");
+    }
+
     private void load() {
-        if (!visible) return;
+        // Waehrend des Exports keine Vorschau, sie naehme ihm die Decoder weg
+        held = ExportService.state == ExportService.RUNNING;
+        if (!visible || held) return;
         if (shown.clips.isEmpty()) {
-            if (player != null) { player.release(); player = null; }
+            drop();
             return;
         }
         if (Steadies.missing(shown)) {
@@ -581,13 +594,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             player = new CompositionPlayer.Builder(getApplicationContext())
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build();
             player.setVideoSurfaceView(frame.surface);
+            CompositionPlayer mine = player;
             player.addListener(new Player.Listener() {
                 @Override public void onPlayerError(PlaybackException e) {
+                    if (player != mine) return;
                     Log.e("videoschnitt", "Vorschau", e);
                     message.setText("Vorschau nicht möglich (" + e.getErrorCodeName() + "). Der Export kann trotzdem klappen.");
-                    if (player != null) { player.release(); player = null; }
-                    play.setImageResource(R.drawable.i_play);
-                    play.setContentDescription("Abspielen");
+                    drop();
                     // Einmal von vorn versuchen, etwa wenn ein Decoder gerade noch belegt war
                     if (!failed && visible) { failed = true; handler.postDelayed(MainActivity.this::load, 600); }
                 }
@@ -609,8 +622,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         } catch (RuntimeException e) {
             Log.e("videoschnitt", "Vorschau", e);
             // Der Player verkraftet einen Wechsel mitten im Laden nicht immer; dann hilft ein frischer
-            try { player.release(); } catch (RuntimeException again) { Log.w("videoschnitt", "Freigeben", again); }
-            player = null;
+            drop();
             if (!retried) { retried = true; load(); return; }
             retried = false;
             message.setText("Vorschau nicht möglich.");
@@ -681,9 +693,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         handler.removeCallbacksAndMessages(null);
         scrubbing = false;
         silence();
-        if (player != null) { player.release(); player = null; }
-        play.setImageResource(R.drawable.i_play);
-                    play.setContentDescription("Abspielen");
+        drop();
         super.onStop();
     }
 
@@ -789,7 +799,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void work(String title, Job job, Runnable done) {
         pause();
         // Die Vorschau gibt ihre Decoder frei, sie kommen sonst der Analyse in die Quere
-        if (player != null) { player.release(); player = null; }
+        drop();
         AtomicBoolean stop = new AtomicBoolean();
         ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setPadding(dp(24), dp(16), dp(24), dp(8));
@@ -1783,7 +1793,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         new AlertDialog.Builder(this).setTitle("Exportieren").setView(box).setNegativeButton("Abbrechen", null).setOnDismissListener(d -> { keep("export.groesse", side.getCheckedRadioButtonId()); keep("export.fluessig", smooth.isChecked() ? 1 : 0); }).setPositiveButton("Starten", (d, w) -> {
             Project.save(this, project.write());
             // Die Vorschau gibt ihre Decoder frei, der Export braucht sie
-            if (player != null) { player.release(); player = null; }
+            drop();
             ExportService.start(this, SIDES[side.getCheckedRadioButtonId()], smooth.isChecked() ? 60 : 30);
             handler.removeCallbacks(watchExport);
             handler.post(watchExport);
@@ -1812,7 +1822,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (ExportService.state == ExportService.FAILED)
                 new AlertDialog.Builder(MainActivity.this).setTitle("Export fehlgeschlagen").setMessage("Versuche eine kleinere Auflösung.\n\nMeldung: " + ExportService.error).setPositiveButton("OK", null).show();
             ExportService.state = ExportService.IDLE;
-            if (was && player == null) load();
+            if (player == null && (was || held)) load();
         }
     };
 
