@@ -37,7 +37,7 @@ final class Media {
             if (angle == 90 || angle == 270) clip.ratio = 1 / clip.ratio;
             try {
                 Telemetry t = turned ? null : Steadies.telemetry(c, clip.uri, true, p -> { }, () -> false);
-                if (t != null) { clip.camera = t.camera; clip.motion = t.hasMotion(); clip.ownLens = t.lens != null; clip.inCamera = t.stabilised; clip.upright = t.upright; }
+                if (t != null) { clip.camera = t.camera; clip.motion = t.hasMotion(); clip.ownLens = t.lens != null; clip.inCamera = t.stabilised; clip.flat = t.flat; clip.upright = t.upright; }
             } catch (IOException | RuntimeException e) { android.util.Log.w("videoschnitt", "Lagedaten", e); }
             return clip;
         }

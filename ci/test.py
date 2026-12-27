@@ -344,7 +344,7 @@ for c in 'Test': shell('input', 'text', c); time.sleep(0.4)
 time.sleep(1); tap('Übernehmen')
 check('Neues Projekt', shows('Test ▾') and shows('Videos auswählen')); clear()
 tap('Videos auswählen'); choose('wackel.mp4'); shows('Format des Films', 60); tap('Übernehmen')
-check('Aufnahme da', shows('Video dazu', 60)); takeover(); tap('Gestalten'); check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
+check('Aufnahme da', shows('Video dazu', 60)); clip_tap(); photo('14-herkunft'); check('Kameraangabe', shows('DJI O4: von der Kamera nicht stabilisiert')); deselect(); takeover(); tap('Gestalten'); check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
 tap_tool('Stabilisieren'); time.sleep(2); photo('15-stabil'); layout(); check('Einstellungen', shows('DJI O4, Bewegungsdaten gefunden'))

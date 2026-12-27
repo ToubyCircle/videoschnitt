@@ -40,7 +40,9 @@ public class SteadyTest {
                         box("stsc", ints(0, 1, 1, sizes.length, 1)), box("stsz", size.toByteArray()), box("stco", ints(0, 1, offset))))));
     }
 
-    static File mp4(String format, int scale, int delta, byte[][] samples) throws IOException {
+    static File mp4(String format, int scale, int delta, byte[][] samples) throws IOException { return mp4(format, scale, delta, samples, new byte[0]); }
+
+    static File mp4(String format, int scale, int delta, byte[][] samples, byte[] settings) throws IOException {
         ByteArrayOutputStream data = new ByteArrayOutputStream();
         int[] sizes = new int[samples.length];
         for (int i = 0; i < samples.length; i++) { data.write(samples[i]); sizes[i] = samples[i].length; }
@@ -50,7 +52,7 @@ public class SteadyTest {
         Files.write(f.toPath(), ftyp);
         Files.write(f.toPath(), box("mdat", data.toByteArray()), StandardOpenOption.APPEND);
         Files.write(f.toPath(), box("moov", box("mvhd", new byte[100]), track("vide", "hvc1", 3840, 2160, 60000, 1000, new int[] {1}, 0),
-                track("meta", format, 0, 0, scale, delta, sizes, ftyp.length + 8)), StandardOpenOption.APPEND);
+                track("meta", format, 0, 0, scale, delta, sizes, ftyp.length + 8), box("udta", box("GPMF", settings))), StandardOpenOption.APPEND);
         return f;
     }
 
@@ -241,6 +243,19 @@ public class SteadyTest {
         double[] last = {t.quats[3996], t.quats[3997], t.quats[3998], t.quats[3999]};
         assertEquals(5, 2 * Math.acos(last[0]), 0.02);
         assertTrue(last[3] > 0.5);
+    }
+
+    @Test public void erkenntKameraeinstellungen() throws IOException {
+        byte[][] none = {klv("DEVC", 0, 1, klv("STRM", 0, 1, klv("GYRO", 's', 6, new byte[60])))};
+        String[][] cases = {{"Y", "N/A", "W", "true", "false"}, {"N", "N/A", "L", "false", "true"}, {"Y", "HS Boost", "L", "true", "true"}, {"N", "N", "W", "false", "false"}};
+        for (String[] c : cases) {
+            byte[] set = klv("DEVC", 0, 1, cat(klv("MINF", 'c', 1, "HERO9 Black".getBytes()), klv("EISE", 'c', 1, c[0].getBytes()), klv("EISA", 'c', 1, c[1].getBytes()), klv("VFOV", 'c', 1, c[2].getBytes())));
+            Telemetry t = open(mp4("gpmd", 1000, 1000, none, set));
+            assertEquals(c[3], "" + t.stabilised);
+            assertEquals(c[4], "" + t.flat);
+            assertEquals("GoPro HERO9 Black" + (t.flat ? " Linear" : ""), t.camera);
+        }
+        assertFalse(open(mp4("gpmd", 1000, 1000, none)).stabilised);
     }
 
     static byte[] cat(byte[]... p) throws IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); for (byte[] x : p) o.write(x); return o.toByteArray(); }

@@ -37,7 +37,7 @@ final class Project {
         /** Leer, wenn das Objektiv aus dem Video kommt. */
         String lens = "", camera = "";
         /** Was die Datei mitbringt: Lagedaten, Objektivdaten, schon in der Kamera stabilisiert. */
-        boolean motion, ownLens, inCamera, upright;
+        boolean motion, ownLens, inCamera, upright, flat;
         double ratio = 16 / 9.0;
         /** Punkte, die das Bild festhalten soll, nach Zeit geordnet: Zeit im Original in ms, x und y im Bild (0 bis 1); x unter 0 laesst los. */
         List<double[]> points = new ArrayList<>();
@@ -68,7 +68,7 @@ final class Project {
                     .put("speed", speed).put("fps", fps).put("volume", volume).put("filter", filter).put("transition", transition).put("auto", auto)
                     .put("fix", fix).put("smooth", smooth).put("horizon", horizon).put("straight", straight).put("zoomMode", zoomMode).put("mostZoom", mostZoom)
                     .put("fov", fov).put("edge", edge).put("readout", readout).put("offset", offset).put("upright", upright).put("lens", lens).put("camera", camera)
-                    .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio).put("points", spots).put("centre", centre);
+                    .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio).put("points", spots).put("centre", centre).put("flat", flat);
         }
 
         static Clip read(JSONObject o) throws JSONException {
@@ -87,7 +87,7 @@ final class Project {
             c.edge = o.optInt("edge"); c.readout = o.optInt("readout", -1); c.offset = o.optInt("offset"); c.upright = o.optBoolean("upright", o.optString("camera").startsWith("DJI"));
             c.lens = o.optString("lens"); c.camera = o.optString("camera");
             c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = o.optDouble("ratio", 16 / 9.0);
-            c.centre = o.optBoolean("centre");
+            c.centre = o.optBoolean("centre"); c.flat = o.optBoolean("flat");
             JSONArray spots = o.optJSONArray("points");
             for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2)}); }
             return c;

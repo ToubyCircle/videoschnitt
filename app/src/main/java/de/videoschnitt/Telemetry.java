@@ -26,6 +26,8 @@ final class Telemetry {
     Lens lens;
     /** Die Kamera hat schon selbst stabilisiert. */
     boolean stabilised;
+    /** Laut Kamera schon entzerrt, zum Beispiel im Linear-Modus der GoPro. */
+    boolean flat;
     /** Die Lage bezieht sich auf die Schwerkraft, der Horizont ist also bekannt. */
     boolean upright;
 
@@ -54,7 +56,7 @@ final class Telemetry {
         }
         if (data == null || data.sizes.length == 0 || out.width == 0) return null;
         if (data.format.equals("djmd")) new Dji(out).read(file, data, headOnly, percent, cancelled);
-        else new GoPro(out).read(file, data, headOnly, percent, cancelled);
+        else new GoPro(out, inside(moov, "udta", "GPMF")).read(file, data, headOnly, percent, cancelled);
         return out;
     }
 
@@ -231,6 +233,8 @@ final class Telemetry {
                 if (sensor != null && videoFps > 0 && sensor.number() > videoFps * 1.5) out.readoutMs *= sensor.number() / videoFps;
                 if (direction != null && (direction.value == 2 || direction.value == 3)) out.readoutMs = -out.readoutMs;
                 out.stabilised = eis != null && eis.value != 0 && eis.value != 7;
+                Field view = field(first, 2, 5, 1);
+                out.flat = view != null && view.value == 7;
                 double[] k = new double[4];
                 int n = 0;
                 Field coefficients = field(meta, 3);
@@ -278,7 +282,10 @@ final class Telemetry {
         private double[] matrix;
         private double[] gyro = new double[3 * 4096];
         private int count;
-        GoPro(Telemetry out) { this.out = out; }
+        private final ByteBuffer settings;
+        private String eis = "", mode = "", view = "";
+        /** settings: die Kameraeinstellungen im Kopf der Datei oder null. */
+        GoPro(Telemetry out, ByteBuffer settings) { this.out = out; this.settings = settings; }
 
         void read(FileChannel file, Track t, boolean headOnly, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
             int packets = headOnly ? Math.min(2, t.sizes.length) : t.sizes.length;
@@ -300,7 +307,17 @@ final class Telemetry {
                 for (int k = 0; k < count; k += 97) steady &= Math.abs(base + slope * k - times[k]) < 60;
                 if (steady) for (int k = 0; k < count; k++) times[k] = base + slope * k;
             }
+            if (settings != null) {
+                double[] turn = matrix;
+                String a = in, b = target;
+                parse(settings, 0);
+                matrix = turn; in = a; target = b;
+            }
+            // EISA nennt die Art (N/A oder N: aus), aeltere Modelle nur EISE mit Y oder N
+            out.stabilised = !mode.isEmpty() && !mode.equals("N/A") ? !mode.equals("N") : eis.equals("Y");
+            out.flat = view.equals("L");
             out.camera = model.isEmpty() ? "GoPro" : model.startsWith("GoPro") ? model : "GoPro " + model;
+            if (out.flat) out.camera += " Linear"; // hat ein eigenes Objektivprofil
             out.times = Arrays.copyOf(times, count);
             out.quats = new double[4 * count];
             double[][] m = axes();
@@ -343,6 +360,9 @@ final class Telemetry {
                     case "ORIO": target = text(new Field(0, 0, d)).trim(); break;
                     case "MTRX": double[] m = numbers(d, type); matrix = m.length >= 9 ? m : null; break;
                     case "MINF": model = text(new Field(0, 0, d)).replace("\0", "").trim(); break;
+                    case "EISE": eis = text(new Field(0, 0, d)).replace("\0", "").trim(); break;
+                    case "EISA": mode = text(new Field(0, 0, d)).replace("\0", "").trim(); break;
+                    case "VFOV": view = text(new Field(0, 0, d)).replace("\0", "").trim(); break;
                     case "GYRO":
                         double[] v = numbers(d, type);
                         if (gyro.length < 3 * count + v.length) gyro = Arrays.copyOf(gyro, 2 * (3 * count + v.length));

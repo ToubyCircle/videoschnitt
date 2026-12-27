@@ -374,6 +374,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         else goTo(step + 1);
     }
 
+    /** Was die Kamera ueber das Bild verraet. */
+    private static String origin(Project.Clip c) {
+        if (c.camera.isEmpty()) return "Keine Kameradaten in der Datei. Ob sie schon stabilisiert oder entzerrt ist, lässt sich nicht feststellen.";
+        return c.camera + ": von der Kamera " + (c.inCamera ? "stabilisiert" : "nicht stabilisiert") + (c.flat ? " und entzerrt" : c.ownLens ? ", Objektivdaten zum Entzerren vorhanden" : "") + ".";
+    }
+
     private void guide(boolean settings) {
         boolean takes = !project.material.isEmpty(), film = !project.clips.isEmpty();
         boolean[] done = {takes, film, film && step > STYLE, false};
@@ -388,7 +394,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
         else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss oder gesperrt ist.";
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
-        else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? "Diese Einstellungen gelten für die ganze Aufnahme." : "Markiere, was unbedingt hinein muss und was gesperrt ist. Das ist freiwillig.";
+        else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : "Markiere, was unbedingt hinein muss und was gesperrt ist. Das ist freiwillig.";
         else if (!film) text = "Wie möchtest du schneiden?";
         else if (picked != null) text = "Halte und ziehe den Balken, um ihn zu verschieben, oder kürze ihn an den Griffen.";
         else if (step == CUT) text = selected >= 0 ? "Kürze den Clip an den Griffen. Geteilt wird an der weissen Linie." : "Tippe einen Clip an, um ihn zu bearbeiten.";
@@ -1165,6 +1171,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void fillSteady() {
         Project.Clip c = clip();
         head("Stabilisieren und entzerren");
+        if (c.flat) panel.addView(label("Die Kamera hat das Bild schon entzerrt. Wähle ein Objektiv mit „Linear“ im Namen.", 13));
         panel.addView(label(c.camera.isEmpty() ? "Dieses Video enthält keine Bewegungsdaten. Die Verzerrung lässt sich trotzdem herausrechnen."
                 : c.inCamera ? c.camera + ". Die Kamera hat dieses Video schon selbst stabilisiert. Schalte das in der Kamera aus, wenn die App es übernehmen soll."
                 : c.motion ? c.camera + ", Bewegungsdaten gefunden" : c.camera + ", keine Bewegungsdaten im Video", 13));
