@@ -173,7 +173,7 @@ class Song:
             mix = np.clip(mix * g, -.891, .891)
         fade = int(2 * SR); mix[:, -fade:] *= np.linspace(1, 0, fade) ** 1.5
         pcm = (mix.T * 32767).astype('<i2').tobytes()
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(SR), '-ac', '2', '-i', '-', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', path], input=pcm, check=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(SR), '-ac', '2', '-i', '-', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', path], input=pcm, check=True)
         print(path, 'Sekunden %.0f' % (self.n / SR), 'Pegel %.1f' % level, 'Spitze %.2f' % np.abs(mix).max(), 'Seite/Mitte %.2f' % (np.std(mix[0] - mix[1]) / np.std(mix[0] + mix[1])))
 
 def drums(s, bar, k=(), sn=(), hats=(), opens=(), snd=None, hv=.5):
@@ -333,6 +333,7 @@ def sonntag(path):
     s.duck('keys', .35, .3); s.echo('mel', .75, .35)
     s.master({'keys': .25, 'mel': .4, 'snare': .15}, {'kick': .9, 'snare': .6, 'hat': .35, 'bass': .6, 'keys': .42, 'mel': .38, 'crackle': .35}, path, -15)
 
-out = sys.argv[1]
-for f in (sturzflug, abendlicht, neonkurve, nachtflug, gipfel, sonntag):
-    if len(sys.argv) < 3 or f.__name__ in sys.argv[2:]: f(out + '/' + f.__name__ + '.m4a')
+if __name__ == '__main__':
+  out = sys.argv[1]
+  for f in (sturzflug, abendlicht, neonkurve, nachtflug, gipfel, sonntag):
+      if len(sys.argv) < 3 or f.__name__ in sys.argv[2:]: f(out + '/' + f.__name__ + '.m4a')

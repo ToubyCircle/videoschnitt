@@ -10,11 +10,11 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend
 - **Spuren:** Text, Musik und weitere Töne liegen auf eigenen Spuren und lassen sich dort verschieben und kürzen. Der Originalton eines Clips lässt sich ablösen
 - **Texteffekte:** Schreibmaschine, Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
-- **Markieren:** Bereiche, die beim Taktschnitt hineinmüssen oder gesperrt sind
+- **Zwei Bereiche:** Unter „Aufnahmen“ wählst du Videos aus und markierst, was hineinmuss und was gesperrt ist. Die so getrennten Teile kommen als einzelne Clips in den „Schnitt“ und passen sich an, wenn sich Markierungen später ändern; ein Taktschnitt lässt sich mit einem Druck neu berechnen
 - **Themes:** legen fest, welche Übergänge an Höhepunkten, neuen Abschnitten und dazwischen stehen und wie der Titel aussieht
 - **Zum Takt schneiden:** findet Tempo und Taktanfänge eines Liedes, sucht in den Videos die Stellen mit viel Bewegung und legt alle Schnitte auf die Schläge. In lauten Teilen wird schneller geschnitten, in leisen ruhiger
 - **Tempowechsel:** beschleunigt beim Taktschnitt auf Wunsch einzelne Teile, etwa auf einen Höhepunkt zu; alle Wechsel liegen auf Schlägen. Von Hand geht es für ganze Clips oder ein Stück ab der weissen Linie
-- **Musik:** sechs mitgelieferte Stücke oder eigene Dateien
+- **Musik:** 31 mitgelieferte Stücke in fünf Stimmungen oder eigene Dateien
 - **Nur ausrichten:** rückt eigene Schnitte auf den nächsten Schlag
 - **Stabilisieren:** liest die Lagedaten der Kamera aus der Videodatei, beruhigt damit das Bild und gleicht das Verziehen durch das zeilenweise Auslesen des Sensors aus. Für DJI (O3, O4, O4 Pro, Action, Avata, Neo) und GoPro ab HERO5
   - Einstellbar sind Glättung, waagrechter Horizont (DJI), Zoom (laufend, fest, aus) und seine Grenze, Sichtfeld, Ränder, Rolling Shutter und Zeitversatz
@@ -37,6 +37,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 
 - `Beats.java`, `Scenes.java`, `AutoCut.java`: Takt, Szenen und automatischer Schnitt (reines Java mit Tests)
 - `Project.java`, `Projects.java`: der Film, sein Speicherformat und die Projektliste
+- `Parts.java`: Teile zwischen Markierungen und ihre Verbindung zum Schnitt
 - `Theme.java`, `TransitionEffect.java`: Themes und Übergänge
 - `Lettering.java`, `Shape.java`, `TextEffect.java`: Texte und ihre Bewegungen
 - `Media.java`: Dateien lesen
@@ -49,7 +50,7 @@ Jeder Push auf `main` baut die APK, testet sie im Emulator und veröffentlicht s
 
 ## Musik
 
-Sturzflug, Abendlicht, Neonkurve, Nachtflug, Gipfel und Sonntag sind eigens für diese App komponiert und werden vollständig von `tools/musik.py` berechnet. Es stecken keine fremden Aufnahmen darin.
+Alle 31 Stücke sind eigens für diese App komponiert und werden vollständig von `tools/musik.py` und `tools/musik_mehr.py` berechnet. Es stecken keine fremden Aufnahmen darin.
 
 ## Quellen
 

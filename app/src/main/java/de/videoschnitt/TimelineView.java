@@ -62,6 +62,8 @@ public class TimelineView extends View {
     private int selected = -1;
     private Object picked;
     private long markFrom = -1;
+    /** Bereich Aufnahmen: Clips werden nicht gekuerzt, dafuer lassen sich Markierungen antippen und ziehen. */
+    private boolean raw;
     private double position, pxPerMs;
     private int grip;
     private float gripX;
@@ -96,6 +98,10 @@ public class TimelineView extends View {
                 if (markFrom >= 0) return true;
                 double ms = position + (e.getX() - getWidth() / 2f) / pxPerMs;
                 if (e.getY() < bottom()) {
+                    if (raw && e.getY() > top()) for (Project.Mark m : project.marks) {
+                        long[] at = film(m);
+                        if (at != null && ms >= at[0] && ms < at[1] && m != picked) { listener.onPick(m); return true; }
+                    }
                     int hit = e.getY() > top() && ms >= 0 && ms < project.durationMs() ? project.clipAt((long) ms) : -1;
                     listener.onSelect(hit == selected ? -1 : hit);
                     return true;
@@ -114,8 +120,9 @@ public class TimelineView extends View {
     void setListener(Listener l) { listener = l; }
 
     /** markFrom: Filmzeit, ab der gerade markiert wird, oder -1. */
-    void show(Project p, int selected, Object picked, long markFrom) {
+    void show(Project p, int selected, Object picked, long markFrom, boolean raw) {
         project = p;
+        this.raw = raw;
         this.selected = selected;
         this.picked = picked;
         this.markFrom = markFrom;
@@ -164,6 +171,30 @@ public class TimelineView extends View {
         invalidate();
     }
 
+    /** Lage einer Markierung in der Zeitleiste oder null, wenn ihre Aufnahme fehlt. */
+    private long[] film(Project.Mark m) {
+        for (int i = 0; i < project.clips.size(); i++) {
+            Project.Clip c = project.clips.get(i);
+            if (!c.uri.equals(m.uri) || m.to <= c.startMs || m.from >= c.endMs) continue;
+            long at = project.startOf(i);
+            return new long[] {at + Math.round((Math.max(m.from, c.startMs) - c.startMs) / (double) c.speed), at + Math.round((Math.min(m.to, c.endMs) - c.startMs) / (double) c.speed)};
+        }
+        return null;
+    }
+
+    private void dragMark(MotionEvent e, boolean up) {
+        Project.Mark m = (Project.Mark) picked;
+        long d = Math.round((e.getX() - gripX) / pxPerMs), low = 0, high = Long.MAX_VALUE;
+        for (Project.Clip c : project.clips) if (c.uri.equals(m.uri)) high = c.sourceMs;
+        for (Project.Mark o : project.marks) if (o != m && o.uri.equals(m.uri)) { if (o.to <= gripStart) low = Math.max(low, o.to); if (o.from >= gripEnd) high = Math.min(high, o.from); }
+        if (grip == START) m.from = Math.max(low, Math.min(gripEnd - 200, gripStart + d));
+        else m.to = Math.min(high, Math.max(gripStart + 200, gripEnd + d));
+        if (!up) return;
+        boolean changed = m.from != gripStart || m.to != gripEnd;
+        grip = 0;
+        if (changed) listener.onMoved();
+    }
+
     private void move(double ms) {
         position = Math.max(0, Math.min(project.durationMs(), ms));
         listener.onScrub((long) position);
@@ -179,7 +210,7 @@ public class TimelineView extends View {
     private float rowTop(int row) { return bottom() + (6 + 28 * row) * dp; }
     private float x(double ms) { return (float) (getWidth() / 2f + (ms - position) * pxPerMs); }
 
-    @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), (int) (bottom() + (12 + 28 * Math.max(1, rows)) * dp)); }
+    @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), (int) (bottom() + (12 + 28 * (raw ? 0 : Math.max(1, rows))) * dp)); }
 
     private int gripAt(MotionEvent e, float a, float b, boolean body) {
         // Die Griffe liegen aussen, damit sie auch kurze Stuecke nicht verdecken
@@ -192,7 +223,11 @@ public class TimelineView extends View {
         if (project.clips.isEmpty()) return false;
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN && markFrom < 0) {
             grip = 0;
-            if (selected >= 0 && selected < project.clips.size() && e.getY() > top() - 8 * dp && e.getY() < bottom() + 3 * dp) {
+            if (picked instanceof Project.Mark) {
+                long[] at = film((Project.Mark) picked);
+                if (at != null && e.getY() > top() - 8 * dp && e.getY() < bottom() + 3 * dp) grip = gripAt(e, x(at[0]), x(at[1]), false);
+                gripStart = ((Project.Mark) picked).from; gripEnd = ((Project.Mark) picked).to;
+            } else if (!raw && selected >= 0 && selected < project.clips.size() && e.getY() > top() - 8 * dp && e.getY() < bottom() + 3 * dp) {
                 grip = gripAt(e, x(project.startOf(selected)), x(project.startOf(selected + 1)), false);
                 Project.Clip c = project.clips.get(selected);
                 gripStart = c.startMs; gripEnd = c.endMs;
@@ -212,7 +247,7 @@ public class TimelineView extends View {
         }
         if (grip != 0) {
             boolean up = e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL;
-            if (selected >= 0) dragClip(e, up); else dragItem(e, up);
+            if (picked instanceof Project.Mark) dragMark(e, up); else if (selected >= 0) dragClip(e, up); else dragItem(e, up);
             invalidate();
             return true;
         }
@@ -296,7 +331,7 @@ public class TimelineView extends View {
             canvas.clipRect(box);
             drawThumbs(canvas, c, x0, x1, t, b);
             for (Project.Mark m : project.marks) {
-                if (!m.uri.equals(c.uri) || m.to <= c.startMs || m.from >= c.endMs) continue;
+                if (!raw || !m.uri.equals(c.uri) || m.to <= c.startMs || m.from >= c.endMs) continue;
                 float a = x(begin + (Math.max(m.from, c.startMs) - c.startMs) / (double) c.speed), z = x(begin + (Math.min(m.to, c.endMs) - c.startMs) / (double) c.speed);
                 paint.setColor(m.wanted ? 0x5535C26A : 0xA0901818);
                 canvas.drawRect(a, t, z, b, paint);
@@ -306,6 +341,7 @@ public class TimelineView extends View {
             String mark = (c.speed != 1 ? speedLabel(c.speed) + "  " : "") + (c.volume == 0 ? "stumm" : "");
             if (!mark.trim().isEmpty()) label(canvas, mark.trim(), x0, b);
             canvas.restore();
+            if (raw) label(canvas, c.name, Math.max(x0, 0), t + 22 * dp);
             if (i > 0 && c.transition != Project.CUT) {
                 paint.setColor(getContext().getColor(R.color.accent));
                 canvas.save();
@@ -323,6 +359,7 @@ public class TimelineView extends View {
             canvas.drawRect(x(markFrom) - dp, t - 6 * dp, x(markFrom) + dp, b + 4 * dp, paint);
         }
         if (selected >= 0 && selected < project.clips.size() && markFrom < 0) grips(canvas, x(project.startOf(selected)), x(project.startOf(selected + 1)), t, b);
+        if (picked instanceof Project.Mark && film((Project.Mark) picked) != null) { long[] at = film((Project.Mark) picked); grips(canvas, x(at[0]), x(at[1]), t, b); }
         if (picked != null) for (Bar bar : bars) if (bar.item == picked) grips(canvas, x(from(picked)), x(to(picked)), rowTop(bar.row), rowTop(bar.row) + 24 * dp);
         paint.setColor(0xFFFFFFFF);
         canvas.drawRect(getWidth() / 2f - dp, 4 * dp, getWidth() / 2f + dp, getHeight() - 4 * dp, paint);

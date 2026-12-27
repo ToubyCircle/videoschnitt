@@ -82,6 +82,7 @@ final class Beats {
             }
         }
 
+        private static final double THIRD = 0.5;
         private static double mel(double hz) { return Math.log(1 + hz / 300); }
 
         /** Ein Abtastwert, bereits zu Mono gemischt, von -1 bis 1. */
@@ -237,6 +238,12 @@ final class Beats {
                 for (int k = 4 * lag - 2; k <= 4 * lag + 2; k++) bar = Math.max(bar, corr[k]);
                 double value = (corr[lag] + 0.5 * twice + 0.3 * bar) * Math.exp(-0.5 * octave * octave / 0.6);
                 if (value > bestValue) { bestValue = value; best = lag; }
+            }
+            // Zwei Drittel der Periode passen genauso gut: dann war es das eineinhalbfache des wahren Abstands
+            int third = Math.round(best * 2 / 3f), peak = third;
+            if (third > min) {
+                for (int lag = third - 1; lag <= third + 1; lag++) if (corr[lag] > corr[peak]) peak = lag;
+                if (corr[peak] > THIRD * corr[best]) best = peak;
             }
             double l = corr[best - 1], m = corr[best], r = corr[best + 1], d = l - 2 * m + r;
             return best + (d < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (l - r) / d)) : 0);

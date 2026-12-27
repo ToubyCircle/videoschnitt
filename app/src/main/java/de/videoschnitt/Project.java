@@ -109,9 +109,23 @@ final class Project {
     /** Markierter Bereich eines Originalvideos: muss in den Taktschnitt oder ist dafuer gesperrt. */
     static final class Mark {
         final String uri;
-        final long from, to;
-        final boolean wanted;
+        long from, to;
+        boolean wanted;
         Mark(String uri, long from, long to, boolean wanted) { this.uri = uri; this.from = from; this.to = to; this.wanted = wanted; }
+    }
+
+    /** Womit zum Takt geschnitten wurde, damit es sich mit einem Druck wiederholen laesst. */
+    static final class CutPlan {
+        long lengthMs;
+        int pace;
+        boolean strong, mute, ramps;
+        String title = "";
+        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("strong", strong).put("mute", mute).put("ramps", ramps).put("title", title); }
+        static CutPlan read(JSONObject o) throws JSONException {
+            CutPlan p = new CutPlan();
+            p.lengthMs = o.getLong("length"); p.pace = o.getInt("pace"); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.title = o.getString("title");
+            return p;
+        }
     }
 
     /** Musik oder ein anderer Ton auf eigener Spur. */
@@ -157,9 +171,21 @@ final class Project {
         }
     }
 
-    final List<Clip> clips = new ArrayList<>();
+    final List<Clip> clips;
+    /** Die Aufnahmen, aus denen geschnitten wird, jede in voller Laenge. */
     final List<Clip> material = new ArrayList<>();
-    final List<Mark> marks = new ArrayList<>();
+    final List<Mark> marks;
+    /** Aufnahmen oder Markierungen haben sich seit dem letzten Taktschnitt geaendert. */
+    boolean stale;
+    /** Einstellungen des letzten Taktschnitts oder null. */
+    CutPlan plan;
+
+    Project() { clips = new ArrayList<>(); marks = new ArrayList<>(); }
+
+    private Project(List<Clip> clips, List<Mark> marks) { this.clips = clips; this.marks = marks; }
+
+    /** Sicht auf die Aufnahmen: dieselben Listen, aber wie ein Film aus allen Aufnahmen hintereinander. */
+    Project recordings() { Project p = new Project(material, marks); p.format = format; p.fill = fill; return p; }
     /** Theme fuer Uebergaenge und Titel, siehe Theme. */
     int theme;
     final List<Text> texts = new ArrayList<>();
@@ -199,7 +225,8 @@ final class Project {
             for (Sound x : sounds) n.put(x.write());
             JSONArray k = new JSONArray();
             for (Mark x : marks) k.put(new JSONObject().put("uri", x.uri).put("from", x.from).put("to", x.to).put("wanted", x.wanted));
-            o.put("marks", k).put("theme", theme).put("texts", t).put("sounds", n);
+            if (plan != null) o.put("plan", plan.write());
+            o.put("areas", true).put("stale", stale).put("marks", k).put("theme", theme).put("texts", t).put("sounds", n);
             if (music != null) o.put("music", music.write());
             return o.toString();
         } catch (JSONException e) { throw new IllegalStateException(e); }
@@ -220,6 +247,9 @@ final class Project {
         p.fill = o.getBoolean("fill");
         JSONObject m = o.optJSONObject("music");
         if (m != null) p.music = Sound.read(m);
+        p.stale = o.optBoolean("stale");
+        if (o.has("plan")) p.plan = CutPlan.read(o.getJSONObject("plan"));
+        if (!o.has("areas")) p.collect();
         p.theme = o.optInt("theme");
         JSONArray k = o.optJSONArray("marks");
         if (k != null) for (int i = 0; i < k.length(); i++) { JSONObject x = k.getJSONObject(i); p.marks.add(new Mark(x.getString("uri"), x.getLong("from"), x.getLong("to"), x.getBoolean("wanted"))); }
@@ -236,6 +266,57 @@ final class Project {
             p.texts.add(x);
         }
         return p;
+    }
+
+    /** Bis Version 1.12 gab es keine eigenen Aufnahmen: jede verwendete Datei wird zu einer. */
+    private void collect() {
+        List<Clip> all = new ArrayList<>(material);
+        all.addAll(clips);
+        material.clear();
+        for (Clip c : all) {
+            boolean known = false;
+            for (Clip m : material) known |= m.uri.equals(c.uri);
+            if (known) continue;
+            Clip m = c.copy();
+            m.startMs = 0; m.endMs = m.sourceMs; m.speed = 1; m.transition = CUT; m.auto = false;
+            material.add(m);
+        }
+    }
+
+    List<Parts.Part> parts(Clip recording) {
+        List<long[]> wanted = new ArrayList<>(), banned = new ArrayList<>();
+        for (Mark m : marks) if (m.uri.equals(recording.uri)) (m.wanted ? wanted : banned).add(new long[] {m.from, m.to});
+        return Parts.split(0, recording.sourceMs, wanted, banned);
+    }
+
+    /** Passt den Film an, nachdem sich Markierungen gegenueber before geaendert haben. Gibt die Zahl der betroffenen Clips zurueck. */
+    int follow(Project before) {
+        int touched = 0;
+        boolean auto = false;
+        for (Clip c : clips) auto |= c.auto;
+        for (Clip m : material) {
+            List<Parts.Part> was = before.parts(m), now = parts(m);
+            boolean same = was.size() == now.size();
+            for (int i = 0; same && i < was.size(); i++) same = was.get(i).from == now.get(i).from && was.get(i).to == now.get(i).to && was.get(i).kind == now.get(i).kind;
+            if (same) continue;
+            // Clips aus dem Taktschnitt bleiben auf den Schlaegen und werden auf Wunsch neu berechnet
+            if (auto) stale = true;
+            for (int i = 0; i < clips.size(); i++) {
+                Clip c = clips.get(i);
+                if (c.auto || !c.uri.equals(m.uri)) continue;
+                List<long[]> ranges = Parts.follow(c.startMs, c.endMs, was, now);
+                if (ranges.size() == 1 && ranges.get(0)[0] == c.startMs && ranges.get(0)[1] == c.endMs) continue;
+                touched++;
+                clips.remove(i--);
+                for (long[] x : ranges) {
+                    Clip n = c.copy();
+                    n.startMs = x[0]; n.endMs = x[1];
+                    if (x != ranges.get(0)) n.transition = CUT;
+                    clips.add(++i, n);
+                }
+            }
+        }
+        return touched;
     }
 
     /** Markiert den Filmbereich a bis b in den Originalen; wanted null loescht dort die Markierung. */
