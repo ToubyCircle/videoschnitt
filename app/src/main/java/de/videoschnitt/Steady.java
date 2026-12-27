@@ -17,6 +17,10 @@ final class Steady {
         double readoutMs = -1;
         /** So viel spaeter wurden die Bewegungsdaten aufgezeichnet. */
         double offsetMs;
+        /** Wege der Punkte, die das Bild festhalten soll, nach Beginn geordnet. */
+        java.util.List<Tracker.Path> aims = new java.util.ArrayList<>();
+        /** Punkte in die Bildmitte holen statt sie dort zu halten, wo sie sind. */
+        boolean centre;
         double seconds() { return smooth <= 0 ? 0 : 0.08 * Math.pow(2.5 / 0.08, smooth / 100.0); }
     }
 
@@ -26,6 +30,7 @@ final class Steady {
     final double straight;
     private final double readoutMs, offsetMs, aspect;
     private final double[] smooth; // Quaternionen im Raster STEP
+    private final java.util.List<Tracker.Path> aims;
     private final double start, focalStart;
     private final float[] focal; // Brennweite der Ausgabe im Raster FOCAL_STEP, in halben Bildhoehen
     /** Brennweite ganz ohne Stabilisierung, Massstab fuer die Zoomanzeige. */
@@ -38,9 +43,10 @@ final class Steady {
         this.aspect = aspect;
         straight = Math.max(0.01, set.straight / 100.0);
         offsetMs = set.offsetMs;
+        aims = set.aims;
         boolean level = set.horizon > 0 && data != null && data.upright;
-        boolean moving = data != null && data.hasMotion() && (set.smooth > 0 || level);
-        readoutMs = !moving ? 0 : set.readoutMs >= 0 ? Math.copySign(set.readoutMs, data.readoutMs) : data.readoutMs != 0 ? data.readoutMs : lens.readoutMs;
+        boolean moving = data != null && data.hasMotion() && (set.smooth > 0 || level) || !aims.isEmpty();
+        readoutMs = !moving || data == null ? 0 : set.readoutMs >= 0 ? Math.copySign(set.readoutMs, data.readoutMs) : data.readoutMs != 0 ? data.readoutMs : lens.readoutMs;
         start = focalStart = Math.max(0, fromMs);
         double none = needed(0, null);
         rest = (float) none;
@@ -52,8 +58,14 @@ final class Steady {
         int n = Math.max(2, (int) ((toMs - start) / STEP) + 2);
         double[][] raw = new double[n][];
         for (int i = 0; i < n; i++) raw[i] = attitude(start + i * STEP);
-        double[][] calm = set.smooth > 0 ? calm(raw, set.seconds()) : raw.clone();
+        double[][] calm = set.smooth > 0 && data != null ? calm(raw, set.seconds()) : raw.clone();
         if (level) for (int i = 0; i < n; i++) calm[i] = upright(calm[i], set.horizon / 100.0);
+        double held = -1e9;
+        for (Tracker.Path a : aims) {
+            // In die Mitte geht es schon vor dem Punkt; loest er einen anderen ab, laufen beide kurz nebeneinander her
+            aim(calm, a, set.centre, set.centre && a.start() > held, level ? set.horizon / 100.0 : 0);
+            held = a.end();
+        }
         int frames = Math.max(2, (int) ((toMs - start) / FOCAL_STEP) + 2);
         double[] need = new double[frames], blend = new double[frames];
         double cap = none * Math.max(1.05, set.most / 100.0);
@@ -88,6 +100,64 @@ final class Steady {
         focal = new float[frames];
         for (int f = 0; f < frames; f++) focal[f] = (float) need[f];
     }
+
+    static final double RAMP = 700; // ms
+
+    /** Dreht den ruhigen Kameraweg so, dass der Punkt an seinem Platz im Bild bleibt; davor und danach geht es weich ueber. */
+    private void aim(double[][] calm, Tracker.Path a, boolean centre, boolean early, double horizon) {
+        int n = calm.length, from = (int) Math.floor((a.start() - RAMP - start) / STEP), to = (int) Math.ceil((a.end() + RAMP - start) / STEP), size = to - from + 1;
+        double[][] dirs = new double[size][];
+        for (int i = 0; i < size; i++) {
+            double t = Math.max(a.start(), Math.min(a.end(), start + (from + i) * STEP));
+            double[] p = a.at(t);
+            dirs[i] = world(attitude(t + readoutMs * (p[1] - 0.5)), lens.ray(p[0], p[1]));
+        }
+        // Mit Kreisel ist die Richtung in der Welt fast ruhig, was bleibt, ist Messrauschen; ohne steckt das Wackeln noch darin
+        int radius = (int) ((data != null && data.hasMotion() ? 90 : 10) / STEP);
+        for (int pass = 0; pass < 2; pass++) dirs = average(dirs, radius);
+        double[] ahead = {0, 0, -1}, first = dirs[(int) Math.round((a.start() - start) / STEP) - from];
+        double[] place = centre ? ahead : Quat.turn(Quat.inverse(at(calm, a.start())), first);
+        for (int i = Math.max(0, from); i <= Math.min(n - 1, to); i++) {
+            double t = start + i * STEP, x = Math.min(1, Math.min((t - a.start()) / RAMP + (early ? 1 : 0), (a.end() - t) / RAMP + 1));
+            if (x <= 0) continue;
+            double[] q = calm[i], w = dirs[i - from];
+            for (int k = 0; k < (horizon > 0 ? 3 : 1); k++) {
+                if (k > 0) q = upright(q, horizon);
+                q = Quat.unit(Quat.times(Quat.between(Quat.turn(q, place), w), q));
+            }
+            calm[i] = Quat.slerp(calm[i], q, x * x * (3 - 2 * x));
+        }
+    }
+
+    private static double[][] average(double[][] in, int radius) {
+        int n = in.length;
+        double[][] sum = new double[n + 1][3], out = new double[n][];
+        for (int i = 0; i < n; i++) for (int c = 0; c < 3; c++) sum[i + 1][c] = sum[i][c] + in[i][c];
+        for (int i = 0; i < n; i++) {
+            int r = Math.min(radius, Math.min(i, n - 1 - i)); // zu den Enden hin gleichmaessig enger, sonst zieht es sie zur Mitte
+            double x = sum[i + r + 1][0] - sum[i - r][0], y = sum[i + r + 1][1] - sum[i - r][1], z = sum[i + r + 1][2] - sum[i - r][2], l = Math.sqrt(x * x + y * y + z * z);
+            out[i] = new double[] {x / l, y / l, z / l};
+        }
+        return out;
+    }
+
+    /** Wo der Punkt, der zu dieser Zeit gilt, im fertigen Bild steht (halbe Bildhoehen, y nach unten); null, wenn keiner gilt. */
+    double[] aimed(double ms, double f) {
+        Tracker.Path a = null;
+        for (Tracker.Path p : aims) if (ms >= p.start() - 1 && ms <= p.end() + 20) a = p;
+        if (a == null || smooth == null) return null;
+        double[] p = a.at(ms), d = lens.ray(p[0], p[1]), m = turn(ms + readoutMs * (p[1] - 0.5), smoothAt(ms));
+        double x = m[0] * d[0] + m[3] * d[1] + m[6] * d[2], y = m[1] * d[0] + m[4] * d[1] + m[7] * d[2], z = m[2] * d[0] + m[5] * d[1] + m[8] * d[2];
+        double r = Math.hypot(x, y), angle = Math.atan2(r, z) * straight;
+        if (angle > 1.5) return null;
+        double s = r < 1e-9 ? 0 : Math.tan(angle) / straight / r * f;
+        return new double[] {x * s, y * s};
+    }
+
+    /** Bildrichtung (x rechts, y unten, z vorn) in der Welt und zurueck; Kreiselachsen: y oben, z hinten. */
+    static double[] world(double[] q, double[] d) { return Quat.turn(q, new double[] {d[0], -d[1], -d[2]}); }
+
+    static double[] camera(double[] q, double[] w) { double[] d = Quat.turn(Quat.inverse(q), w); return new double[] {d[0], -d[1], -d[2]}; }
 
     /** Richtet den Horizont waagrecht aus; beim Blick steil nach oben oder unten laesst die Wirkung nach. */
     static double[] upright(double[] q, double amount) {
@@ -173,8 +243,10 @@ final class Steady {
     private static double[] four(double[] a, int i) { return new double[] {a[4 * i], a[4 * i + 1], a[4 * i + 2], a[4 * i + 3]}; }
 
     /** Gemessene Lage der Kamera. */
-    private double[] attitude(double ms) {
-        ms += offsetMs;
+    private double[] attitude(double ms) { return attitude(data, ms + offsetMs); }
+
+    static double[] attitude(Telemetry data, double ms) {
+        if (data == null || !data.hasMotion()) return new double[] {1, 0, 0, 0};
         double[] t = data.times;
         int lo = 0, hi = t.length - 1;
         if (ms <= t[0]) return four(data.quats, 0);

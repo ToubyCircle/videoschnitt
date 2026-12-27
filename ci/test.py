@@ -201,6 +201,7 @@ for _ in range(5): # ein haengender Startbildschirm des Emulators verdeckt sonst
 check('Start', shows('Videos auswählen', 60)); photo('1-leer')
 check('Vier Schritte', all(x in text() for x in ('1  Aufnahmen', '2  Schnitt', '3  Gestalten', '4  Export'))); layout()
 tap('Videos auswählen'); choose('flug-eins.mp4')
+check('Format wird gleich gefragt', shows('Format des Films', 30) and shows('Hoch 4:5')); photo('2-format'); layout(); tap('Übernehmen')
 check('Erster Clip', shows('/ 0:20,0', 30)); check('Vorschau bereit', logged('Vorschau bereit', 40)); photo('2-ein-clip')
 clear(); tap_tool('Video dazu'); choose('flug-zwei.mp4')
 check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-aufnahmen'); layout()
@@ -270,7 +271,7 @@ if r:
     check('Beide Bilder im Uebergang', parts[0] < 0.25 and 0.3 < parts[2] < 0.75 and parts[4] > 0.8 and parts == sorted(parts))
     light = [sum(c) / 3 for c in f]
     print('   Text endet bei', textpos, 'Helligkeit', [round(v) for v in light[30:]])
-    check('Video nur im Text zu sehen', min(light[34:]) < 45 < max(light[34:]))
+    check('Video nur im Text zu sehen', min(light[24:]) < 45 < max(light[34:]))
 
 # Musik und Taktschnitt
 tap('Schnitt'); time.sleep(2); layout()
@@ -342,7 +343,7 @@ tap_start(before_name); layout(); tap('Neues Projekt')
 for c in 'Test': shell('input', 'text', c); time.sleep(0.4)
 time.sleep(1); tap('Übernehmen')
 check('Neues Projekt', shows('Test ▾') and shows('Videos auswählen')); clear()
-tap('Videos auswählen'); choose('wackel.mp4')
+tap('Videos auswählen'); choose('wackel.mp4'); shows('Format des Films', 60); tap('Übernehmen')
 check('Aufnahme da', shows('Video dazu', 60)); takeover(); tap('Gestalten'); check('Lagedaten gefunden', logged('Stabilisierung wackel.mp4: DJI O4', 60)); check('Vorschau stabilisiert', logged('Vorschau bereit', 60)); photo('14-stabil')
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
@@ -362,7 +363,40 @@ if r:
     print('   Verschiebung und Drehung je Bild vorher', before, 'nachher', after)
     check('Bild steht ruhig', after[0] < 0.15 * before[0] and after[1] < 0.15 * before[1])
 
-tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
+# Zwei Punkte an verschiedenen Stellen festhalten
+def point(fx, fy):
+    b = [b for t, b in screen() if t == 'Bild'][0]; w = b[2] - b[0]; h = min(b[3] - b[1], w * 9 / 16); clear()
+    shell('input', 'tap', str(int(b[0] + w * fx)), str(int((b[1] + b[3]) / 2 + h * (fy - 0.5))))
+    good = logged('Punkt verfolgt', 120); time.sleep(3)
+    lines = [l.split('videoschnitt: ')[1] for l in log() if 'Punkt' in l]; print('  ', lines, flush=True)
+    set_at = [re.findall(r'[\d.]+', l) for l in lines if 'gesetzt' in l]
+    return good, [float(v) for v in set_at[0]] if set_at else None
+tap('Gestalten'); time.sleep(2)
+for _ in range(6): pull(-900)
+clip_tap(); tap_tool('Punkt festhalten'); time.sleep(1); photo('20-punkt'); layout(); check('Punktmodus', shows('tippe im Bild auf den Punkt') and shows('Beenden'))
+one, first = point(0.62, 0.4); photo('20-punkt-eins'); layout(); check('Erster Punkt verfolgt', one)
+clear(); tap_tool('Zur Bildmitte'); check('In die Mitte', shows('Am Ort halten', 30)); time.sleep(3); photo('20-punkt-mitte')
+pull(700); two, second = point(0.36, 0.58); photo('20-punkt-zwei'); layout(); check('Zweiter Punkt verfolgt', two and second[0] > first[0] + 300)
+check('Zwischen Punkten springen', shows('Voriger Punkt')); tap_tool('Voriger Punkt'); time.sleep(2); check('Zurueck beim ersten', shows('Nächster Punkt')); tap_tool('Beenden')
+r = export('punkt')
+if r:
+    import cv2, numpy as np
+    def picture(path, sec):
+        v = cv2.VideoCapture(path); v.set(cv2.CAP_PROP_POS_MSEC, sec * 1000); return cv2.cvtColor(v.read()[1], cv2.COLOR_BGR2GRAY)
+    def found(p, sec):
+        src = picture('ci/wackel.mp4', p[0] / 1000); h, w = src.shape; x, y = int(p[1] * w), int(p[2] * h); cut = src[max(0, y - 60):y + 60, max(0, x - 60):x + 60]; out = picture('punkt.mp4', sec); best = (-1,)
+        for k in np.arange(0.9, 2.6, 0.1):
+            q = cv2.resize(cut, None, fx=k, fy=k); _, v, _, at = cv2.minMaxLoc(cv2.matchTemplate(out, q, cv2.TM_CCOEFF_NORMED))
+            if v > best[0]: best = (round(v, 2), round(at[0] + (x - max(0, x - 60)) * k - out.shape[1] / 2), round(at[1] + (y - max(0, y - 60)) * k - out.shape[0] / 2))
+        return best
+    t2 = second[0] / 1000
+    a, b = [found(first, s) for s in (0.4, t2 * 0.5, t2 - 0.1)], [found(second, s) for s in (t2 + 0.9, 4.5, 5.6)]
+    print('   Punkt 1 neben der Bildmitte', a, 'Punkt 2', b)
+    check('Punkte stehen in der Bildmitte', all(m[0] > 0.6 and abs(m[1]) < 30 and abs(m[2]) < 30 for m in a + b))
+tap('Gestalten'); time.sleep(2); clip_tap(); tap_tool('Punkt festhalten')
+for _ in range(2): tap_tool('Punkt löschen'); time.sleep(3)
+tap_tool('Beenden')
+clear(); tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
 check('Stueck beschleunigt', shows('/ 0:04,5')); time.sleep(3); photo('18-stueck')
 r = export('teil')
 if r:

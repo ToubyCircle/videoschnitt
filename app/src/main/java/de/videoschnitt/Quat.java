@@ -59,4 +59,16 @@ final class Quat {
             2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
             2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)};
     }
+
+    /** Kuerzeste Drehung von Richtung a nach b, beide Laenge 1. */
+    static double[] between(double[] a, double[] b) {
+        double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        if (d < -0.9999) return new double[] {1, 0, 0, 0};
+        return unit(new double[] {1 + d, a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]});
+    }
+
+    static double[] turn(double[] q, double[] v) {
+        double[] m = matrix(q);
+        return new double[] {m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]};
+    }
 }

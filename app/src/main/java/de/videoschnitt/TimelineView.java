@@ -342,6 +342,19 @@ public class TimelineView extends View {
                 paint.setColor(m.wanted ? 0xFF35C26A : 0xFFE5483D);
                 canvas.drawRect(a, t, z, t + 5 * dp, paint);
             }
+            for (double[] p : c.points) {
+                if (p[0] < c.startMs - 20 || p[0] > c.endMs) continue;
+                float px = x(begin + Math.max(0, p[0] - c.startMs) / (double) c.speed), py = t + 14 * dp;
+                paint.setColor(0xB0000000);
+                canvas.drawCircle(px, py, 9 * dp, paint);
+                paint.setColor(p[1] < 0 ? 0xFFB9BDC4 : 0xFF4FD1FF);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2 * dp);
+                canvas.drawCircle(px, py, 6 * dp, paint);
+                if (p[1] < 0) canvas.drawLine(px - 4 * dp, py + 4 * dp, px + 4 * dp, py - 4 * dp, paint);
+                paint.setStyle(Paint.Style.FILL);
+                if (p[1] >= 0) canvas.drawCircle(px, py, 2 * dp, paint);
+            }
             String mark = (c.speed != 1 ? speedLabel(c.speed) + "  " : "") + (c.volume == 0 ? "stumm" : "");
             if (!mark.trim().isEmpty()) label(canvas, mark.trim(), x0, b);
             canvas.restore();

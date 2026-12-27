@@ -31,7 +31,7 @@ final class Steadies {
 
     private Steadies() {}
 
-    static boolean active(Project.Clip c) { return c.fix && (c.ownLens || !c.lens.isEmpty()); }
+    static boolean active(Project.Clip c) { return c.fix && (c.ownLens || !c.lens.isEmpty() || !c.points.isEmpty()); }
 
     private static long from(Project.Clip c) { return Math.max(0, (c.startMs - MARGIN) / BLOCK * BLOCK); }
     private static long to(Project.Clip c) { return Math.min(c.sourceMs, ((c.endMs + MARGIN) / BLOCK + 1) * BLOCK); }
@@ -39,7 +39,13 @@ final class Steadies {
     private static String key(Project p, Project.Clip c) {
         // Ein fester Zoom richtet sich nach genau diesem Clip
         long a = c.zoomMode == Steady.FIXED ? c.startMs : from(c), b = c.zoomMode == Steady.FIXED ? c.endMs : to(c);
-        return c.uri + "|" + c.lens + "|" + p.format + "|" + c.smooth + "|" + c.horizon + "|" + c.straight + "|" + c.zoomMode + "|" + c.mostZoom + "|" + c.readout + "|" + c.offset + "|" + a + "|" + b;
+        return c.uri + "|" + c.lens + "|" + p.format + "|" + c.smooth + "|" + c.horizon + "|" + c.straight + "|" + c.zoomMode + "|" + c.mostZoom + "|" + c.readout + "|" + c.offset + "|" + a + "|" + b + "|" + c.centre + points(c);
+    }
+
+    private static String points(Project.Clip c) {
+        StringBuilder s = new StringBuilder();
+        for (double[] p : c.points) s.append('|').append(Math.round(p[0])).append(',').append((float) p[1]).append(',').append((float) p[2]);
+        return s.toString();
     }
 
     static Steady get(Project p, Project.Clip c) { return active(c) ? READY.get(key(p, c)) : null; }
@@ -69,7 +75,11 @@ final class Steadies {
                     last = t; lastUri = c.uri;
                 }
                 Telemetry data = last;
+                // Schon in der Kamera beruhigt: die Lagedaten passen nicht mehr zum Bild
+                if (c.inCamera && !c.points.isEmpty()) data = null;
                 Lens lens = c.lens.isEmpty() ? data == null ? null : data.lens : lens(context, c.lens);
+                boolean plain = lens == null && !c.points.isEmpty();
+                if (plain) lens = Lens.plain(c.ratio);
                 if (lens == null) throw new IOException("Objektiv fehlt");
                 Steady.Settings set = new Steady.Settings();
                 set.smooth = c.motion ? c.smooth : 0;
@@ -77,6 +87,11 @@ final class Steadies {
                 set.readoutMs = c.readout < 0 ? -1 : c.readout / 10.0;
                 set.offsetMs = c.offset;
                 boolean fixed = c.zoomMode == Steady.FIXED;
+                if (plain) set.straight = 0;
+                set.centre = c.centre;
+                String trouble = follow(context, c, data, lens, set, x -> percent.accept((100 * done + 90 + x / 10) / open.size()), cancelled);
+                if (cancelled.getAsBoolean()) break;
+                if (trouble != null) problem = trouble;
                 Steady s = new Steady(data, lens, set, Project.RATIOS[p.format][0] / (double) Project.RATIOS[p.format][1], fixed ? c.startMs : from(c), fixed ? c.endMs : to(c));
                 READY.put(key, s);
                 Log.i("videoschnitt", "Stabilisierung " + c.name + ": " + (data == null ? "nur Objektiv" : data.camera + ", " + data.times.length + " Messungen, Auslesen " + data.readoutMs + " ms") + ", " + lens.name);
@@ -87,6 +102,90 @@ final class Steadies {
             }
         }
         return problem;
+    }
+
+    /** Sucht die Wege aller Punkte dieses Clips; gibt eine Meldung zurueck, wenn einer nicht zu verfolgen war. */
+    private static String follow(Context context, Project.Clip c, Telemetry data, Lens lens, Steady.Settings set, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
+        String problem = null;
+        double readout = data == null || !data.hasMotion() ? 0 : set.readoutMs >= 0 ? Math.copySign(set.readoutMs, data.readoutMs) : data.readoutMs != 0 ? data.readoutMs : lens.readoutMs;
+        for (int i = 0; i < c.points.size() && !cancelled.getAsBoolean(); i++) {
+            double[] p = c.points.get(i);
+            if (p[1] < 0) continue;
+            // Loest der naechste Punkt diesen ab, laufen beide kurz nebeneinander her
+            double limit = i + 1 == c.points.size() ? Double.MAX_VALUE : c.points.get(i + 1)[0] + (c.points.get(i + 1)[1] < 0 ? 0 : Steady.RAMP + 100), end = Math.min(limit, to(c));
+            if (end - p[0] < 100 || limit < from(c)) continue;
+            String key = c.uri + "|" + c.lens + "|" + c.offset + "|" + c.readout + "|" + Math.round(p[0]) + "|" + (float) p[1] + "|" + (float) p[2];
+            Tracker.Path path = PATHS.get(key);
+            if (path == null) path = Paths.load(context, key);
+            if (path == null || !path.lost && path.searched < end - 60) {
+                int w = c.ratio >= 1 ? 480 : (int) Math.round(480 * c.ratio), h = c.ratio >= 1 ? (int) Math.round(480 / c.ratio) : 480;
+                Tracker t = null;
+                boolean[] state = new boolean[2];
+                int at = i;
+                for (int attempt = 0; ; attempt++) {
+                    Tracker now = t = new Tracker(data, lens, c.offset, readout, w, h);
+                    state[0] = false;
+                    try {
+                        Look.watch(context, c.uri, p[0], end, w, h, (luma, ms) -> {
+                            percent.accept((int) ((100 * at + 100 * (ms - p[0]) / (end - p[0])) / c.points.size()));
+                            if (!state[0]) { state[0] = true; return state[1] = now.begin(luma, ms, p[1], p[2]); }
+                            return now.next(luma, ms);
+                        }, cancelled);
+                        break;
+                    } catch (IOException e) {
+                        // Ein Decoder faellt gelegentlich aus, dann hilft meist ein neuer
+                        if (attempt == 2 || cancelled.getAsBoolean()) throw e;
+                        Log.w("videoschnitt", "Punkt, neuer Versuch", e);
+                    }
+                }
+                if (cancelled.getAsBoolean()) return null;
+                if (!state[1]) { problem = "An dieser Stelle ist zu wenig zu erkennen. Tippe auf etwas mit deutlicher Struktur."; continue; }
+                path = t.path();
+                // Bis zum Ende des Videos gesucht, mehr gibt es nicht
+                if (!path.lost && end >= c.sourceMs) path = new Tracker.Path(path.ms, path.u, path.v, c.sourceMs, false);
+                PATHS.put(key, path);
+                Paths.save(context, key, path);
+                Log.i("videoschnitt", "Punkt verfolgt von " + Math.round(path.start()) + " bis " + Math.round(path.end()) + (path.lost ? ", dann verloren" : ""));
+                if (path.lost) problem = String.format(java.util.Locale.GERMAN, "Der Punkt war nur %.1f Sekunden lang zu sehen. Setze danach bei Bedarf einen neuen.", (path.end() - path.start()) / 1000);
+            }
+            if (path.ms.length < 3) continue;
+            set.aims.add(path.until(limit));
+        }
+        return problem;
+    }
+
+    private static final Map<String, Tracker.Path> PATHS = new ConcurrentHashMap<>();
+
+    /** Bewahrt verfolgte Wege auf, damit sie beim naechsten Start nicht neu gesucht werden. */
+    private static final class Paths {
+        private static java.io.File file(Context c, String key) {
+            java.io.File dir = new java.io.File(c.getCacheDir(), "punkte");
+            dir.mkdirs();
+            return new java.io.File(dir, java.util.UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString());
+        }
+
+        static Tracker.Path load(Context c, String key) {
+            java.io.File f = file(c, key);
+            if (!f.exists()) return null;
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new FileInputStream(f)))) {
+                int n = in.readInt();
+                double searched = in.readDouble();
+                boolean lost = in.readBoolean();
+                double[] ms = new double[n];
+                float[] u = new float[n], v = new float[n];
+                for (int i = 0; i < n; i++) { ms[i] = in.readDouble(); u[i] = in.readFloat(); v[i] = in.readFloat(); }
+                Tracker.Path p = new Tracker.Path(ms, u, v, searched, lost);
+                PATHS.put(key, p);
+                return p;
+            } catch (IOException | RuntimeException e) { return null; }
+        }
+
+        static void save(Context c, String key, Tracker.Path p) {
+            try (java.io.DataOutputStream o = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(file(c, key))))) {
+                o.writeInt(p.ms.length); o.writeDouble(p.searched); o.writeBoolean(p.lost);
+                for (int i = 0; i < p.ms.length; i++) { o.writeDouble(p.ms[i]); o.writeFloat(p.u[i]); o.writeFloat(p.v[i]); }
+            } catch (IOException e) { Log.w("videoschnitt", "Punkt", e); }
+        }
     }
 
     static Telemetry telemetry(Context context, String uri, boolean headOnly, IntConsumer percent, BooleanSupplier cancelled) throws IOException {

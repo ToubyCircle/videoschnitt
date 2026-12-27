@@ -78,6 +78,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private Object picked;
     /** Filmzeit, ab der gerade ein Bereich markiert wird, sonst -1. */
     private long markFrom = -1;
+    /** Punkte zum Festhalten setzen: ein Tippen ins Bild gilt dem gewaehlten Clip an dieser Stelle. */
+    private boolean aiming;
     /** Fuellt das offene Einstellungsfeld neu; null, wenn keines offen ist. */
     private Runnable panelFill;
     private boolean playNext, retried, failed;
@@ -103,12 +105,43 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     /** Haelt die Vorschau im Seitenverhaeltnis des Films. */
     private final class Frame extends FrameLayout {
         final SurfaceView surface = new SurfaceView(MainActivity.this);
-        Frame() { super(MainActivity.this); addView(surface); }
+        /** Zeigt, wo der verfolgte Punkt gerade im Bild steht. */
+        final View ring = new View(MainActivity.this) {
+            private final android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                float[] at = aiming ? spot() : null;
+                if (at == null) return;
+                float x = (at[0] + 1) / 2 * getWidth(), y = (at[1] + 1) / 2 * getHeight();
+                for (int i = 0; i < 2; i++) {
+                    pen.setStyle(android.graphics.Paint.Style.STROKE);
+                    pen.setColor(i == 0 ? 0xA0000000 : 0xFF4FD1FF);
+                    pen.setStrokeWidth(dp(i == 0 ? 5 : 2));
+                    c.drawCircle(x, y, dp(20), pen);
+                    c.drawLine(x - dp(28), y, x - dp(12), y, pen); c.drawLine(x + dp(12), y, x + dp(28), y, pen);
+                    c.drawLine(x, y - dp(28), x, y - dp(12), pen); c.drawLine(x, y + dp(12), x, y + dp(28), pen);
+                }
+            }
+        };
+        Frame() {
+            super(MainActivity.this);
+            addView(surface);
+            addView(ring);
+            setContentDescription("Bild");
+            setOnTouchListener((v, e) -> {
+                if (!aiming) return false;
+                if (e.getAction() == android.view.MotionEvent.ACTION_UP) {
+                    float x = (e.getX() - surface.getLeft()) / surface.getWidth() * 2 - 1, y = (e.getY() - surface.getTop()) / surface.getHeight() * 2 - 1;
+                    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) { v.performClick(); aimAt(x, y); }
+                }
+                return true;
+            });
+        }
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int[] ratio = Project.RATIOS[project.format];
             int w = r - l, h = b - t, sw = Math.min(w, h * ratio[0] / ratio[1]), sh = Math.min(h, w * ratio[1] / ratio[0]);
             surface.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(sh, MeasureSpec.EXACTLY));
             surface.layout((w - sw) / 2, (h - sh) / 2, (w + sw) / 2, (h + sh) / 2);
+            ring.layout(surface.getLeft(), surface.getTop(), surface.getRight(), surface.getBottom());
             message.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
             message.layout(0, 0, w, h);
         }
@@ -319,6 +352,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         step = to;
         keep("schritt", to);
         markFrom = -1;
+        aiming = false;
         if (other || to == EXPORT) { selected = -1; picked = null; }
         if (other) {
             places[raw ? 0 : 1] = position;
@@ -351,7 +385,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             steps[i].setSelected(on);
         }
         String text;
-        if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss oder gesperrt ist.";
+        if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
+        else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss oder gesperrt ist.";
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
         else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? "Diese Einstellungen gelten für die ganze Aufnahme." : "Markiere, was unbedingt hinein muss und was gesperrt ist. Das ist freiwillig.";
         else if (!film) text = "Wie möchtest du schneiden?";
@@ -363,7 +398,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         hint.setVisibility(settings ? View.GONE : View.VISIBLE);
         cards.setVisibility(step != TAKES && takes && !film ? View.VISIBLE : View.GONE);
         next.setText(!takes && !film ? "Videos auswählen" : step == EXPORT && film ? "Film erstellen" : step == TAKES || !film ? "Weiter zum Schnitt" : step == CUT ? "Weiter zum Gestalten" : "Weiter zum Export");
-        next.setVisibility(settings || markFrom >= 0 || step == CUT && !film && takes ? View.GONE : View.VISIBLE);
+        next.setVisibility(settings || markFrom >= 0 || aiming || step == CUT && !film && takes ? View.GONE : View.VISIBLE);
     }
 
     /** Nach jeder Aenderung: speichern, Rueckgaengig merken, Vorschau neu bauen. */
@@ -406,6 +441,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         selected = -1;
         picked = null;
         markFrom = -1;
+        aiming &= !shown.clips.isEmpty();
         position = Math.min(position, Math.max(0, shown.durationMs() - 1));
         refresh();
         load();
@@ -415,6 +451,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         boolean some = !shown.clips.isEmpty();
         projectButton.setText(Projects.name(this, Projects.current(this)) + " ▾");
         if (selected >= shown.clips.size()) selected = -1;
+        if (aiming && !shown.clips.isEmpty()) { selected = Math.max(0, shown.clipAt(position)); picked = null; } else aiming = false;
         if (picked != null && picked != project.music && !project.texts.contains(picked) && !project.sounds.contains(picked) && !project.marks.contains(picked)) picked = null;
         if (selected < 0 && picked == null) closePanel();
         boolean settings = panelScroll.getVisibility() == View.VISIBLE;
@@ -432,8 +469,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         frame.requestLayout();
         showTime();
 
+        frame.ring.invalidate();
         tools.removeAllViews();
-        if (markFrom >= 0) {
+        if (aiming) {
+            Project.Clip c = clip();
+            int now = c.pointAt(source());
+            if (now >= 0 && c.points.get(now)[1] >= 0) tool("Loslassen", R.drawable.i_clear, () -> { c.aim(source(), -1, -1); aimed(); });
+            if (now >= 0) tool(c.points.get(now)[1] >= 0 ? "Punkt löschen" : "Ende löschen", R.drawable.i_trash, () -> { c.points.remove(now); aimed(); });
+            if (!c.points.isEmpty()) tool(c.centre ? "Am Ort halten" : "Zur Bildmitte", R.drawable.i_point, () -> { c.centre = !c.centre; keep("punkt.mitte", c.centre ? 1 : 0); aimed(); });
+            if (jump(-1) >= 0) tool("Voriger Punkt", R.drawable.i_left, () -> go(jump(-1)));
+            if (jump(1) >= 0) tool("Nächster Punkt", R.drawable.i_right, () -> go(jump(1)));
+            tool("Beenden", R.drawable.i_ok, () -> { aiming = false; refresh(); });
+        } else if (markFrom >= 0) {
             tool("Muss rein", R.drawable.i_ok, () -> mark(true));
             tool("Sperren", R.drawable.i_ban, () -> mark(false));
             tool("Freigeben", R.drawable.i_clear, () -> mark(null));
@@ -446,12 +493,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         } else if (raw) {
             if (selected >= 0) {
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
+                tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters));
                 move();
                 tool("Entfernen", R.drawable.i_trash, this::removeRecording);
             } else if (some) {
                 tool("Video dazu", R.drawable.i_video, () -> pick(PICK_VIDEO));
                 tool("Markieren", R.drawable.i_mark, () -> { markFrom = position; refresh(); });
+                tool("Format", R.drawable.i_format, this::askFormat);
             }
         } else if (picked instanceof Project.Text) {
             Project.Text t = (Project.Text) picked;
@@ -488,6 +537,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 if (selected > 0) tool("Übergang", R.drawable.i_transition, () -> openTiles(this::fillTransitions));
                 tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters));
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
+                tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Lautstärke", R.drawable.i_sound, this::askVolume);
                 tool("Ton ablösen", R.drawable.i_detach, this::detach);
             } else {
@@ -527,6 +577,85 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (all) for (Project.Clip c : shown.clips) change.apply(c);
         else change.apply(clip());
         changed();
+    }
+
+    // ---------- Punkt festhalten ----------
+
+    /** Zeit im Original an der weissen Linie. */
+    private double source() { Project.Clip c = clip(); return c.startMs + (position - shown.startOf(selected)) * (double) c.speed; }
+
+    private void go(long ms) { onScrub(ms); timeline.setPosition(position); }
+
+    private void startAiming() {
+        long a = shown.startOf(selected), b = shown.startOf(selected + 1);
+        if (position < a || position >= b) go(a);
+        aiming = true;
+        refresh();
+    }
+
+    /** Stelle des naechsten oder vorigen Punkts im gewaehlten Clip, sonst -1. */
+    private long jump(int by) {
+        Project.Clip c = clip();
+        double now = source();
+        for (int k = 0; k < c.points.size(); k++) {
+            double t = c.points.get(by > 0 ? k : c.points.size() - 1 - k)[0];
+            if (t < c.startMs || t > c.endMs || (by > 0 ? t <= now + 60 : t >= now - 60)) continue;
+            return shown.startOf(selected) + Math.round((t - c.startMs) / c.speed);
+        }
+        return -1;
+    }
+
+    /** x und y im Film von -1 bis 1, y nach unten. */
+    private void aimAt(float x, float y) {
+        if (selected < 0) return;
+        pause();
+        Project.Clip c = clip();
+        double ms = source(), aspect = Project.RATIOS[shown.format][0] / (double) Project.RATIOS[shown.format][1];
+        double[] p;
+        Steady s = Steadies.get(shown, c);
+        if (s != null) p = s.map(x * aspect, y, s.focal(ms) * 100 / c.fov, s.matrices(ms));
+        else {
+            // Ohne Stabilisierung ist das Bild nur gefuellt oder eingepasst
+            double k = aspect / c.ratio;
+            boolean wide = shown.fill ? k > 1 : k < 1;
+            p = new double[] {0.5 + x / 2 * (wide ? 1 : k), 0.5 + y / 2 * (wide ? 1 / k : 1)};
+        }
+        if (p == null || p[0] < 0.01 || p[0] > 0.99 || p[1] < 0.01 || p[1] > 0.99) { toast("Dort ist kein Bild. Tippe auf eine Stelle im Video."); return; }
+        if (c.points.isEmpty()) c.centre = kept("punkt.mitte", 0) == 1;
+        c.aim(ms, p[0], p[1]);
+        Log.i("videoschnitt", String.format(Locale.ROOT, "Punkt gesetzt bei %.0f ms: %.4f %.4f", ms, p[0], p[1]));
+        c.fix = true; // ohne Objektivdaten bleibt das Bild dabei unverzerrt
+        aimed();
+    }
+
+    /** Punkte haben sich geaendert; sie gelten fuer jeden Clip aus demselben Video. */
+    private void aimed() {
+        Project.Clip c = clip();
+        for (List<Project.Clip> l : java.util.Arrays.asList(project.clips, project.material)) for (Project.Clip m : l) if (m != c && m.uri.equals(c.uri)) copySteady(c, m);
+        changed();
+    }
+
+    /** Beim Schieben und Abspielen: Marke nachfuehren und die Werkzeuge an die Stelle anpassen. */
+    private void followAim() {
+        frame.ring.invalidate();
+        if (selected < 0) return;
+        String now = shown.clipAt(position) + "/" + clip().pointAt(source()) + "/" + (jump(-1) >= 0) + (jump(1) >= 0);
+        if (now.equals(aimState)) return;
+        aimState = now;
+        refresh();
+    }
+
+    private String aimState = "";
+
+    /** Ort des Punkts im Film von -1 bis 1 oder null. */
+    private float[] spot() {
+        if (selected < 0 || selected >= shown.clips.size()) return null;
+        Project.Clip c = clip();
+        Steady s = Steadies.get(shown, c);
+        double ms = source();
+        double[] p = s == null ? null : s.aimed(ms, s.focal(ms) * 100 / c.fov);
+        if (p == null) return null;
+        return new float[] {(float) (p[0] * Project.RATIOS[shown.format][1] / Project.RATIOS[shown.format][0]), (float) p[1]};
     }
 
     private void showTime() { time.setText(clock(position) + " / " + clock(shown.durationMs())); }
@@ -645,6 +774,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 position = Math.min(player.getCurrentPosition(), shown.durationMs());
                 timeline.setPosition(position);
                 showTime();
+                if (aiming) followAim();
                 if (position >= shown.durationMs()) { player.pause(); return; } // der Player liefe sonst noch etwas weiter
             }
             handler.postDelayed(this, 40);
@@ -668,12 +798,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         pause();
         position = Math.max(0, Math.min(ms, shown.durationMs() - 1));
         showTime();
+        if (aiming) followAim();
         if (!scrubbing) { scrubbing = true; handler.postDelayed(seek, 80); } // hoechstens alle 80 ms springen
     }
 
-    @Override public void onSelect(int index) { if (step == EXPORT) return; selected = index; picked = null; refresh(); }
+    @Override public void onSelect(int index) { if (step == EXPORT || aiming) return; selected = index; picked = null; refresh(); }
 
-    @Override public void onPick(Object item) { if (step == EXPORT) return; picked = item; selected = -1; refresh(); }
+    @Override public void onPick(Object item) { if (step == EXPORT || aiming) return; picked = item; selected = -1; refresh(); }
 
     @Override public void onMoved() { pause(); changed(); }
 
@@ -699,6 +830,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     @Override public void onBackPressed() {
         if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); }
+        else if (aiming) { aiming = false; refresh(); }
         else if (selected >= 0 || picked != null || markFrom >= 0) { selected = -1; picked = null; markFrom = -1; refresh(); }
         else super.onBackPressed();
     }
@@ -750,6 +882,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 steady++;
             }
             for (Project.Clip c : project.clips) if (c.auto) project.stale = true;
+            boolean first = project.material.isEmpty() && project.clips.isEmpty();
             if (steady > 0) toast("Bewegungsdaten gefunden, Stabilisierung ist eingeschaltet");
             long at = shown.durationMs();
             if (!raw) goTo(TAKES);
@@ -757,6 +890,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             shown.clips.addAll(added);
             position = at;
             changed();
+            // Das Format steht am Anfang fest, damit die Stabilisierung gleich dafuer rechnet
+            if (first) askFormat();
         });
     }
 
@@ -1063,6 +1198,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         foot.addView(button("Zurücksetzen", v -> {
             Project.Clip fresh = new Project.Clip();
             fresh.lens = c.lens;
+            fresh.centre = c.centre;
             copySteady(fresh, c);
             c.fix = true;
             settle();
@@ -1081,6 +1217,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private static void copySteady(Project.Clip a, Project.Clip b) {
         b.fix = a.fix; b.smooth = a.smooth; b.horizon = a.horizon; b.straight = a.straight; b.zoomMode = a.zoomMode; b.mostZoom = a.mostZoom;
+        b.centre = a.centre;
+        if (a.uri != null && a.uri.equals(b.uri)) b.points = a.copyPoints();
         b.fov = a.fov; b.edge = a.edge; b.readout = a.readout; b.offset = a.offset; b.lens = a.lens;
     }
 
@@ -1555,9 +1693,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         fill.setText("Bild füllen und Ränder abschneiden");
         fill.setChecked(project.fill);
         fill.setMinHeight(dp(48));
+        box.addView(label("Die Stabilisierung rechnet für dieses Format und nutzt dafür das grösstmögliche Bild.", 13));
         box.addView(g);
         box.addView(fill);
-        new AlertDialog.Builder(this).setTitle("Format").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Format des Films").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
             project.format = g.getCheckedRadioButtonId();
             project.fill = fill.isChecked();
             changed();

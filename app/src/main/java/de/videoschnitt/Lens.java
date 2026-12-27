@@ -39,4 +39,15 @@ final class Lens {
         double s = r < 1e-9 ? 1 : bend(angle) / r;
         return new double[] {x * s * fx + cx, y * s * fy + cy};
     }
+
+    /** Umkehrung von project(): Blickrichtung zu einem Bildpunkt, Laenge 1. */
+    double[] ray(double u, double v) {
+        double x = (u - cx) / fx, y = (v - cy) / fy, r = Math.hypot(x, y), lo = 0, hi = limit;
+        for (int i = 0; i < 40; i++) { double mid = (lo + hi) / 2; if (bend(mid) < r) lo = mid; else hi = mid; }
+        double s = r < 1e-9 ? 1 : Math.sin(lo) / r;
+        return new double[] {x * s, y * s, Math.cos(lo)};
+    }
+
+    /** Fuer Videos ohne Angaben: laesst das Bild unverzerrt, 80 Grad breit. */
+    static Lens plain(double ratio) { return new Lens("ohne Entzerrung", 0.716, 0.716 * ratio, 0.5, 0.5, new double[4], 0); }
 }

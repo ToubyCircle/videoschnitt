@@ -32,7 +32,9 @@ final class Media {
             if (frames > 0) clip.fps = frames * 1000f / ms;
             long w = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), h = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
             if (w > 0 && h > 0) clip.ratio = w / (double) h;
-            boolean turned = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) != 0;
+            long angle = number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            boolean turned = angle != 0;
+            if (angle == 90 || angle == 270) clip.ratio = 1 / clip.ratio;
             try {
                 Telemetry t = turned ? null : Steadies.telemetry(c, clip.uri, true, p -> { }, () -> false);
                 if (t != null) { clip.camera = t.camera; clip.motion = t.hasMotion(); clip.ownLens = t.lens != null; clip.inCamera = t.stabilised; clip.upright = t.upright; }

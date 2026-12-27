@@ -9,8 +9,8 @@ import org.json.JSONObject;
 
 /** Der Film: eine Reihe von Clips und ein Lied darunter. */
 final class Project {
-    static final String[] FORMATS = {"Quer 16:9", "Hoch 9:16", "Quadrat 1:1", "Klassisch 4:3"};
-    static final int[][] RATIOS = {{16, 9}, {9, 16}, {1, 1}, {4, 3}};
+    static final String[] FORMATS = {"Quer 16:9", "Hoch 9:16", "Quadrat 1:1", "Klassisch 4:3", "Hoch 4:5", "Kino 21:9"};
+    static final int[][] RATIOS = {{16, 9}, {9, 16}, {1, 1}, {4, 3}, {4, 5}, {21, 9}};
     static final String[] FILTERS = {"Original", "Kräftig", "Warm", "Kühl", "Kino", "Heller", "Schwarz-Weiss"};
     static final String[] TRANSITIONS = {"Harter Schnitt", "Blitz", "Über Schwarz", "Hineinzoomen", "Drehung", "Schwenk seitlich", "Schwenk nach oben", "Bildstörung", "Rütteln",
         "Warmes Licht", "Unschärfe", "Überblenden", "Hineindrehen", "Durch das Bild", "Herauszoomen", "Rolle", "Schieben", "Würfel", "Kreis", "Tor", "Streifen", "Kacheln", "Diagonale",
@@ -39,6 +39,21 @@ final class Project {
         /** Was die Datei mitbringt: Lagedaten, Objektivdaten, schon in der Kamera stabilisiert. */
         boolean motion, ownLens, inCamera, upright;
         double ratio = 16 / 9.0;
+        /** Punkte, die das Bild festhalten soll, nach Zeit geordnet: Zeit im Original in ms, x und y im Bild (0 bis 1); x unter 0 laesst los. */
+        List<double[]> points = new ArrayList<>();
+        /** Die Punkte in die Bildmitte holen. */
+        boolean centre;
+
+        /** Der Eintrag, der zu dieser Zeit des Originals gilt, oder -1. */
+        int pointAt(double ms) { int i = points.size() - 1; while (i >= 0 && points.get(i)[0] > ms + 1) i--; return i; }
+
+        /** Setzt einen Punkt; einer unmittelbar daneben wird ersetzt. */
+        void aim(double ms, double x, double y) {
+            points.removeIf(p -> Math.abs(p[0] - ms) < 150);
+            points.add(pointAt(ms) + 1, new double[] {ms, x, y});
+        }
+
+        List<double[]> copyPoints() { List<double[]> l = new ArrayList<>(); for (double[] p : points) l.add(p.clone()); return l; }
 
         long durationMs() { return Math.max(1, Math.round((endMs - startMs) / (double) speed)); }
 
@@ -47,11 +62,13 @@ final class Project {
         }
 
         JSONObject write() throws JSONException {
+            JSONArray spots = new JSONArray();
+            for (double[] p : points) spots.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
             return new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("end", endMs)
                     .put("speed", speed).put("fps", fps).put("volume", volume).put("filter", filter).put("transition", transition).put("auto", auto)
                     .put("fix", fix).put("smooth", smooth).put("horizon", horizon).put("straight", straight).put("zoomMode", zoomMode).put("mostZoom", mostZoom)
                     .put("fov", fov).put("edge", edge).put("readout", readout).put("offset", offset).put("upright", upright).put("lens", lens).put("camera", camera)
-                    .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio);
+                    .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio).put("points", spots).put("centre", centre);
         }
 
         static Clip read(JSONObject o) throws JSONException {
@@ -70,6 +87,9 @@ final class Project {
             c.edge = o.optInt("edge"); c.readout = o.optInt("readout", -1); c.offset = o.optInt("offset"); c.upright = o.optBoolean("upright", o.optString("camera").startsWith("DJI"));
             c.lens = o.optString("lens"); c.camera = o.optString("camera");
             c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = o.optDouble("ratio", 16 / 9.0);
+            c.centre = o.optBoolean("centre");
+            JSONArray spots = o.optJSONArray("points");
+            for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2)}); }
             return c;
         }
     }

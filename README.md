@@ -23,7 +23,8 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Entzerren:** rechnet die Fischaugen-Verzerrung heraus, bei der O4 mit den Objektivdaten aus dem Video, sonst mit einem von rund 6900 Profilen. Das geht auch ohne Lagedaten
 - **Übergänge:** 26 Stück mit Bewegungsunschärfe, darunter Drehung, Hineindrehen, Schwenks, Zoom durch das Bild, Würfel, Kacheln, Tor, Zerfliessen, Strudel und Blitz. Übergänge und Filter zeigen bei der Auswahl eine Vorschau mit Bildern aus dem eigenen Film
 - **Tempo** von 0,25× bis 8×, **Text**, **Filter**, Lautstärke von Originalton und Musik
-- **Formate:** 16:9, 9:16, 1:1 und 4:3; Export von 720p bis 4K nach `Movies/Gyrocut`
+- **Punkt festhalten (Point of Interest):** An beliebig vielen Stellen im Bild antippen, was ruhig stehen soll. Die App verfolgt den Punkt mit Bild und Bewegungsdaten und hält ihn am Ort oder in der Bildmitte
+- **Formate**, schon bei den Aufnahmen gewählt, damit die Stabilisierung das grösste Bild nutzt: 16:9, 9:16, 1:1, 4:3, 4:5 und 21:9; Export von 720p bis 4K nach `Movies/Gyrocut`
 
 ## Grenzen
 
