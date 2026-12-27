@@ -63,6 +63,7 @@ final class Telemetry {
     // ---------- MP4 ----------
 
     private static ByteBuffer read(FileChannel file, long at, int size) throws IOException {
+        if (at < 0 || size < 0 || at + size > file.size() + 16) throw new IOException("Datei beschädigt");
         ByteBuffer b = ByteBuffer.allocate(size);
         while (b.hasRemaining()) if (file.read(b, at + b.position()) < 0) break;
         b.flip();
