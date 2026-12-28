@@ -39,7 +39,7 @@ jobs:
     needs: bauen
     runs-on: ubuntu-latest
     timeout-minutes: 55
-    strategy: { fail-fast: false, matrix: { teil: [schnitt, ruhe, netz] } }
+    strategy: { fail-fast: false, matrix: { teil: [schnitt, ruhe, netz, ton] } }
     env: { TEIL: '${{ matrix.teil }}' }
     steps:
       - uses: actions/checkout@v4

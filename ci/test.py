@@ -115,6 +115,11 @@ def tap_tool(name):
         for label, (x1, y1, x2, y2) in screen():
             if y1 > 1850 and x2 - x1 < 700: y = (y1 + y2) // 2
             if name in label.split(' / ') and x2 - x1 > 90 and x1 < 940:
+                # Rollt die Leiste noch, traefe der Finger den Nachbarn
+                for _ in range(5):
+                    time.sleep(0.4); now = [b for t, b in screen() if name in t.split(' / ') and b[1] > 1850]
+                    if now and now[0][0] == x1: break
+                    if now: x1, y1, x2, y2 = now[0]
                 shell('input', 'tap', str((x1 + min(x2, 1079)) // 2), str((y1 + y2) // 2)); time.sleep(2)
                 return
         shell('input', 'swipe', '800', str(y or 2250), '450', str(y or 2250), '400'); time.sleep(1)
@@ -222,7 +227,7 @@ for _ in range(5): # ein haengender Startbildschirm des Emulators verdeckt sonst
 check('Start', shows('Videos auswählen', 60)); photo('1-leer')
 
 # Jeder Teil laeuft fuer sich; auf GitHub gleichzeitig auf eigenen Emulatoren
-for part in os.environ.get('TEIL', 'schnitt ruhe netz').split():
+for part in os.environ.get('TEIL', 'schnitt ruhe netz ton').split():
     exec(compile(open(f'ci/teil_{part}.py').read(), f'teil_{part}.py', 'exec'), globals())
 clear()
 for l in crashed[:40]: print('LOG', l[:220])
