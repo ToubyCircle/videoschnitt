@@ -44,7 +44,11 @@ time.sleep(1)
 tap('Tönung'); time.sleep(1); photo('8-farben-toenung'); layout(); tap('LUT'); time.sleep(1); photo('8-farben-lut')
 clear(); tap('LUT laden (.cube)'); choose('kreis.cube'); check('LUT geladen', logged('LUT geladen kreis', 60) and shows('Stärke der LUT: 100 %')); time.sleep(4); turned = shade(); photo('8-farben-lut-an'); layout()
 check('LUT wirkt', abs(turned[0] - turned[1]) > 20 and turned[0] > turned[1]); tap('Fertig')
-deselect(); pull(-700); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
+deselect(); pull(-700)
+for _ in range(20): # nicht ueber der Ueberblendung bei 20,0
+    if where() > 21.3: break
+    pull(100)
+tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
 check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
 tap_start('Bewegung'); tap('In den Buchstaben zoomen'); time.sleep(6); check('Buchstabe waehlbar', shows('Buchstabe: 1. F')); photo('6-text-zoom')
 tap('Fertig'); layout(); photo('6-spuren')
