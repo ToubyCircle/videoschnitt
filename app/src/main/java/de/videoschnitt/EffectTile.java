@@ -3,8 +3,6 @@ package de.videoschnitt;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -22,16 +20,11 @@ public class EffectTile extends View {
     private final boolean chosen;
     private final float dp;
 
-    /** moving: Bildfolgen, die nacheinander laufen, oder null fuer das stehende Bild mit Filter. */
-    EffectTile(Context c, Bitmap still, Bitmap[][] moving, int filter, boolean chosen) {
+    /** moving: Bildfolgen, die nacheinander laufen, oder null fuer das stehende Bild, etwa mit Filter. */
+    EffectTile(Context c, Bitmap still, Bitmap[][] moving, boolean chosen) {
         super(c);
         this.still = still; this.moving = moving; this.chosen = chosen;
         dp = getResources().getDisplayMetrics().density;
-        if (filter != 0) {
-            float[] m = Film.filter(filter);
-            paint.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(new float[] {
-                m[0], m[4], m[8], 0, 255 * m[12], m[1], m[5], m[9], 0, 255 * m[13], m[2], m[6], m[10], 0, 255 * m[14], 0, 0, 0, 1, 0})));
-        }
     }
 
     @Override protected void onMeasure(int w, int h) { setMeasuredDimension((int) (112 * dp), (int) (63 * dp)); }

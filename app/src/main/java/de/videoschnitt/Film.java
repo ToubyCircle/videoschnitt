@@ -10,7 +10,6 @@ import androidx.media3.common.audio.SonicAudioProcessor;
 import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.FrameDropEffect;
 import androidx.media3.effect.Presentation;
-import androidx.media3.effect.RgbMatrix;
 import androidx.media3.effect.SpeedChangeEffect;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.EditedMediaItem;
@@ -64,7 +63,7 @@ final class Film {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
             TransitionEffect.Handoff leave = TransitionEffect.mixes(next) ? new TransitionEffect.Handoff() : null;
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, p.texts, beats, enter, leave));
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, !export && c == shown, p.texts, beats, enter, leave));
             enter = leave;
             at += c.durationMs();
         }
@@ -114,7 +113,7 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, double fov, double aspect, float[] wide, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, double fov, double aspect, float[] wide, boolean live, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
@@ -133,38 +132,12 @@ final class Film {
         if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0)));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
         if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
-        if (c.filter != 0) {
-            float[] m = filter(c.filter);
-            video.add((RgbMatrix) (t, hdr) -> m);
-        }
+        // In der Vorschau hat der gewaehlte Clip den Schritt immer, damit die Regler ohne Neuladen wirken
+        if (live || !c.grade.neutral()) video.add(new GradeEffect(export ? c.grade.copy() : c.grade, !export, wide[1] <= 1));
         if (in != Project.CUT || TransitionEffect.leads(out) || leave != null) video.add(new TransitionEffect(startUs, endUs, in, out, enter, leave));
         if (wide[1] <= 1) for (Project.Text t : texts)
             if (!t.text.trim().isEmpty() && t.atMs * 1000 < endUs && (t.atMs + t.durationMs) * 1000 > startUs) video.add(new TextEffect(t, beats, size[0], size[1]));
         return b.setEffects(new Effects(audio, video)).build();
-    }
-
-    /** Farbmatrix, spaltenweise. */
-    static float[] filter(int filter) {
-        switch (filter) {
-            case 1: return colour(1.35f, 1.12f, 0, 1, 1, 1);
-            case 2: return colour(1.1f, 1.03f, 0, 1.1f, 1.01f, 0.87f);
-            case 3: return colour(1.05f, 1.03f, 0, 0.9f, 1, 1.12f);
-            case 4: return colour(0.85f, 1.2f, -0.02f, 1.05f, 1, 0.95f);
-            case 5: return colour(1.1f, 1.1f, 0.1f, 1, 1, 1);
-            case 6: return colour(0, 1.15f, 0, 1, 1, 1);
-            default: return colour(1, 1, 0, 1, 1, 1);
-        }
-    }
-
-    private static float[] colour(float saturation, float contrast, float lift, float r, float g, float b) {
-        float[] weight = {0.213f, 0.715f, 0.072f}, gain = {r, g, b}, m = new float[16];
-        for (int out = 0; out < 3; out++) {
-            for (int in = 0; in < 3; in++)
-                m[in * 4 + out] = gain[out] * contrast * (weight[in] * (1 - saturation) + (in == out ? saturation : 0));
-            m[12 + out] = 0.5f * (1 - contrast) + lift;
-        }
-        m[15] = 1;
-        return m;
     }
 
     private static final class Speed implements SpeedProvider {

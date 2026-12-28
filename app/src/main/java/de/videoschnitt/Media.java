@@ -78,7 +78,7 @@ final class Media {
         try { return s == null ? 0 : Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
     }
 
-    private static String name(Context c, Uri uri) {
+    static String name(Context c, Uri uri) {
         try (Cursor q = c.getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (q != null && q.moveToFirst() && q.getString(0) != null) return q.getString(0);
         } catch (RuntimeException e) { android.util.Log.w("videoschnitt", "Name", e); }

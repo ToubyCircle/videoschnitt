@@ -49,7 +49,7 @@ import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
 public class MainActivity extends Activity implements TimelineView.Listener {
-    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2, PICK_SOUND = 3;
+    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2, PICK_SOUND = 3, PICK_LUT = 4;
     private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 3, 4, 8};
     private static final int[] SIDES = {720, 1080, 1440, 2160};
 
@@ -501,6 +501,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters));
+                tool("Farben", R.drawable.i_colour, () -> openTiles(this::fillColours));
                 move();
                 tool("Entfernen", R.drawable.i_trash, this::removeRecording);
             } else if (some) {
@@ -542,6 +543,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (selected >= 0) {
                 if (selected > 0) tool("Übergang", R.drawable.i_transition, () -> openTiles(this::fillTransitions));
                 tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters));
+                tool("Farben", R.drawable.i_colour, () -> openTiles(this::fillColours));
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Lautstärke", R.drawable.i_sound, this::askVolume);
@@ -750,7 +752,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         try {
             player.setPlayWhenReady(false);
-            player.setComposition(Film.build(shown, 720, 60, false, raw, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, selected >= 0 ? clip() : null), position);
+            live = selected >= 0 ? clip() : null;
+            Log.i("videoschnitt", "Vorschau laedt");
+            player.setComposition(Film.build(shown, 720, 60, false, raw, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, live), position);
             player.prepare();
             message.setText("");
             if (playNext) player.play();
@@ -852,6 +856,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what == PICK_VIDEO ? "video/*" : "audio/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, what == PICK_VIDEO);
         if (what == PICK_SOUND) i.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/*"});
+        if (what == PICK_LUT) i.setType("*/*");
         try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("Keine Dateiauswahl gefunden"); }
     }
 
@@ -860,6 +865,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
+        if (request == PICK_LUT) { addLut(uris.get(0)); return; }
         for (Uri u : uris) {
             try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException e) { Log.w("videoschnitt", "Berechtigung nicht dauerhaft", e); }
@@ -1058,6 +1064,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void openTiles(Runnable fill) {
         show(fill);
         refresh();
+        if (live != clip()) load(); // die Regler sollen schon beim ersten Ziehen wirken
         tileImages(selected, () -> { if (panelFill == fill) fillPanel(); });
     }
 
@@ -1084,6 +1091,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     /** Eine Reihe von Kacheln mit Namen darunter. */
     private void tiles(String[] names, int now, boolean moving, IntConsumer done) {
+        if (!moving) shrink();
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
@@ -1092,7 +1100,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             int index = i;
             LinearLayout one = column();
             one.setPadding(0, 0, dp(8), 0);
-            one.addView(new EffectTile(this, tileAfter, moving && tileMoves != null ? new android.graphics.Bitmap[][] {tileMoves[i]} : null, moving ? 0 : i, i == now));
+            one.addView(new EffectTile(this, moving || small == null ? tileAfter : look(i), moving && tileMoves != null ? new android.graphics.Bitmap[][] {tileMoves[i]} : null, i == now));
             TextView name = label(names[i], 13);
             name.setGravity(Gravity.CENTER);
             name.setWidth(dp(112));
@@ -1109,11 +1117,204 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (target != null) scroll.post(() -> scroll.scrollTo(Math.max(0, target.getLeft() - dp(60)), 0));
     }
 
+    private int[] small;
+    private int smallWidth;
+
+    /** Kleines Bild des Clips, auf dem Kacheln und Automatik rechnen. */
+    private void shrink() {
+        small = null;
+        if (tileAfter == null) return;
+        int h = Math.max(1, 200 * tileAfter.getHeight() / tileAfter.getWidth());
+        android.graphics.Bitmap b = android.graphics.Bitmap.createScaledBitmap(tileAfter, smallWidth = 200, h, true);
+        small = new int[200 * h];
+        b.getPixels(small, 0, 200, 0, 0, 200, h);
+    }
+
+    /** Der Clip mit seinen eigenen Farben und diesem Filter. */
+    private android.graphics.Bitmap look(int filter) {
+        Grade g = clip().grade.copy();
+        if (filter != g.look) g.mix = 100;
+        g.look = filter;
+        return android.graphics.Bitmap.createBitmap(g.picture(small, Luts.get(this, g.lut)), smallWidth, small.length / smallWidth, android.graphics.Bitmap.Config.ARGB_8888);
+    }
+
     private void fillFilters() {
         if (selected < 0) return;
+        Grade g = clip().grade;
         head("Filter");
-        tiles(Project.FILTERS, clip().filter, false, i -> { clip().filter = i; settle(); });
-        if (shown.clips.size() > 1) panel.addView(button("Für alle Clips übernehmen", v -> { int i = clip().filter; for (Project.Clip c : shown.clips) c.filter = i; settle(); toast("Filter gilt für alle Clips"); }));
+        tiles(Grade.LOOKS, g.look, false, i -> { if (i != g.look) g.mix = 100; g.look = i; recoloured(); });
+        if (g.look != 0) tune("Stärke des Filters", 0, 100, 5, g.mix, v -> v + " %", v -> g.mix = v);
+        coloursForAll();
+    }
+
+    // ---------- Farben ----------
+
+    private static final String[] PARTS = {"Licht", "Farbe", "Tönung", "Einzelfarben", "Effekte", "LUT"};
+    private int part, tone;
+    /** Clip, dessen Farben die Vorschau gerade ohne Neuladen uebernimmt. */
+    private Project.Clip live;
+
+    private void fillColours() {
+        if (selected < 0) return;
+        Grade g = clip().grade;
+        head("Farben");
+        chips(PARTS, part, i -> { part = i; fillPanel(); panelScroll.scrollTo(0, 0); });
+        if (part == 0) {
+            tune(g, "Belichtung", Grade.EXPOSURE);
+            tune(g, "Kontrast", Grade.CONTRAST);
+            tune(g, "Lichter", Grade.HIGHLIGHTS);
+            tune(g, "Schatten", Grade.SHADOWS);
+            tune(g, "Weiss", Grade.WHITE);
+            tune(g, "Schwarz", Grade.BLACK);
+        } else if (part == 1) {
+            tune(g, "Temperatur", Grade.TEMPERATURE);
+            tune(g, "Grün bis Magenta", Grade.TINT);
+            tune(g, "Sättigung", Grade.SATURATION);
+            tune(g, "Dynamik", Grade.VIBRANCE);
+            panel.addView(label("Dynamik verstärkt vor allem blasse Farben und schont kräftige.", 13));
+        } else if (part == 2) {
+            hue(g, "Farbton der Schatten", Grade.SHADOW_HUE);
+            tune("Schatten tönen", 0, 100, 5, g.values[Grade.SHADOW_COLOUR], v -> v == 0 ? "aus" : v + " %", v -> g.values[Grade.SHADOW_COLOUR] = v);
+            hue(g, "Farbton der Lichter", Grade.LIGHT_HUE);
+            tune("Lichter tönen", 0, 100, 5, g.values[Grade.LIGHT_COLOUR], v -> v == 0 ? "aus" : v + " %", v -> g.values[Grade.LIGHT_COLOUR] = v);
+        } else if (part == 3) {
+            chips(Grade.TONES, tone, i -> { tone = i; fillPanel(); });
+            String[] names = {"Farbton", "Sättigung", "Helligkeit"};
+            for (int i = 0; i < 3; i++) {
+                int at = 3 * tone + i;
+                tune(Grade.TONES[tone] + ": " + names[i], -100, 100, 5, g.tones[at], MainActivity::signed, v -> g.tones[at] = v);
+            }
+        } else if (part == 4) {
+            tune("Schärfe", 0, 100, 5, g.values[Grade.SHARPNESS], v -> v == 0 ? "aus" : v + " %", v -> g.values[Grade.SHARPNESS] = v);
+            tune(g, "Klarheit", Grade.CLARITY);
+            tune(g, "Dunkler Rand", Grade.VIGNETTE);
+            tune("Filmkorn", 0, 100, 5, g.values[Grade.GRAIN], v -> v == 0 ? "aus" : v + " %", v -> g.values[Grade.GRAIN] = v);
+            if (raw) panel.addView(label("Den dunklen Rand siehst du erst im Schritt Gestalten.", 13));
+        } else {
+            String[] have = Luts.names(this), names = new String[have.length + 1];
+            names[0] = "keine";
+            int now = 0;
+            for (int i = 0; i < have.length; i++) { names[i + 1] = have[i]; if (have[i].equals(g.lut)) now = i + 1; }
+            int current = now;
+            Button choose = button("LUT: " + names[now], v -> new AlertDialog.Builder(this).setTitle("LUT").setSingleChoiceItems(names, current, (d, i) -> { d.dismiss(); g.lut = i == 0 ? "" : names[i]; recoloured(); }).setNegativeButton("Abbrechen", null).show());
+            choose.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            choose.setPadding(0, 0, 0, 0);
+            panel.addView(choose);
+            if (now > 0) tune("Stärke der LUT", 0, 100, 5, g.lutMix, v -> v + " %", v -> g.lutMix = v);
+            panel.addView(button("LUT laden (.cube)", v -> pick(PICK_LUT)));
+            panel.addView(label("Für flache Aufnahmen wie D-Log M bietet der Kamerahersteller passende LUTs an. Sie wirkt vor allen anderen Reglern.", 13));
+        }
+        android.widget.Switch old = new android.widget.Switch(this);
+        old.setText("Vorher zeigen");
+        old.setTextSize(15);
+        old.setMinHeight(dp(48));
+        old.setChecked(GradeEffect.before);
+        old.setOnCheckedChangeListener((b, on) -> { GradeEffect.before = on; if (live != clip()) load(); else redraw(); });
+        panel.addView(old, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout foot = new LinearLayout(this);
+        foot.addView(button("Automatisch", v -> {
+            shrink();
+            if (small == null) { toast("Das Bild wird noch gelesen"); return; }
+            g.automatic(small, Luts.get(this, g.lut));
+            recoloured();
+        }));
+        foot.addView(button("Zurücksetzen", v -> { Grade fresh = new Grade(); fresh.look = g.look; fresh.mix = g.mix; g.set(fresh); recoloured(); }));
+        panel.addView(foot);
+        coloursForAll();
+    }
+
+    private static String signed(int v) { return v > 0 ? "+" + v : "" + v; }
+
+    private void coloursForAll() {
+        if (shown.clips.size() < 2) return;
+        panel.addView(button("Farben für alle Clips übernehmen", v -> {
+            for (Project.Clip c : shown.clips) if (c != clip()) c.grade.set(clip().grade);
+            live = null; // die anderen Clips brauchen den Schritt jetzt auch
+            recoloured();
+            toast("Filter und Farben gelten für alle Clips");
+        }));
+    }
+
+    private void tune(Grade g, String name, int index) { tune(name, -100, 100, 5, g.values[index], MainActivity::signed, v -> g.values[index] = v); }
+
+    private void hue(Grade g, String name, int index) {
+        tune(name, 0, 355, 5, g.values[index], v -> Grade.TONES[(v + 30) / 60 % 6] + ", " + v + "°", v -> g.values[index] = v);
+    }
+
+    /** Regler, der schon beim Ziehen wirkt. */
+    private void tune(String name, int min, int max, int step, int value, IntFunction<String> text, IntConsumer done) {
+        dial(name, min, max, step, value, text, done);
+        SeekBar s = (SeekBar) panel.getChildAt(panel.getChildCount() - 1);
+        TextView t = (TextView) panel.getChildAt(panel.getChildCount() - 2);
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
+                t.setText(name + ": " + text.apply(min + p * step));
+                if (!user) return;
+                done.accept(min + p * step);
+                redraw();
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { done.accept(min + b.getProgress() * step); recoloured(); }
+        });
+    }
+
+    private void chips(String[] names, int now, IntConsumer done) {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        View[] current = {null};
+        for (int i = 0; i < names.length; i++) {
+            int index = i;
+            TextView t = label(names[i], 14);
+            t.setPadding(dp(14), 0, dp(14), 0);
+            t.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable back = new android.graphics.drawable.GradientDrawable();
+            back.setCornerRadius(dp(18));
+            back.setColor(i == now ? getColor(R.color.accent) : 0x22FFFFFF);
+            t.setBackground(back);
+            if (i == now) { t.setTextColor(0xFF1B1D20); current[0] = t; }
+            t.setOnClickListener(v -> done.accept(index));
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, dp(40));
+            l.setMargins(0, dp(4), dp(8), dp(4));
+            row.addView(t, l);
+        }
+        scroll.addView(row);
+        panel.addView(scroll);
+        scroll.post(() -> { if (current[0] != null) scroll.scrollTo(Math.max(0, current[0].getLeft() - dp(80)), 0); });
+    }
+
+    private final Runnable again = () -> { if (player != null && !player.isPlaying()) player.seekTo(position); };
+
+    /** Zeichnet das stehende Bild mit den neuen Werten; beim Abspielen kommt das naechste ohnehin. */
+    private void redraw() {
+        if (handler.hasCallbacks(again)) return;
+        handler.postDelayed(again, 90);
+    }
+
+    /** Farben sind fertig eingestellt: sichern, auf denselben Ursprung uebertragen und nur wenn noetig neu laden. */
+    private void recoloured() {
+        Project.Clip c = clip();
+        // So behaelt auch ein neu berechneter Taktschnitt die Farben
+        for (Project.Clip m : raw ? project.clips : project.material) if (m.uri.equals(c.uri)) m.grade.set(c.grade);
+        save();
+        refresh();
+        if (live != c || player == null) load(); else redraw();
+        fillPanel();
+    }
+
+    private void addLut(Uri uri) {
+        String[] got = {null, null};
+        work("LUT wird gelesen", (percent, stop) -> {
+            try { got[0] = Luts.add(this, uri); } catch (IOException e) { Log.w("videoschnitt", "LUT", e); got[1] = e.getMessage(); }
+        }, () -> {
+            if (got[0] == null) { toast(got[1] == null ? "Diese Datei ist nicht lesbar" : got[1]); return; }
+            Log.i("videoschnitt", "LUT geladen " + got[0]);
+            if (selected < 0) return;
+            clip().grade.lut = got[0];
+            clip().grade.lutMix = 100;
+            if (panelFill == null) { part = 5; openTiles(this::fillColours); }
+            recoloured();
+        });
     }
 
     private void fillTransitions() {
@@ -1166,6 +1367,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         panelScroll.setVisibility(View.GONE);
         panelFill = null;
         panel.removeAllViews();
+        if (GradeEffect.before) { GradeEffect.before = false; redraw(); }
         if (overview) { overview = false; load(); }
     }
 

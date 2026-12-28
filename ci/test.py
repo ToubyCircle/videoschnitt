@@ -119,6 +119,18 @@ def tap_tool(name):
         shell('input', 'swipe', '800', str(y or 2250), '450', str(y or 2250), '400'); time.sleep(1)
     print('nicht gefunden:', name, '|', text())
 
+def shade():
+    """Mittlere Farbe des Vorschaubilds."""
+    b = [b for t, b in screen() if t == 'Bild'][0]
+    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout
+    w = int.from_bytes(raw[:4], 'little'); n = 0; sums = [0, 0, 0]
+    cy, hh, ww = (b[1] + b[3]) // 2, min(b[3] - b[1], (b[2] - b[0]) * 9 // 16) // 3, (b[2] - b[0]) // 3
+    for y in range(cy - hh, cy + hh, 6):
+        for x in range((b[0] + b[2]) // 2 - ww, (b[0] + b[2]) // 2 + ww, 6):
+            o = 16 + 4 * (y * w + x); n += 1
+            for k in range(3): sums[k] += raw[o + k]
+    out = [round(v / n) for v in sums]; print('   Bildfarbe', out, flush=True); return out
+
 def tap_tile(name):
     """Schiebt die Kacheln im Einstellungsfeld bis zur gesuchten."""
     for i in range(16):
@@ -194,7 +206,9 @@ def export(name, fps='60 fps'):
 
 print(adb('install', '-g', 'gyrocut.apk', timeout=180))
 shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
-for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4'):
+with open('ci/kreis.cube', 'w') as f: # LUT, die die Farbkanaele im Kreis tauscht: Gruen wird Rot
+    f.write('TITLE "Kreis"\nLUT_3D_SIZE 5\n' + ''.join(f'{g / 4} {b / 4} {r / 4}\n' for b in range(5) for g in range(5) for r in range(5)))
+for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4', 'kreis.cube'):
     adb('push', 'ci/' + f, '/sdcard/Download/' + f, timeout=120)
     shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + f)
 shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')
@@ -229,7 +243,20 @@ check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
 tap('Gestalten'); tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
-tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tile('Kräftig'); tap('Fertig'); photo('7-uebergang')
+tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tile('Kräftig'); check('Staerke des Filters', shows('Stärke des Filters: 100 %')); tap('Fertig'); photo('7-uebergang')
+# Farben von Hand: der Regler wirkt sofort, ohne dass die Vorschau neu laedt
+tap_tool('Farben'); time.sleep(3); layout(); photo('8-farben-licht'); check('Farben offen', shows('Belichtung: 0') and shows('Einzelfarben'))
+tap('Farbe'); time.sleep(1); colourful = shade(); clear()
+bar = [b for t, b in screen() if t == 'Sättigung' and b[2] - b[0] > 500][0]
+shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[0] + 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(3)
+grey = shade(); photo('8-farben-grau'); check('Regler wirkt', shows('Sättigung: -100') and max(grey) - min(grey) < 8 < max(colourful) - min(colourful))
+check('Ohne Neuladen', not any('Vorschau laedt' in l for l in log()))
+tap('Vorher zeigen'); time.sleep(3); old = shade(); check('Vorher zeigen', max(old) - min(old) > 8); tap('Vorher zeigen')
+tap('Zurücksetzen'); time.sleep(3); check('Zurueckgesetzt', shows('Sättigung: 0'))
+tap('Automatisch'); time.sleep(3); check('Automatik', shows('Dynamik: +10') or shows('Dynamik: +12')); photo('8-farben-auto'); tap('Zurücksetzen')
+tap('Tönung'); time.sleep(1); photo('8-farben-toenung'); layout(); tap('LUT'); time.sleep(1); photo('8-farben-lut')
+clear(); tap('LUT laden (.cube)'); choose('kreis.cube'); check('LUT geladen', logged('LUT geladen kreis', 60) and shows('Stärke der LUT: 100 %')); time.sleep(4); turned = shade(); photo('8-farben-lut-an'); layout()
+check('LUT wirkt', abs(turned[0] - turned[1]) > 20 and turned[0] > turned[1]); tap('Fertig')
 deselect(); pull(-700); tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
 check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
 tap_start('Bewegung'); tap('In den Buchstaben zoomen'); time.sleep(6); check('Buchstabe waehlbar', shows('Buchstabe: 1. F')); photo('6-text-zoom')
@@ -263,6 +290,8 @@ if r:
     f = frames('hand.mp4')
     print('  ', f[::4])
     check('Clip nach dem Tempowechsel hat Bild', max(f[-4]) > 25)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', '25', '-i', 'hand.mp4', '-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    print('   Farbe mit LUT', list(raw)); check('LUT im Film', raw[0] > raw[1] + 30)
     check('Abgeloester Ton ist zu hoeren', r[3] > -40)
     def still(sec):
         import numpy as np

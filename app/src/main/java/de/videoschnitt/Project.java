@@ -11,7 +11,6 @@ import org.json.JSONObject;
 final class Project {
     static final String[] FORMATS = {"Quer 16:9", "Hoch 9:16", "Quadrat 1:1", "Klassisch 4:3", "Hoch 4:5", "Kino 21:9"};
     static final int[][] RATIOS = {{16, 9}, {9, 16}, {1, 1}, {4, 3}, {4, 5}, {21, 9}};
-    static final String[] FILTERS = {"Original", "Kräftig", "Warm", "Kühl", "Kino", "Heller", "Schwarz-Weiss"};
     static final String[] TRANSITIONS = {"Harter Schnitt", "Blitz", "Über Schwarz", "Hineinzoomen", "Drehung", "Schwenk seitlich", "Schwenk nach oben", "Bildstörung", "Rütteln",
         "Warmes Licht", "Unschärfe", "Überblenden", "Hineindrehen", "Durch das Bild", "Herauszoomen", "Rolle", "Schieben", "Würfel", "Kreis", "Tor", "Streifen", "Kacheln", "Diagonale",
         "Zerfliessen", "Strudel", "Verpixeln", "Drehzoom"};
@@ -26,7 +25,8 @@ final class Project {
         float speed = 1, fps = 30;
         /** Lautstaerke des Originaltons in Prozent. */
         int volume = 100;
-        int filter, transition;
+        int transition;
+        final Grade grade = new Grade();
         /** Vom Taktschnitt erzeugt, das Material dazu steht in Project.material. */
         boolean auto;
         /** Stabilisieren und Entzerren eingeschaltet, dazu die Einstellungen (siehe Steady.Settings). */
@@ -57,6 +57,23 @@ final class Project {
 
         long durationMs() { return Math.max(1, Math.round((endMs - startMs) / (double) speed)); }
 
+        /** Nur, was vom Original abweicht; null laesst put() den Eintrag weg. */
+        private static JSONObject colours(Grade g) throws JSONException {
+            if (g.plain() && g.mix == 100 && g.lut.isEmpty()) return null;
+            JSONArray v = new JSONArray(), t = new JSONArray();
+            for (int i : g.values) v.put(i);
+            for (int i : g.tones) t.put(i);
+            return new JSONObject().put("staerke", g.mix).put("werte", v).put("einzeln", t).put("lut", g.lut).put("lutStaerke", g.lutMix);
+        }
+
+        private static void colours(JSONObject o, Grade g) {
+            if (o == null) return;
+            g.mix = o.optInt("staerke", 100); g.lut = o.optString("lut"); g.lutMix = o.optInt("lutStaerke", 100);
+            JSONArray v = o.optJSONArray("werte"), t = o.optJSONArray("einzeln");
+            for (int i = 0; v != null && i < Math.min(v.length(), g.values.length); i++) g.values[i] = v.optInt(i);
+            for (int i = 0; t != null && i < Math.min(t.length(), g.tones.length); i++) g.tones[i] = t.optInt(i);
+        }
+
         Clip copy() {
             try { return read(write()); } catch (JSONException e) { throw new IllegalStateException(e); }
         }
@@ -65,7 +82,7 @@ final class Project {
             JSONArray spots = new JSONArray();
             for (double[] p : points) spots.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
             return new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("end", endMs)
-                    .put("speed", speed).put("fps", fps).put("volume", volume).put("filter", filter).put("transition", transition).put("auto", auto)
+                    .put("speed", speed).put("fps", fps).put("volume", volume).put("filter", grade.look).put("farben", colours(grade)).put("transition", transition).put("auto", auto)
                     .put("fix", fix).put("smooth", smooth).put("horizon", horizon).put("straight", straight).put("zoomMode", zoomMode).put("mostZoom", mostZoom)
                     .put("fov", fov).put("edge", edge).put("readout", readout).put("offset", offset).put("upright", upright).put("lens", lens).put("camera", camera)
                     .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio).put("points", spots).put("centre", centre).put("flat", flat);
@@ -76,7 +93,7 @@ final class Project {
             c.uri = o.getString("uri"); c.name = o.getString("name");
             c.sourceMs = o.getLong("source"); c.startMs = o.getLong("start"); c.endMs = o.getLong("end");
             c.speed = (float) o.getDouble("speed"); c.fps = (float) o.getDouble("fps"); c.volume = o.getInt("volume");
-            c.filter = o.getInt("filter"); c.transition = Math.max(0, Math.min(TRANSITIONS.length - 1, o.getInt("transition")));
+            c.grade.look = Math.max(0, Math.min(Grade.LOOKS.length - 1, o.getInt("filter"))); colours(o.optJSONObject("farben"), c.grade); c.transition = Math.max(0, Math.min(TRANSITIONS.length - 1, o.getInt("transition")));
             c.auto = o.getBoolean("auto");
             // Bis Version 1.4 gab es nur Stufen
             int level = o.optInt("steady"), look = o.optInt("look");
