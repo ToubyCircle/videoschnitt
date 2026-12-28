@@ -5,6 +5,8 @@ import java.util.List;
 
 /** Verteilt die besten Stellen der Videos auf die Schlaege der Musik. */
 final class AutoCut {
+    /** Ab so vielen Schlaegen je Einstellung gilt der Schnitt als ruhig. */
+    static final int CALM = 8;
     static final int HARD = 0, SOFT = 1, STRONG = 2;
 
     static final class Source {
@@ -93,7 +95,7 @@ final class AutoCut {
     /**
      * @param startBeat Schlag, mit dem der Film beginnt
      * @param lengthMs gewuenschte Laenge; gewuenschte Bereiche duerfen sie ueberschreiten
-     * @param pace Schlaege je Einstellung in normal lauten Teilen (2, 4 oder 8)
+     * @param pace Schlaege je Einstellung (2 bis 128); bis 4 folgt die Laenge zusaetzlich der Lautstaerke, ab 8 bleibt es durchgehend ruhig
      * @param ramps einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte
      */
     static Result cut(Beats beats, int startBeat, long lengthMs, int pace, boolean ramps, List<Source> sources) {
@@ -139,6 +141,8 @@ final class AutoCut {
         private long span(int a, int b) { return beats.times[b] - beats.times[a]; }
 
         private int step(int b) {
+            // Ruhig: immer die volle Laenge, nur bis auf den naechsten Taktanfang gekuerzt
+            if (pace >= CALM) return pace - (b - start) % 4;
             float e = beats.energy[b];
             int n = Math.max(1, e > 1.2f ? pace / 2 : e < 0.7f ? pace * 2 : pace);
             // Lange Einstellungen beginnen nur dort, wo sie wieder auf einem Taktanfang enden
@@ -146,9 +150,22 @@ final class AutoCut {
             return n;
         }
 
+        /** Passt eine lange Einstellung nicht mehr ganz hinein, wird sie kuerzer, aber nicht zu einem Schnipsel; -1: gar nicht. */
+        private int shorten(int next, long room, boolean only) {
+            int full = next - beat, end = Math.min(next, beats.times.length - 1);
+            while (end > beat && (span(beat, end) > room || (end - start) % 4 != 0)) end--;
+            int count = end - beat;
+            return count >= full || count >= (only ? 4 : Math.min(full / 2, 16)) ? end : -1;
+        }
+
         /** Teilstuecke einer Einstellung aus Laenge im Film und Tempo, alle Grenzen auf Schlaegen. */
         private long[][] parts(int a, int b) {
             int count = b - a, mid;
+            if (pace >= CALM) {
+                // Nur auf einen Hoehepunkt zu ein kurzer Anlauf im letzten Takt
+                if (ramps && accent(b) == STRONG && count >= 8) return new long[][] {{span(a, b - 4), 1}, {span(b - 4, b), 2}};
+                return new long[][] {{span(a, b), 1}};
+            }
             if (ramps && accent(b) == STRONG && count >= 2) {
                 mid = a + count / 2;
                 return new long[][] {{span(a, mid), 2}, {span(mid, b), 4}};
@@ -181,6 +198,10 @@ final class AutoCut {
                 long need = 0;
                 while (true) {
                     int next = beat + step(beat);
+                    if (pace >= CALM) {
+                        next = shorten(next, Math.min(r.to - from - need, goal + 40 - wantedLeft - span(start, beat)), slots.isEmpty());
+                        if (next < 0) break;
+                    }
                     if (next >= beats.times.length || span(start, next) + wantedLeft > goal + 40) break;
                     long[][] p = parts(beat, next);
                     if (need(p) > r.to - from - need) p = new long[][] {{span(beat, next), 1}};

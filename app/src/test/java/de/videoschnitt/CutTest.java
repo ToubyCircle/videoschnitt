@@ -90,6 +90,30 @@ public class CutTest {
         assertTrue(AutoCut.cut(b, 0, 30000, 2, false, src).pieces.size() > AutoCut.cut(b, 0, 30000, 8, false, src).pieces.size());
     }
 
+    /** Auch laute und schnelle Lieder bleiben ruhig: keine Einstellung wird zum Schnipsel. */
+    @Test public void bleibtRuhig() {
+        for (double bpm : new double[] {90, 128, 174}) for (boolean ramps : new boolean[] {false, true}) for (int pace : new int[] {8, 16, 32, 64, 128}) {
+            Beats b = song(bpm, 0.2, 100, 44100, 40);
+            List<AutoCut.Source> src = new ArrayList<>();
+            for (int len : new int[] {90, 25, 60, 9, 120}) src.add(new AutoCut.Source(0, len * 1000L, scenes(len, len / 3, len)));
+            AutoCut.Result r = AutoCut.cut(b, b.firstDownbeat, 60000, pace, ramps, src);
+            double beat = 60000 / b.bpm;
+            // Beschleunigte Teile haengen am Stueck davor und zaehlen nicht als Schnitt
+            List<Long> shots = new ArrayList<>();
+            long end = -1;
+            int source = -1;
+            for (AutoCut.Piece p : r.pieces) {
+                if (p.source == source && p.startMs == end) shots.set(shots.size() - 1, shots.get(shots.size() - 1) + p.durationMs); else shots.add(p.durationMs);
+                source = p.source; end = p.startMs + p.sourceMs();
+            }
+            double mean = r.durationMs / beat / shots.size();
+            System.out.printf("%.0f Schlaege/min, %d je Einstellung%s: %d Einstellungen, im Mittel %.1f s, kuerzeste %.1f s, Film %.1f s%n", bpm, pace, ramps ? ", mit Anlauf" : "", shots.size(), mean * beat / 1000, Collections.min(shots) / 1000.0, r.durationMs / 1000.0);
+            assertTrue(Collections.min(shots) >= 3.9 * beat);
+            assertTrue(mean > (pace > 32 ? 0.3 : 0.6) * Math.min(pace, 60000 / beat));
+            assertTrue(r.durationMs > 40000 && r.durationMs <= 60040);
+        }
+    }
+
     @Test public void bevorzugtBewegteStellen() {
         Beats b = song(120, 0.2, 60, 44100, 0);
         List<AutoCut.Piece> p = AutoCut.cut(b, 0, 10000, 4, false, Collections.singletonList(new AutoCut.Source(0, 100000, scenes(100, 20, 80)))).pieces;
@@ -136,7 +160,7 @@ public class CutTest {
                 src.add(s);
             }
             long goal = 10000 + r.nextInt(30000);
-            AutoCut.Result out = AutoCut.cut(b, 0, goal, 1 << 1 + r.nextInt(3), r.nextBoolean(), src);
+            AutoCut.Result out = AutoCut.cut(b, 0, goal, 1 << 1 + r.nextInt(7), r.nextBoolean(), src);
             long at = b.times[0];
             long[] end = new long[3];
             int prev = 0;

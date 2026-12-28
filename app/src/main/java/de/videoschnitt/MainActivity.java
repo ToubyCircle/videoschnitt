@@ -2124,6 +2124,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Taktschnitt ----------
 
+    /** Stufen des Schnitttempos: 2, 4, 8 bis 128 Schlaege je Einstellung. */
+    private static final String[] PACES = {"sehr schnell", "schnell", "mittel", "ruhig", "sehr ruhig", "lange Einstellungen", "fast keine"};
+
+    private static String seconds(double s) { return s < 9.5 ? String.format(Locale.GERMAN, "%.1f Sekunden", s) : Math.round(s) + " Sekunden"; }
+
     private void askBeat() {
         if (project.music == null) {
             new AlertDialog.Builder(this).setTitle("Zuerst ein Lied").setMessage("Wähle die Musik aus. Die App sucht darin den Takt und legt die Schnitte darauf.")
@@ -2159,9 +2164,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         TextView marks = label(good + bad == 0 ? "Unter „Aufnahmen“ legst du mit „Markieren“ fest, was unbedingt hinein soll und was gesperrt ist." : "Markiert: " + good + " müssen rein, " + bad + " gesperrt", 13);
         marks.setPadding(0, 0, 0, dp(8));
         box.addView(marks);
-        box.addView(label("Schnitttempo", 15));
-        RadioGroup pace = radios(new String[] {"Ruhig, alle 2 Takte", "Mittel, jeden Takt", "Schnell, 2 Schnitte pro Takt"}, kept("takt.tempo", 1));
-        box.addView(pace);
+        // Wer frueher die Stufe Ruhig hatte, beginnt eine Stufe ruhiger als bisher
+        int before = new int[] {3, 1, 0}[Math.max(0, Math.min(2, kept("takt.tempo", 1)))];
+        SeekBar pace = slider(box, PACES.length - 1, kept("takt.stufe", before), i -> "Schnitte: " + PACES[i] + ", etwa alle " + seconds((2 << i) * 60 / beats.bpm));
+        pace.setContentDescription("Schnitttempo");
         CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen"), mute = check(box, "Originalton stummschalten"), ramps = check(box, "Einzelne Teile passend zur Musik beschleunigen");
         strong.setChecked(kept("takt.stark", 1) == 1);
         mute.setChecked(kept("takt.stumm", 1) == 1);
@@ -2173,12 +2179,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 .setPositiveButton("Schneiden", (d, w) -> {
                     Project.CutPlan plan = new Project.CutPlan();
                     plan.lengthMs = (length.getProgress() + 1) * 5000L;
-                    plan.pace = new int[] {8, 4, 2}[pace.getCheckedRadioButtonId()];
+                    plan.pace = 2 << pace.getProgress();
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
                     plan.title = title.getText().toString().trim();
                     project.theme = theme[0];
                     cut(plan);
-                }).setOnDismissListener(d -> kit().edit().putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.tempo", pace.getCheckedRadioButtonId())
+                }).setOnDismissListener(d -> kit().edit().putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress())
                         .putInt("takt.stark", strong.isChecked() ? 1 : 0).putInt("takt.stumm", mute.isChecked() ? 1 : 0).putInt("takt.rampen", ramps.isChecked() ? 1 : 0)
                         .putString("takt.titel", title.getText().toString().trim()).apply()).show();
     }
