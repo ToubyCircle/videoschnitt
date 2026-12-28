@@ -2452,7 +2452,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             for (Project.Clip c : made) lengths.append(' ').append(c.durationMs());
             Log.i("videoschnitt", "Laengen" + lengths);
             lengths.setLength(0);
-            for (Project.Clip c : made) lengths.append(' ').append(c.startMs).append('-').append(c.endMs);
+            for (Project.Clip c : made) lengths.append(' ').append(c.name.replace(' ', '_')).append('@').append(c.startMs).append('-').append(c.endMs);
             Log.i("videoschnitt", "Stellen" + lengths);
             if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Nimm ein längeres Lied.");
             else toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");

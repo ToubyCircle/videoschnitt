@@ -11,14 +11,16 @@ def kick(a):
     rise = np.maximum(0, np.diff(e, prepend=e[0])); n = len(rise) // 100 * 100; at = int(rise[:n].reshape(-1, 100).sum(0).argmax()) * 5
     return at if at < 250 else at - 500
 
-tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); takeover()
+tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); tap_tool('Video dazu'); choose('flug-zwei.mp4'); check('Zweite Aufnahme', shows('/ 0:32,0', 30)); time.sleep(3); takeover()
 for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     tap('Schnitt'); time.sleep(3); clear(); tap('Musik'); time.sleep(1)
     if nr: tap('Anderes Lied')
     tap('Eigene Datei'); choose(name); check('Takt ' + name, logged('Takt 120', 120)); time.sleep(4)
     clear(); tap_tool('Zum Takt schneiden')
-    row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]; shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith('Länge')]); tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
-    stellen = [tuple(int(v) / 1000 for v in p.split('-')) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
+    row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]; shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1)
+    # Einstellungen von zwei Takten: jeder Wechsel bekommt dann einen Uebergang
+    b = [b for t, b in screen() if t == 'Schnitttempo'][0]; y = str((b[1] + b[3]) // 2); shell('input', 'tap', str(b[0] + 50 + (b[2] - b[0] - 100) // 3), y); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith(('Länge', 'Schnitte'))]); tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
+    stellen = [(p.split('@')[0], *[int(v) / 1000 for v in p.split('@')[1].split('-')]) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
     start = [int(re.search(r'uebersprungen (\d+)', l)[1]) for l in log() if 'Ton ab' in l][-1] / 1000
     r = export('ton' + str(nr))
     if not r: continue
@@ -45,11 +47,11 @@ if r:
         return np.frombuffer(raw, np.uint8).astype(float)
     at, moving, frozen = 0, [], []
     for i in range(1, len(places)):
-        at += places[i - 1][1] - places[i - 1][0]
-        if kinds[i] != 11 or places[i - 1][1] > 19.3: continue
+        old_name, old_from, old_to = places[i - 1]; at += old_to - old_from
+        if kinds[i] != 11 or old_to > (19.3 if 'eins' in old_name else 11.3): continue
         for after in (0.2, 0.3, 0.4):
-            now, new = still('sanft.mp4', at + after + 0.01), still('ci/flug-eins.mp4', places[i][0] + after)
-            for old, out in ((still('ci/flug-eins.mp4', places[i - 1][1] + after), moving), (still('ci/flug-eins.mp4', places[i - 1][1] - 0.03), frozen)):
+            now, new = still('sanft.mp4', at + after + 0.01), still('ci/' + places[i][0], places[i][1] + after)
+            for old, out in ((still('ci/' + old_name, old_to + after), moving), (still('ci/' + old_name, old_to - 0.03), frozen)):
                 m = np.stack([old, new, np.ones_like(old)], 1); out.append(float(np.abs(now - m @ np.linalg.lstsq(m, now, rcond=None)[0]).mean()))
     print('   Abweichung bei laufendem altem Bild', [round(v, 1) for v in moving], 'bei stehendem', [round(v, 1) for v in frozen])
     check('Altes Bild laeuft weiter', bool(moving) and sum(moving) < 0.6 * sum(frozen))
