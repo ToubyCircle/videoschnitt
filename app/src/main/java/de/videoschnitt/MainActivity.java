@@ -423,7 +423,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             try {
                 int touched = project.follow(Project.read(saved));
                 if (touched > 0) toast(touched == 1 ? "Ein Clip im Schnitt wurde angepasst" : touched + " Clips im Schnitt wurden angepasst");
-                if (touched > 0 && project.theme >= 0) dropLate();
+                if (touched > 0) dropLate();
                 now = project.write();
             } catch (org.json.JSONException e) { Log.w("videoschnitt", "Markierungen", e); }
             undo.push(saved);
@@ -551,7 +551,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Lautstärke", R.drawable.i_sound, this::askVolume);
                 tool("Ton ablösen", R.drawable.i_detach, this::detach);
             } else {
-                tool("Theme", R.drawable.i_theme, () -> pickTheme(project.theme, i -> { project.theme = i; Theme.of(i).apply(project); changed(); }));
+                tool("Theme", R.drawable.i_theme, () -> pickTheme(project.theme, t -> { useTheme(t); changed(); }));
                 tool("Text", R.drawable.i_text, this::newText);
                 tool("Musik", R.drawable.i_music, this::music);
                 tool("Ton", R.drawable.i_sound, () -> pick(PICK_SOUND));
@@ -1584,7 +1584,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             t.text = text;
             t.atMs = Math.max(0, Math.min(position, shown.durationMs() - 1000));
             t.durationMs = Math.min(3000, shown.durationMs() - t.atMs);
-            Theme.of(project.theme).style(t);
+            project.theme.style(t);
             t.themed = kept("text.theme", 1) == 1;
             if (!t.themed) { t.effect = kept("text.bewegung", t.effect); t.font = kept("text.schrift", t.font); t.colour = kept("text.farbe", t.colour); }
             t.size = kept("text.groesse", 100);
@@ -1631,7 +1631,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         words.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         words.setPadding(0, 0, 0, 0);
         panel.addView(words);
-        toggle("Zum Theme „" + Theme.of(project.theme).title + "“ passend", t.themed, on -> { t.themed = on; if (on) { Theme.of(project.theme).style(t); replay(t); } settle(); });
+        toggle("Zum Theme „" + project.theme.title + "“ passend", t.themed, on -> { t.themed = on; if (on) { project.theme.style(t); replay(t); } settle(); });
         pickOne("Bewegung", Project.Text.EFFECTS, t.effect, i -> {
             boolean was = t.cutout();
             t.effect = i;
@@ -1783,37 +1783,159 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 .setNegativeButton("Abbrechen", null).setPositiveButton("Entfernen", (d, w) -> remove.run()).show();
     }
 
-    private void pickTheme(int now, IntConsumer done) {
+    private void useTheme(Theme t) {
+        project.theme = t;
+        t.apply(project);
+        StringBuilder used = new StringBuilder();
+        for (Project.Clip c : project.clips) used.append(' ').append(c.transition);
+        Log.i("videoschnitt", "Theme " + t.title + ":" + used);
+    }
+
+    private void pickTheme(Theme now, java.util.function.Consumer<Theme> done) {
         LinearLayout box = column();
         box.setPadding(dp(16), dp(8), dp(8), 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         AlertDialog d = new AlertDialog.Builder(this).setTitle("Theme für Übergänge und Titel").setView(scroll).setNegativeButton("Abbrechen", null).create();
-        Runnable fill = () -> {
+        Runnable[] fill = {null};
+        fill[0] = () -> {
             box.removeAllViews();
-            Theme[] all = Theme.values();
-            for (int i = 0; i < all.length; i++) {
-                int index = i;
+            Button create = button("Eigenes Theme erstellen", v -> { d.dismiss(); editTheme(now, false, done); });
+            create.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            create.setPadding(0, 0, 0, 0);
+            create.setTextColor(getColor(R.color.accent));
+            box.addView(create);
+            List<Theme> all = Theme.own(this);
+            all.addAll(Theme.given());
+            for (Theme t : all) {
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(0, dp(5), 0, dp(5));
-                row.addView(new EffectTile(this, tileAfter, moves(all[i]), i == now));
+                row.addView(new EffectTile(this, tileAfter, moves(t.all()), t.same(now)));
                 TextView name = label("", 16);
-                name.setText(twoLines(all[i].title, all[i].about));
+                name.setText(twoLines(t.title, t.about));
                 name.setPadding(dp(12), 0, dp(4), 0);
                 row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                row.setOnClickListener(v -> { d.dismiss(); done.accept(index); });
+                Button more = button("⋮", null);
+                more.setTextSize(20);
+                more.setContentDescription("Mehr zu " + t.title);
+                more.setOnClickListener(v -> {
+                    android.widget.PopupMenu m = new android.widget.PopupMenu(this, more);
+                    if (t.id != null) m.getMenu().add("Bearbeiten").setOnMenuItemClickListener(i -> { d.dismiss(); editTheme(t, true, done); return true; });
+                    m.getMenu().add("Als Vorlage nehmen").setOnMenuItemClickListener(i -> { d.dismiss(); editTheme(t, false, done); return true; });
+                    if (t.id != null) m.getMenu().add("Löschen").setOnMenuItemClickListener(i -> {
+                        new AlertDialog.Builder(this).setTitle("„" + t.title + "“ löschen?").setMessage("Filme, die es schon verwenden, bleiben, wie sie sind.").setNegativeButton("Abbrechen", null)
+                                .setPositiveButton("Löschen", (x, w) -> { t.delete(this); fill[0].run(); }).show();
+                        return true;
+                    });
+                    m.show();
+                });
+                row.addView(more);
+                row.setOnClickListener(v -> { d.dismiss(); done.accept(t); });
                 box.addView(row);
             }
         };
-        fill.run();
+        fill[0].run();
         d.show();
-        tileImages(shown.clips.size() > 1 ? 1 : 0, () -> { if (d.isShowing()) fill.run(); });
+        tileImages(shown.clips.size() > 1 ? 1 : 0, () -> { if (d.isShowing()) fill[0].run(); });
     }
 
-    private android.graphics.Bitmap[][] moves(Theme t) {
+    /** Eigenes Theme zusammenstellen. same: dieses aendern, sonst dient es nur als Vorlage. Nach dem Speichern gilt es sofort. */
+    private void editTheme(Theme from, boolean same, java.util.function.Consumer<Theme> done) {
+        String[] when = {"An Höhepunkten", "Bei neuen Abschnitten", "Dazwischen, alle zwei Takte"};
+        int[][] sets = {from.strong, from.section, from.bar};
+        int[] title = {from.effect, from.font, from.colour};
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        EditText name = new EditText(this);
+        name.setHint("Name");
+        name.setSingleLine();
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setText(same ? from.title : "Mein Theme " + (Theme.own(this).size() + 1));
+        box.addView(name);
+        LinearLayout parts = column();
+        box.addView(parts);
+        Runnable[] fill = {null};
+        fill[0] = () -> {
+            parts.removeAllViews();
+            for (int k = 0; k < when.length; k++) {
+                int part = k;
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(6), 0, dp(6));
+                row.addView(new EffectTile(this, tileAfter, moves(sets[k]), false));
+                TextView text = label("", 16);
+                StringBuilder names = new StringBuilder();
+                for (int t : sets[k]) names.append(names.length() == 0 ? "" : ", ").append(Project.TRANSITIONS[t]);
+                text.setText(twoLines(when[k], names.toString()));
+                text.setPadding(dp(12), 0, 0, 0);
+                row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+                row.setOnClickListener(v -> pickMoves(when[part], sets[part], x -> { sets[part] = x; fill[0].run(); }));
+                parts.addView(row);
+            }
+            choose(parts, "Bewegung des Titels", Project.Text.EFFECTS, title[0], i -> {
+                boolean was = title[0] >= Project.Text.CUTOUT, now = i >= Project.Text.CUTOUT;
+                title[0] = i;
+                if (now && !was) title[2] = 1; else if (was && !now && title[2] == 1) title[2] = 0;
+                fill[0].run();
+            });
+            choose(parts, "Schrift", Project.Text.FONTS, title[1], i -> { title[1] = i; fill[0].run(); });
+            choose(parts, title[0] >= Project.Text.CUTOUT ? "Farbe um den Titel" : "Farbe des Titels", Project.Text.COLOUR_NAMES, title[2], i -> { title[2] = i; fill[0].run(); });
+        };
+        fill[0].run();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(same ? "Theme bearbeiten" : "Eigenes Theme").setView(scroll).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Speichern", (x, w) -> {
+                    String called = name.getText().toString().trim();
+                    Theme t = new Theme(same ? from.id : Long.toString(System.currentTimeMillis(), 36), called.isEmpty() ? "Mein Theme" : called, sets[0], sets[1], sets[2], title[0], title[1], title[2]);
+                    t.keep(this);
+                    done.accept(t);
+                }).create();
+        d.setCanceledOnTouchOutside(false); // ein Tipp daneben soll die Arbeit nicht verwerfen
+        d.show();
+        tileImages(shown.clips.size() > 1 ? 1 : 0, () -> { if (d.isShowing()) fill[0].run(); });
+    }
+
+    private void choose(LinearLayout box, String name, String[] options, int now, IntConsumer done) {
+        Button b = button(name + ": " + options[now], v -> new AlertDialog.Builder(this).setTitle(name)
+                .setSingleChoiceItems(options, now, (x, i) -> { x.dismiss(); done.accept(i); }).setNegativeButton("Abbrechen", null).show());
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(0, 0, 0, 0);
+        box.addView(b);
+    }
+
+    /** Mehrere Uebergaenge ankreuzen; sie wechseln sich im Film in dieser Reihenfolge ab. */
+    private void pickMoves(String title, int[] now, java.util.function.Consumer<int[]> done) {
+        java.util.LinkedHashSet<Integer> picked = new java.util.LinkedHashSet<>();
+        for (int t : now) picked.add(t);
+        LinearLayout box = column();
+        box.setPadding(dp(16), dp(4), dp(16), 0);
+        for (int i = 0; i < Project.TRANSITIONS.length; i++) {
+            int index = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(4), 0, dp(4));
+            row.addView(new EffectTile(this, tileAfter, moves(new int[] {i}), false));
+            CheckBox c = new CheckBox(this);
+            c.setText(Project.TRANSITIONS[i]);
+            c.setChecked(picked.contains(i));
+            c.setMinHeight(dp(48));
+            c.setOnCheckedChangeListener((b, on) -> { if (on) picked.add(index); else picked.remove(index); });
+            LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(0, -2, 1);
+            wide.leftMargin = dp(10);
+            row.addView(c, wide);
+            row.setOnClickListener(v -> c.toggle());
+            box.addView(row);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this).setTitle(title).setView(scroll).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (d, w) -> done.accept(picked.isEmpty() ? new int[] {Project.CUT} : picked.stream().mapToInt(i -> i).toArray())).show();
+    }
+
+    private android.graphics.Bitmap[][] moves(int[] all) {
         if (tileMoves == null) return null;
-        int[] all = t.all();
         android.graphics.Bitmap[][] out = new android.graphics.Bitmap[all.length][];
         for (int i = 0; i < all.length; i++) out[i] = tileMoves[all[i]];
         return out;
@@ -2174,12 +2296,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         title.setText(kit().getString("takt.titel", ""));
         for (Project.Text t : project.texts) if (t.title) title.setText(t.text);
         box.addView(title);
-        int[] theme = {project.theme};
-        Button style = button("Theme: " + Theme.of(theme[0]).title, null);
+        Theme[] theme = {project.theme};
+        Button style = button("Theme: " + theme[0].title, null);
         style.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         style.setPadding(0, 0, 0, 0);
         style.setTextColor(getColor(R.color.accent));
-        style.setOnClickListener(v -> pickTheme(theme[0], i -> { theme[0] = i; style.setText("Theme: " + Theme.of(i).title); }));
+        style.setOnClickListener(v -> pickTheme(theme[0], t -> { theme[0] = t; style.setText("Theme: " + t.title); }));
         box.addView(style);
         int good = 0, bad = 0;
         for (Project.Mark m : project.marks) if (m.wanted) good++; else bad++;
@@ -2232,7 +2354,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void cut(Project.CutPlan plan) {
         long length = plan.lengthMs;
-        int pace = plan.pace, theme = project.theme;
+        int pace = plan.pace;
+        Theme theme = project.theme;
         boolean strong = plan.strong, mute = plan.mute, ramps = plan.ramps;
         String title = plan.title;
         List<Project.Clip> material = project.material;
@@ -2294,8 +2417,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 t.place = 1;
                 project.texts.add(t);
             }
-            project.theme = theme;
-            Theme.of(theme).apply(project);
+            useTheme(theme);
             picked = null;
             markFrom = -1;
             selected = -1;

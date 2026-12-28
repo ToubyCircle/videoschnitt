@@ -26,3 +26,23 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,start_time,initial_padding', '-of', 'compact', f'ton{nr}.mp4'], capture_output=True, text=True).stdout.split()
     print(f'   {name} ab {start} s: im Film {shift:.0f} ms zu spaet, Kicks im Film bei {here} ms, im Lied {there} ms neben dem Schnitt', info)
     check('Im Takt ' + name, abs(here) <= 30)
+
+# Eigenes Theme erstellen, anwenden, bearbeiten und loeschen
+used = lambda: [int(v) for v in [l for l in log() if ': Theme ' in l][-1].split(':')[-1].split()]
+tap('Gestalten'); time.sleep(2); clear(); tap_tool('Theme'); check('Kacheln fuer Themes', logged('Kacheln bereit 27', 90)); time.sleep(2); photo('26-themes'); layout()
+tap('Eigenes Theme erstellen'); check('Theme zusammenstellen', shows('An Höhepunkten') and shows('Bewegung des Titels: ')); photo('26-eigenes'); layout()
+for i, (when, off, on) in enumerate((('An Höhepunkten', ('Blitz', 'Hineinzoomen', 'Drehzoom'), 'Würfel'), ('Bei neuen Abschnitten', ('Schwenk seitlich', 'Schwenk nach oben', 'Rolle'), 'Würfel'), ('Dazwischen, alle zwei Takte', ('Hineinzoomen', 'Schwenk seitlich', 'Rütteln'), 'Würfel'))):
+    tap_start(when); time.sleep(1); left = set(off) | {on}
+    if i == 0: photo('26-uebergaenge'); layout()
+    for _ in range(12):
+        for t, b in screen():
+            if t in left and b[3] < 2050 and b[1] > 300: shell('input', 'tap', str(b[0] + 60), str((b[1] + b[3]) // 2)); left.discard(t); time.sleep(0.6)
+        if not left: break
+        shell('input', 'swipe', '700', '1700', '700', '1100', '500'); time.sleep(1)
+    check('Uebergaenge gefunden ' + when, not left); tap('Übernehmen')
+photo('26-fertig'); tap_start('Schrift'); tap('Handschrift'); clear(); tap('Speichern')
+check('Eigenes Theme gilt', logged('Theme Mein Theme 1:', 60)); kinds = used(); print('   Uebergaenge', kinds); check('Nur der gewaehlte Uebergang', set(kinds) == {0, 17}); check('Vorschau mit eigenem Theme', logged('Vorschau bereit', 90))
+shell('am', 'force-stop', APP); shell('am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(6); tap('Gestalten'); time.sleep(2)
+tap_tool('Theme'); time.sleep(4); check('Nach Neustart noch da', 'Mein Theme 1' in text()); photo('26-liste')
+tap('Mehr zu Mein Theme 1'); tap('Bearbeiten'); time.sleep(1); check('Bearbeiten zeigt die Auswahl', 'Schrift: Handschrift' in text() and 'Würfel' in text()); tap('Abbrechen')
+tap_tool('Theme'); time.sleep(3); tap('Mehr zu Mein Theme 1'); tap('Löschen'); time.sleep(1); tap('Löschen'); time.sleep(2); check('Theme geloescht', 'Mein Theme 1' not in text()); tap('Abbrechen')
