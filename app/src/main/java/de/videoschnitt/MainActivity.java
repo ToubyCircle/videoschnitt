@@ -1748,7 +1748,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(0, dp(5), 0, dp(5));
-                row.addView(new EffectTile(this, tileAfter, moves(all[i]), 0, i == now));
+                row.addView(new EffectTile(this, tileAfter, moves(all[i]), i == now));
                 TextView name = label("", 16);
                 name.setText(twoLines(all[i].title, all[i].about));
                 name.setPadding(dp(12), 0, dp(4), 0);
