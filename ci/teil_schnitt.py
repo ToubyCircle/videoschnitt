@@ -25,7 +25,10 @@ check('Tempo', shows('/ 0:26,0'))
 tap('Gestalten'); tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', logged('Kacheln bereit 27', 60)); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
 tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tile('Kräftig'); check('Staerke des Filters', shows('Stärke des Filters: 100 %')); tap('Fertig'); photo('7-uebergang')
 # Farben von Hand: der Regler wirkt sofort, ohne dass die Vorschau neu laedt
-tap_tool('Farben'); time.sleep(3); layout(); photo('8-farben-licht'); check('Farben offen', shows('Belichtung: 0') and shows('Einzelfarben'))
+for _ in range(30): # sicher im gewaehlten Clip, nicht kurz davor
+    if where() > 21: break
+    pull(80)
+print('   Farben bei', where()); time.sleep(3); tap_tool('Farben'); time.sleep(3); layout(); photo('8-farben-licht'); check('Farben offen', shows('Belichtung: 0') and shows('Einzelfarben'))
 tap('Farbe'); time.sleep(1); colourful = shade(); clear()
 bar = [b for t, b in screen() if t == 'Sättigung' and b[2] - b[0] > 500][0]
 shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[0] + 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(3)
