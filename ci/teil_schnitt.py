@@ -150,3 +150,12 @@ tap_tool('Zum Takt schneiden'); print('  ', wanted_length); check('Einstellungen
 bar = [b for t, b in screen() if t == 'Schnitttempo'][0]; shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[2] - 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(2)
 pace = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', pace); check('Kaum Schnitte waehlbar', bool(pace) and pace[0].startswith('Schnitte: fast keine, etwa alle')); photo('23-ruhig')
 clear(); tap('Schneiden'); check('Ruhiger Taktschnitt', logged('Taktschnitt', 120)); calm = [int(l.split('Taktschnitt ')[1]) for l in log() if 'Taktschnitt ' in l]; print('   Teile', calm); check('Wenige Teile', calm and calm[-1] <= 4)
+# Schnellster Schnitt, aber mit Mindestlaenge
+time.sleep(4); tap_tool('Zum Takt schneiden')
+def slide(name, share):
+    b = [b for t, b in screen() if t == name][0]; y = str((b[1] + b[3]) // 2)
+    shell('input', 'swipe', str((b[0] + b[2]) // 2), y, str(int(b[0] + share * (b[2] - b[0]))), y, '900'); time.sleep(2)
+slide('Schnitttempo', 0.01); slide('Mindestlänge', 0.25)
+least = [t for t, b in screen() if t.startswith('Mindestlänge je Clip')]; often = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', least, often); layout(); photo('24-mindest')
+number = float(re.search(r'([\d,]+) Sekunden', least[0])[1].replace(',', '.')); check('Mindestlaenge waehlbar', 1 <= number <= 9 and least[0].split(': ')[1] in often[0])
+clear(); tap('Schneiden'); check('Schnitt mit Mindestlaenge', logged('Laengen', 120)); cuts = [int(x) for x in [l for l in log() if 'Laengen' in l][-1].split('Laengen ')[1].split()]; print('  ', cuts)

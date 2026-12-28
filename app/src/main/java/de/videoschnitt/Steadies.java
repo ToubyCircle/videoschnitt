@@ -44,7 +44,7 @@ final class Steadies {
 
     private static String points(Project.Clip c) {
         StringBuilder s = new StringBuilder();
-        for (double[] p : c.points) s.append('|').append(Math.round(p[0])).append(',').append((float) p[1]).append(',').append((float) p[2]);
+        for (double[] p : c.points) s.append('|').append(Math.round(p[0])).append(',').append((float) p[1]).append(',').append((float) p[2]).append(',').append(Math.round(p[3]));
         return s.toString();
     }
 
@@ -132,7 +132,7 @@ final class Steadies {
             double[] p = c.points.get(i);
             if (p[1] < 0) continue;
             // Loest der naechste Punkt diesen ab, laufen beide kurz nebeneinander her
-            double limit = i + 1 == c.points.size() ? Double.MAX_VALUE : c.points.get(i + 1)[0] + (c.points.get(i + 1)[1] < 0 ? 0 : Steady.RAMP + 100), end = Math.min(limit, to(c));
+            double limit = i + 1 == c.points.size() ? Double.MAX_VALUE : c.points.get(i + 1)[0] + (c.points.get(i + 1)[1] < 0 ? 0 : c.points.get(i + 1)[3] + 100), end = Math.min(limit, to(c));
             if (end - p[0] < 100 || limit < from(c)) continue;
             String key = c.uri + "|" + c.lens + "|" + c.offset + "|" + c.readout + "|" + Math.round(p[0]) + "|" + (float) p[1] + "|" + (float) p[2];
             Tracker.Path path = PATHS.get(key);
@@ -170,6 +170,7 @@ final class Steadies {
             }
             if (path.ms.length < 3) continue;
             set.aims.add(path.until(limit));
+            set.ramps.add(p[3]);
         }
         return problem;
     }

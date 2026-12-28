@@ -39,7 +39,7 @@ final class Project {
         /** Was die Datei mitbringt: Lagedaten, Objektivdaten, schon in der Kamera stabilisiert. */
         boolean motion, ownLens, inCamera, upright, flat;
         double ratio = 16 / 9.0;
-        /** Punkte, die das Bild festhalten soll, nach Zeit geordnet: Zeit im Original in ms, x und y im Bild (0 bis 1); x unter 0 laesst los. */
+        /** Punkte, die das Bild festhalten soll, nach Zeit geordnet: Zeit im Original in ms, x und y im Bild (0 bis 1), Dauer des Schwenks dorthin in ms; x unter 0 laesst los. */
         List<double[]> points = new ArrayList<>();
         /** Die Punkte in die Bildmitte holen. */
         boolean centre;
@@ -48,9 +48,9 @@ final class Project {
         int pointAt(double ms) { int i = points.size() - 1; while (i >= 0 && points.get(i)[0] > ms + 1) i--; return i; }
 
         /** Setzt einen Punkt; einer unmittelbar daneben wird ersetzt. */
-        void aim(double ms, double x, double y) {
+        void aim(double ms, double x, double y, double ramp) {
             points.removeIf(p -> Math.abs(p[0] - ms) < 150);
-            points.add(pointAt(ms) + 1, new double[] {ms, x, y});
+            points.add(pointAt(ms) + 1, new double[] {ms, x, y, ramp});
         }
 
         List<double[]> copyPoints() { List<double[]> l = new ArrayList<>(); for (double[] p : points) l.add(p.clone()); return l; }
@@ -80,7 +80,7 @@ final class Project {
 
         JSONObject write() throws JSONException {
             JSONArray spots = new JSONArray();
-            for (double[] p : points) spots.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]));
+            for (double[] p : points) spots.put(new JSONArray().put(p[0]).put(p[1]).put(p[2]).put(p[3]));
             return new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("end", endMs)
                     .put("speed", speed).put("fps", fps).put("volume", volume).put("filter", grade.look).put("farben", colours(grade)).put("transition", transition).put("auto", auto)
                     .put("fix", fix).put("smooth", smooth).put("horizon", horizon).put("straight", straight).put("zoomMode", zoomMode).put("mostZoom", mostZoom)
@@ -106,7 +106,7 @@ final class Project {
             c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = o.optDouble("ratio", 16 / 9.0);
             c.centre = o.optBoolean("centre"); c.flat = o.optBoolean("flat");
             JSONArray spots = o.optJSONArray("points");
-            for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2)}); }
+            for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2), p.optDouble(3, Steady.RAMP)}); }
             return c;
         }
     }
@@ -153,14 +153,15 @@ final class Project {
 
     /** Womit zum Takt geschnitten wurde, damit es sich mit einem Druck wiederholen laesst. */
     static final class CutPlan {
-        long lengthMs;
+        /** leastMs: Mindestlaenge jeder Einstellung, 0: egal. */
+        long lengthMs, leastMs;
         int pace;
         boolean strong, mute, ramps;
         String title = "";
-        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("strong", strong).put("mute", mute).put("ramps", ramps).put("title", title); }
+        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("title", title); }
         static CutPlan read(JSONObject o) throws JSONException {
             CutPlan p = new CutPlan();
-            p.lengthMs = o.getLong("length"); p.pace = o.getInt("pace"); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.title = o.getString("title");
+            p.lengthMs = o.getLong("length"); p.pace = o.getInt("pace"); p.leastMs = o.optLong("least"); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.title = o.getString("title");
             return p;
         }
     }

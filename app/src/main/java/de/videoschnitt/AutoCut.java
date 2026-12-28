@@ -96,9 +96,10 @@ final class AutoCut {
      * @param startBeat Schlag, mit dem der Film beginnt
      * @param lengthMs gewuenschte Laenge; gewuenschte Bereiche duerfen sie ueberschreiten
      * @param pace Schlaege je Einstellung (2 bis 128); bis 4 folgt die Laenge zusaetzlich der Lautstaerke, ab 8 bleibt es durchgehend ruhig
+     * @param leastMs so lang ist jede Einstellung mindestens, 0: egal. Nur Teile, die schon in den Aufnahmen kuerzer sind, bleiben kuerzer
      * @param ramps einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte
      */
-    static Result cut(Beats beats, int startBeat, long lengthMs, int pace, boolean ramps, List<Source> sources) {
+    static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, boolean ramps, List<Source> sources) {
         List<Region> regions = regions(sources);
         long free = 0, wanted = 0;
         for (Region r : regions) if (r.wanted) wanted += r.length(); else free += r.length();
@@ -107,7 +108,7 @@ final class AutoCut {
         double share = 1;
         // Kurze Reststuecke lassen sich nicht immer fuellen; dann bekommen die uebrigen im naechsten Anlauf mehr
         for (int attempt = 0; attempt < 6; attempt++) {
-            Result r = new Walk(beats, startBeat, goal, pace, ramps && free > 1.4 * Math.max(0, goal - wanted), sources, regions, free, wanted, share).run();
+            Result r = new Walk(beats, startBeat, goal, pace, leastMs, ramps && free > 1.4 * Math.max(0, goal - wanted), sources, regions, free, wanted, share).run();
             if (best == null || r.missed < best.missed || r.missed == best.missed && r.durationMs > best.durationMs) best = r;
             if (r.durationMs >= goal * 0.93 || r.durationMs == 0 && attempt > 2) break;
             share *= Math.min(3, Math.max(1.15, goal / (double) Math.max(1, r.durationMs)));
@@ -118,7 +119,7 @@ final class AutoCut {
     private static final class Walk {
         private final Beats beats;
         private final int start, pace;
-        private final long goal, free;
+        private final long goal, free, least;
         private long wantedLeft;
         private final boolean ramps;
         private final List<Source> sources;
@@ -127,8 +128,8 @@ final class AutoCut {
         private final Result out = new Result();
         private int beat;
 
-        Walk(Beats beats, int start, long goal, int pace, boolean ramps, List<Source> sources, List<Region> regions, long free, long wanted, double share) {
-            this.beats = beats; this.start = beat = start; this.goal = goal; this.pace = pace; this.ramps = ramps; this.sources = sources; this.regions = regions; this.free = free;
+        Walk(Beats beats, int start, long goal, int pace, long least, boolean ramps, List<Source> sources, List<Region> regions, long free, long wanted, double share) {
+            this.beats = beats; this.least = least; this.start = beat = start; this.goal = goal; this.pace = pace; this.ramps = ramps; this.sources = sources; this.regions = regions; this.free = free;
             wantedLeft = wanted;
             freeGoal = Math.max(0, goal - wanted) * share;
         }
@@ -156,6 +157,40 @@ final class AutoCut {
             while (end > beat && (span(beat, end) > room || (end - start) % 4 != 0)) end--;
             int count = end - beat;
             return count >= full || count >= (only ? 4 : Math.min(full / 2, 16)) ? end : -1;
+        }
+
+        /** Erster Schlag, mit dem die Einstellung lang genug ist; dahinter gibt es keinen: Zahl der Schlaege. */
+        private int enough() {
+            int end = beat + 1;
+            while (end < beats.times.length && span(beat, end) < least) end++;
+            return end;
+        }
+
+        /** Verlaengert auf die Mindestlaenge, wenn moeglich bis zu einem Taktanfang. */
+        private int stretch(int next) {
+            if (next < beats.times.length && span(beat, next) >= least) return next;
+            int end = enough();
+            if (end - beat >= 4) while ((end - start) % 4 != 0) end++;
+            return end;
+        }
+
+        /**
+         * Was noch geht, wenn die vorgesehene Laenge nicht passt; -1: nichts.
+         * @param room Platz im Video, left Platz im Film
+         */
+        private int squeeze(Region r, long room, long left, boolean only) {
+            int last = beats.times.length - 1, end = enough();
+            if (end <= last && span(beat, end) <= Math.min(room, left)) return end;
+            // Kuerzer nur, wenn der Teil selbst zu kurz ist (dann so viel davon wie moeglich) oder sonst gar kein Film entsteht
+            boolean small = end > last || span(beat, end) > r.length();
+            if (!only || !small && beat != start) return -1;
+            end = beat;
+            while (end < last && span(beat, end + 1) <= room) end++;
+            if (span(beat, end) > left) {
+                if (beat != start) return -1;
+                while (span(beat, end) > left) end--;
+            }
+            return end - beat >= (pace >= CALM ? 4 : 1) ? end : -1;
         }
 
         /** Teilstuecke einer Einstellung aus Laenge im Film und Tempo, alle Grenzen auf Schlaegen. */
@@ -198,10 +233,11 @@ final class AutoCut {
                 long need = 0;
                 while (true) {
                     int next = beat + step(beat);
-                    if (pace >= CALM) {
-                        next = shorten(next, Math.min(r.to - from - need, goal + 40 - wantedLeft - span(start, beat)), slots.isEmpty());
-                        if (next < 0) break;
-                    }
+                    long room = r.to - from - need, left = goal + 40 - wantedLeft - span(start, beat);
+                    if (least > 0) next = stretch(next);
+                    if (pace >= CALM) next = shorten(next, Math.min(room, left), slots.isEmpty());
+                    if (least > 0 && (next < 0 || next >= beats.times.length || span(beat, next) > Math.min(room, left) || span(beat, next) < least)) next = squeeze(r, room, left, slots.isEmpty());
+                    if (next < 0) break;
                     if (next >= beats.times.length || span(start, next) + wantedLeft > goal + 40) break;
                     long[][] p = parts(beat, next);
                     if (need(p) > r.to - from - need) p = new long[][] {{span(beat, next), 1}};

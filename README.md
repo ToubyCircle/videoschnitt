@@ -13,7 +13,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Vier Schritte:** Aufnahmen, Schnitt, Gestalten und Export. Jeder zeigt nur, was dort gebraucht wird, und ein Knopf führt weiter. Jedes Projekt merkt sich Schritt, Stelle und die Einstellungen aller Werkzeuge
 - **Aufnahmen und Schnitt:** Unter „Aufnahmen“ wählst du Videos aus und markierst, was hineinmuss und was gesperrt ist. Die so getrennten Teile kommen als einzelne Clips in den „Schnitt“ und passen sich an, wenn sich Markierungen später ändern; ein Taktschnitt lässt sich mit einem Druck neu berechnen
 - **Themes:** legen fest, welche Übergänge an Höhepunkten, neuen Abschnitten und dazwischen stehen und wie der Titel aussieht
-- **Zum Takt schneiden:** findet Tempo und Taktanfänge eines Liedes, sucht in den Videos die Stellen mit viel Bewegung und legt alle Schnitte auf die Schläge. In lauten Teilen wird schneller geschnitten, in leisen ruhiger
+- **Zum Takt schneiden:** findet Tempo und Taktanfänge eines Liedes, sucht in den Videos die Stellen mit viel Bewegung und legt alle Schnitte auf die Schläge. Wie oft geschnitten wird, stellst du von „sehr schnell“ bis „fast keine“ ein, dazu eine Mindestlänge je Clip
 - **Tempowechsel:** beschleunigt beim Taktschnitt auf Wunsch einzelne Teile, etwa auf einen Höhepunkt zu; alle Wechsel liegen auf Schlägen. Von Hand geht es für ganze Clips oder ein Stück ab der weissen Linie
 - **Musik:** 31 mitgelieferte Stücke in fünf Stimmungen oder eigene Dateien
 - **Nur ausrichten:** rückt eigene Schnitte auf den nächsten Schlag
@@ -27,7 +27,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Tempo** von 0,25× bis 8×, **Text**, Lautstärke von Originalton und Musik
 - **Kameradaten:** Erkennt bei DJI und GoPro, ob die Kamera schon stabilisiert hat, bei GoPro auch den entzerrten Linear-Modus
 - **Ganzes Kamerabild:** Bei den Aufnahmen ist immer auch der Rand zu sehen, der im Film wegfällt
-- **Punkt festhalten (Point of Interest):** An beliebig vielen Stellen im Bild antippen, was ruhig stehen soll. Die App verfolgt den Punkt mit Bild und Bewegungsdaten und hält ihn am Ort oder in der Bildmitte
+- **Punkt festhalten (Point of Interest):** An beliebig vielen Stellen im Bild antippen, was ruhig stehen soll. Die App verfolgt den Punkt mit Bild und Bewegungsdaten und hält ihn am Ort oder in der Bildmitte. Für jeden Punkt lässt sich einstellen, wie sanft oder abrupt das Bild dorthin schwenkt
 - **Formate**, schon bei den Aufnahmen gewählt, damit die Stabilisierung das grösste Bild nutzt: 16:9, 9:16, 1:1, 4:3, 4:5 und 21:9; Export von 720p bis 4K mit 30 oder 60 fps nach `Movies/Gyrocut`
 
 ## Grenzen

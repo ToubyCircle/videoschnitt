@@ -480,7 +480,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (aiming) {
             Project.Clip c = clip();
             int now = c.pointAt(source());
-            if (now >= 0 && c.points.get(now)[1] >= 0) tool("Loslassen", R.drawable.i_clear, () -> { c.aim(source(), -1, -1); aimed(); });
+            if (now >= 0 && c.points.get(now)[1] >= 0) tool("Loslassen", R.drawable.i_clear, () -> { c.aim(source(), -1, -1, 0); aimed(); });
+            if (now >= 0 && c.points.get(now)[1] >= 0) tool("Sanft oder abrupt", R.drawable.i_steady, () -> askRamp(c.points.get(now)));
             if (now >= 0) tool(c.points.get(now)[1] >= 0 ? "Punkt löschen" : "Ende löschen", R.drawable.i_trash, () -> { c.points.remove(now); aimed(); });
             if (!c.points.isEmpty()) tool(c.centre ? "Am Ort halten" : "Zur Bildmitte", R.drawable.i_point, () -> { c.centre = !c.centre; keep("punkt.mitte", c.centre ? 1 : 0); aimed(); });
             if (jump(-1) >= 0) tool("Voriger Punkt", R.drawable.i_left, () -> go(jump(-1)));
@@ -631,10 +632,30 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         if (p == null || p[0] < 0.01 || p[0] > 0.99 || p[1] < 0.01 || p[1] > 0.99) { toast("Dort ist kein Bild. Tippe auf eine Stelle im Video."); return; }
         if (c.points.isEmpty()) c.centre = kept("punkt.mitte", 0) == 1;
-        c.aim(ms, p[0], p[1]);
+        double ramp = kept("punkt.schwenk", (int) Steady.RAMP);
+        for (double[] old : c.points) if (Math.abs(old[0] - ms) < 150 && old[1] >= 0) ramp = old[3]; // wird ersetzt
+        c.aim(ms, p[0], p[1], ramp);
         Log.i("videoschnitt", String.format(Locale.ROOT, "Punkt gesetzt bei %.0f ms: %.4f %.4f", ms, p[0], p[1]));
         c.fix = true; // ohne Objektivdaten bleibt das Bild dabei unverzerrt
         aimed();
+    }
+
+    private static final int[] RAMPS = {0, 100, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 4000};
+
+    /** Wie schnell das Bild zu diesem Punkt schwenkt; neue Punkte uebernehmen die letzte Wahl. */
+    private void askRamp(double[] point) {
+        int now = 0;
+        while (now < RAMPS.length - 1 && RAMPS[now] < point[3]) now++;
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        SeekBar s = slider(box, RAMPS.length - 1, now, i -> RAMPS[i] == 0 ? "Springt sofort zum Punkt"
+                : (i < 3 ? "Abrupt" : i < 5 ? "Zügig" : i < 7 ? "Mittel" : i < 9 ? "Sanft" : "Sehr sanft") + String.format(Locale.GERMAN, ": %.1f Sekunden", RAMPS[i] / 1000.0));
+        s.setContentDescription("Schwenk");
+        new AlertDialog.Builder(this).setTitle("Schwenk zu diesem Punkt").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            point[3] = RAMPS[s.getProgress()];
+            keep("punkt.schwenk", RAMPS[s.getProgress()]);
+            aimed();
+        }).show();
     }
 
     /** Punkte haben sich geaendert; sie gelten fuer jeden Clip aus demselben Video. */
@@ -2166,8 +2187,17 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.addView(marks);
         // Wer frueher die Stufe Ruhig hatte, beginnt eine Stufe ruhiger als bisher
         int before = new int[] {3, 1, 0}[Math.max(0, Math.min(2, kept("takt.tempo", 1)))];
-        SeekBar pace = slider(box, PACES.length - 1, kept("takt.stufe", before), i -> "Schnitte: " + PACES[i] + ", etwa alle " + seconds((2 << i) * 60 / beats.bpm));
+        double[] least = {kept("takt.mindest", 0) / 2.0};
+        IntFunction<String> often = i -> "Schnitte: " + PACES[i] + ", etwa alle " + seconds(Math.max(least[0], (2 << i) * 60 / beats.bpm));
+        SeekBar pace = slider(box, PACES.length - 1, kept("takt.stufe", before), often);
         pace.setContentDescription("Schnitttempo");
+        TextView paceText = (TextView) box.getChildAt(box.getChildCount() - 2);
+        SeekBar shortest = slider(box, 40, kept("takt.mindest", 0), i -> {
+            least[0] = i / 2.0;
+            paceText.setText(often.apply(pace.getProgress()));
+            return "Mindestlänge je Clip: " + (i == 0 ? "aus" : seconds(i / 2.0));
+        });
+        shortest.setContentDescription("Mindestlänge");
         CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen"), mute = check(box, "Originalton stummschalten"), ramps = check(box, "Einzelne Teile passend zur Musik beschleunigen");
         strong.setChecked(kept("takt.stark", 1) == 1);
         mute.setChecked(kept("takt.stumm", 1) == 1);
@@ -2180,11 +2210,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     Project.CutPlan plan = new Project.CutPlan();
                     plan.lengthMs = (length.getProgress() + 1) * 5000L;
                     plan.pace = 2 << pace.getProgress();
+                    plan.leastMs = shortest.getProgress() * 500L;
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
                     plan.title = title.getText().toString().trim();
                     project.theme = theme[0];
                     cut(plan);
-                }).setOnDismissListener(d -> kit().edit().putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress())
+                }).setOnDismissListener(d -> kit().edit().putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
                         .putInt("takt.stark", strong.isChecked() ? 1 : 0).putInt("takt.stumm", mute.isChecked() ? 1 : 0).putInt("takt.rampen", ramps.isChecked() ? 1 : 0)
                         .putString("takt.titel", title.getText().toString().trim()).apply()).show();
     }
@@ -2229,7 +2260,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 for (Project.Mark m : project.marks) if (m.uri.equals(c.uri)) (m.wanted ? from.wanted : from.banned).add(new long[] {(long) (m.from / c.speed), (long) Math.ceil(m.to / c.speed)});
                 sources.add(from);
             }
-            AutoCut.Result result = AutoCut.cut(beats, first, length, pace, ramps, sources);
+            AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, ramps, sources);
             List<AutoCut.Piece> pieces = result.pieces;
             if (pieces.isEmpty()) { toast("Das freie Material oder das Lied ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
@@ -2269,6 +2300,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             position = 0;
             changed();
             Log.i("videoschnitt", "Taktschnitt " + made.size());
+            StringBuilder lengths = new StringBuilder();
+            for (Project.Clip c : made) lengths.append(' ').append(c.durationMs());
+            Log.i("videoschnitt", "Laengen" + lengths);
             if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Nimm ein längeres Lied.");
             else toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");
         });

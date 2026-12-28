@@ -175,4 +175,25 @@ public class TrackerTest {
             }
         }
     }
+
+    /** Jeder Punkt hat seine eigene Schwenkdauer; am Punkt selbst steht er immer schon in der Mitte. */
+    @Test public void schwenktSanftOderAbrupt() {
+        Telemetry data = gyro();
+        double[] one = hit(0.6, 0.5, 3000);
+        for (double ramp : new double[] {0, 200, 700, 2000}) {
+            Steady.Settings set = new Steady.Settings();
+            set.most = 400; set.centre = true;
+            Steady plain = new Steady(data, LENS, set, 16 / 9.0, 0, 5000);
+            set = new Steady.Settings();
+            set.most = 400; set.centre = true;
+            set.aims.add(follow(data, 3000, 4500, 0.6, 0.5)); set.ramps.add(ramp);
+            Steady s = new Steady(data, LENS, set, 16 / 9.0, 0, 5000);
+            double[] far = shown(plain, one, 3000 - ramp - 60, 1), before = shown(s, one, 3000 - ramp - 60, 1), half = shown(s, one, 3000 - ramp / 2, 1), at = shown(s, one, 3020, 1), free = shown(plain, one, 3000 - ramp / 2, 1);
+            double share = Math.hypot(half[0], half[1]) / Math.hypot(free[0], free[1]);
+            System.out.printf("Schwenk %.0f ms: davor %.4f vom freien Weg, auf halber Strecke %.2f, am Punkt %.3f%n", ramp, Math.hypot(far[0] - before[0], far[1] - before[1]), share, Math.hypot(at[0], at[1]));
+            assertTrue(Math.hypot(far[0] - before[0], far[1] - before[1]) < 0.005);
+            if (ramp > 0) assertEquals(0.45, share, 0.2);
+            assertTrue(Math.hypot(at[0], at[1]) < 0.03);
+        }
+    }
 }
