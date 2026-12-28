@@ -92,7 +92,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private int step;
     private boolean thenBeat;
     private final Button[] steps = new Button[4];
-    private TextView hint;
+    private TextView hint, creditText;
+    private LinearLayout creditBox;
     private LinearLayout cards;
     private Button renew, next, projectButton, undoButton;
     private android.widget.ImageButton play;
@@ -193,6 +194,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(16), dp(6), dp(16), dp(8));
         view.addView(hint);
+        // Im Reiter Export: was bei freier Musik genannt werden muss
+        creditBox = column();
+        creditBox.setPadding(dp(16), dp(4), dp(16), dp(4));
+        TextView creditHead = label("Musiknachweis für die Beschreibung", 13);
+        creditHead.setTextColor(getColor(R.color.muted));
+        creditBox.addView(creditHead);
+        creditText = label("", 14);
+        creditText.setTextIsSelectable(true);
+        creditBox.addView(creditText);
+        creditBox.addView(button("Musiknachweis kopieren", v -> copyCredit()));
+        creditBox.setVisibility(View.GONE);
+        view.addView(creditBox);
 
         message = label("", 15);
         message.setGravity(Gravity.CENTER);
@@ -404,6 +417,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         else text = "Schau dir den Film an, wähle das Format und erstelle ihn.";
         hint.setText(text);
         hint.setVisibility(settings ? View.GONE : View.VISIBLE);
+        boolean credit = step == EXPORT && film && !settings && credited();
+        if (credit) creditText.setText(project.music.credit);
+        creditBox.setVisibility(credit ? View.VISIBLE : View.GONE);
         cards.setVisibility(step != TAKES && takes && !film ? View.VISIBLE : View.GONE);
         next.setText(!takes && !film ? "Videos auswählen" : step == EXPORT && film ? "Film erstellen" : step == TAKES || !film ? "Weiter zum Schnitt" : step == CUT ? "Weiter zum Gestalten" : "Weiter zum Export");
         next.setVisibility(settings || markFrom >= 0 || aiming || step == CUT && !film && takes ? View.GONE : View.VISIBLE);
@@ -2295,6 +2311,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         work("Lied wird geladen", (percent, stop) -> file[0] = Openverse.load(s, new java.io.File(getFilesDir(), "musik"), testService(), percent, stop::get), () -> addMusic(Uri.fromFile(file[0]), s));
     }
 
+    /** Im Film laeuft Musik, deren Herkunft genannt werden soll. */
+    private boolean credited() { return project.music != null && project.music.volume > 0 && !project.music.credit.isEmpty(); }
+
     private void copyCredit() {
         ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Musiknachweis", project.music.credit));
         toast("Musiknachweis kopiert");
@@ -2561,7 +2580,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         Intent share = new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         AlertDialog.Builder done = new AlertDialog.Builder(this);
-        boolean credit = project.music != null && project.music.volume > 0 && !project.music.credit.isEmpty();
+        boolean credit = credited();
         if (credit) done.setView(padded(button("Musiknachweis kopieren", v -> copyCredit())));
         done.setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Gyrocut, sichtbar in der Galerie." + (credit ? "\n\nSetze beim Veröffentlichen diesen Text in die Beschreibung:\n" + project.music.credit : ""))
                 .setPositiveButton("Ansehen", (d, w) -> open(view)).setNeutralButton("Weitergeben", (d, w) -> open(Intent.createChooser(share, "Film weitergeben"))).setNegativeButton("Schliessen", null).show();
