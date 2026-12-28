@@ -1935,14 +1935,27 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
         RadioGroup side = radios(new String[] {"720p, kleine Datei", "1080p", "1440p", "4K"}, kept("export.groesse", 1));
+        TextView size = label("Grösse", 14), rate = label("Bilder pro Sekunde", 14);
+        size.setTextColor(getColor(R.color.muted));
+        rate.setTextColor(getColor(R.color.muted));
+        rate.setPadding(0, dp(10), 0, 0);
+        box.addView(size);
         box.addView(side);
-        CheckBox smooth = check(box, "60 Bilder pro Sekunde, sofern vorhanden");
-        smooth.setChecked(kept("export.fluessig", 1) == 1);
-        new AlertDialog.Builder(this).setTitle("Exportieren").setView(box).setNegativeButton("Abbrechen", null).setOnDismissListener(d -> { keep("export.groesse", side.getCheckedRadioButtonId()); keep("export.fluessig", smooth.isChecked() ? 1 : 0); }).setPositiveButton("Starten", (d, w) -> {
+        box.addView(rate);
+        RadioGroup fps = radios(new String[] {"30 fps", "60 fps"}, kept("export.fluessig", 1));
+        fps.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 2; i++) fps.getChildAt(i).setLayoutParams(new RadioGroup.LayoutParams(0, dp(48), 1));
+        box.addView(fps);
+        int slow = 0;
+        for (Project.Clip c : project.clips) if (c.fps * c.speed < 48) slow++;
+        if (slow > 0) box.addView(label(slow == project.clips.size() ? "Deine Aufnahmen haben weniger als 60 Bilder pro Sekunde, 60 fps bringt hier nichts." : slow + " von " + project.clips.size() + " Clips haben weniger als 60 Bilder pro Sekunde. Sie behalten ihre eigene Bildrate.", 13));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this).setTitle("Exportieren").setView(scroll).setNegativeButton("Abbrechen", null).setOnDismissListener(d -> { keep("export.groesse", side.getCheckedRadioButtonId()); keep("export.fluessig", fps.getCheckedRadioButtonId()); }).setPositiveButton("Starten", (d, w) -> {
             Project.save(this, project.write());
             // Die Vorschau gibt ihre Decoder frei, der Export braucht sie
             drop();
-            ExportService.start(this, SIDES[side.getCheckedRadioButtonId()], smooth.isChecked() ? 60 : 30);
+            ExportService.start(this, SIDES[side.getCheckedRadioButtonId()], fps.getCheckedRadioButtonId() != 0 ? 60 : 30);
             handler.removeCallbacks(watchExport);
             handler.post(watchExport);
         }).show();

@@ -164,12 +164,17 @@ def frames(path):
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'fps=2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
     return [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)]
 
-def export(name):
+def dense(path):
+    """Meiste Bilder innerhalb einer Sekunde."""
+    t = sorted(float(v.strip(',')) for v in subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', path], capture_output=True, text=True).stdout.split())
+    return max(sum(a <= b < a + 1 for b in t) for a in t)
+
+def export(name, fps='60 fps'):
     """Exportiert mit 720p und gibt Laenge, Breite, Hoehe und Lautstaerke zurueck."""
     clear()
     tap('Export'); tap('Film erstellen'); 
     if 'Allow' in text() or 'allow' in text(): tap('Allow')
-    tap('720p, kleine Datei'); photo(name + '-dialog'); tap('Starten')
+    tap('720p, kleine Datei'); tap(fps); photo(name + '-dialog'); print('  ', [t for t, b in screen() if 'pro Sekunde' in t], flush=True); tap('Starten')
     ok = logged('Export fertig', 420)
     check(name + ': Export fertig', ok)
     time.sleep(2); photo(name + '-fertig')
@@ -251,6 +256,7 @@ if os.environ.get('DAUER'):
         time.sleep(2); tap('Schliessen' if good else 'OK')
     sys.exit(1)
 r = export('hand')
+if r: print('   Bilder je Sekunde', dense('hand.mp4')); check('60 fps', 55 <= dense('hand.mp4') <= 62)
 if r:
     check('Laenge mit Tempo', abs(r[0] - 26) < 0.4)
     check('Groesse', r[1:3] == (1280, 720))
@@ -303,7 +309,8 @@ total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
 print('   Filmlaenge', seconds)
 tap('Export'); tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
-r = export('takt')
+r = export('takt', '30 fps')
+if r: print('   Bilder je Sekunde', dense('takt.mp4')); check('30 fps', 26 <= dense("takt.mp4") <= 37)
 if r:
     check('Laenge Taktschnitt', seconds > 7 and abs(r[0] - seconds) < 0.4)
     check('Hochformat', r[1:3] in ((720, 1280), (1280, 720)))
