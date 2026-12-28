@@ -83,7 +83,7 @@ if r:
     print('   Punkt 1 neben der Bildmitte', a, 'Punkt 2', b)
     check('Punkte stehen in der Bildmitte', all(m[0] > 0.6 and abs(m[1]) < 30 and abs(m[2]) < 30 for m in a + b))
 tap('Gestalten'); time.sleep(2); clip_tap(); tap_tool('Punkt festhalten')
-tap_tool('Punkt löschen'); time.sleep(3); tap_tool('Nächster Punkt'); time.sleep(2); tap_tool('Punkt löschen'); time.sleep(3); check('Punkte geloescht', 'Punkt löschen' not in text())
+tap_tool('Punkt löschen'); time.sleep(3); tap_tool('Voriger Punkt'); time.sleep(2); tap_tool('Punkt löschen'); time.sleep(3); check('Punkte geloescht', 'Punkt löschen' not in text())
 tap_tool('Beenden'); deselect()
 for _ in range(6): pull(-900)
 clear(); tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Tempo'); tap('4×  schneller'); tap('Nur ein Stück ab der weissen Linie'); photo('17-tempo'); tap('Übernehmen')
@@ -96,7 +96,7 @@ if r:
     check('Auch beschleunigt ruhig', after[0] < 0.2 * before[0])
 
 tap_start('Test'); photo('19-projekte'); layout(); tap_start(before_name.replace(' ▾', ''))
-check('Erstes Projekt wieder offen', shows('/ ' + film_now, 30)); check('Seine Vorschau', logged('Vorschau bereit', 60))
+time.sleep(3); tap('Aufnahmen'); check('Erstes Projekt wieder offen', shows('/ ' + film_now, 30)); check('Seine Vorschau', logged('Vorschau bereit', 60))
 tap_start(before_name); tap_start('Test'); check('Zweites Projekt wieder offen', shows('/ 0:04,5', 30))
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
