@@ -210,7 +210,7 @@ print(adb('install', '-g', 'gyrocut.apk', timeout=180))
 shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
 with open('ci/kreis.cube', 'w') as f: # LUT, die die Farbkanaele im Kreis tauscht: Gruen wird Rot
     f.write('TITLE "Kreis"\nLUT_3D_SIZE 5\n' + ''.join(f'{g / 4} {b / 4} {r / 4}\n' for b in range(5) for g in range(5) for r in range(5)))
-for f in ('flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4', 'kreis.cube'):
+for f in ('kreis.cube', 'flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4'):
     adb('push', 'ci/' + f, '/sdcard/Download/' + f, timeout=120)
     shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + f)
 shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')
@@ -251,7 +251,7 @@ tap_tool('Farben'); time.sleep(3); layout(); photo('8-farben-licht'); check('Far
 tap('Farbe'); time.sleep(1); colourful = shade(); clear()
 bar = [b for t, b in screen() if t == 'Sättigung' and b[2] - b[0] > 500][0]
 shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[0] + 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(3)
-grey = shade(); photo('8-farben-grau'); check('Regler wirkt', shows('Sättigung: -100') and max(grey) - min(grey) < 8 < max(colourful) - min(colourful))
+grey = shade(); photo('8-farben-grau'); print('  ', [l.split('videoschnitt: ')[-1][:160] for l in log()][-6:]); check('Regler wirkt', shows('Sättigung: -100') and max(grey) - min(grey) < 8 < max(colourful) - min(colourful))
 check('Ohne Neuladen', not any('Vorschau laedt' in l for l in log()))
 def lower():
     for _ in range(3): shell('input', 'swipe', '900', '2150', '900', '1850', '400')

@@ -500,8 +500,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (selected >= 0) {
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
-                tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters));
-                tool("Farben", R.drawable.i_colour, () -> openTiles(this::fillColours));
+                tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters, true));
+                tool("Farben", R.drawable.i_colour, () -> openTiles(this::fillColours, true));
                 move();
                 tool("Entfernen", R.drawable.i_trash, this::removeRecording);
             } else if (some) {
@@ -541,9 +541,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             }
         } else if (step == STYLE && some) {
             if (selected >= 0) {
-                if (selected > 0) tool("Übergang", R.drawable.i_transition, () -> openTiles(this::fillTransitions));
-                tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters));
-                tool("Farben", R.drawable.i_colour, () -> openTiles(this::fillColours));
+                if (selected > 0) tool("Übergang", R.drawable.i_transition, () -> openTiles(this::fillTransitions, false));
+                tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters, true));
+                tool("Farben", R.drawable.i_colour, () -> openTiles(this::fillColours, true));
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Lautstärke", R.drawable.i_sound, this::askVolume);
@@ -729,8 +729,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             });
             return;
         }
+        if (player != null && instant != colouring) drop();
         if (player == null) {
-            player = new CompositionPlayer.Builder(getApplicationContext())
+            instant = colouring;
+            player = new CompositionPlayer.Builder(getApplicationContext()).experimentalSetEnableReplayableCache(instant)
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build();
             player.setVideoSurfaceView(frame.surface);
             CompositionPlayer mine = player;
@@ -1068,10 +1070,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private android.graphics.Bitmap[][] tileMoves;
 
     /** Holt je ein Bild vom Ende des vorigen und vom Anfang dieses Clips und zeigt damit die Auswahl. */
-    private void openTiles(Runnable fill) {
+    private void openTiles(Runnable fill, boolean colours) {
         show(fill);
         refresh();
-        if (live != clip()) load(); // die Regler sollen schon beim ersten Ziehen wirken
+        colouring = colours;
+        if (live != clip() || instant != colours) load(); // die Regler sollen schon beim ersten Ziehen wirken
         tileImages(selected, () -> { if (panelFill == fill) fillPanel(); });
     }
 
@@ -1290,12 +1293,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         scroll.post(() -> { if (current[0] != null) scroll.scrollTo(Math.max(0, current[0].getLeft() - dp(80)), 0); });
     }
 
-    private final Runnable again = () -> { if (player != null && !player.isPlaying()) player.seekTo(still()); };
+    /** Farben oder Filter sind offen; der Player haelt dann das letzte Bild bereit, um es mit neuen Werten zu zeichnen. */
+    private boolean colouring, instant;
+
+    private final Runnable again = () -> {
+        if (player == null || player.isPlaying()) return;
+        if (instant) player.experimentalRedrawLastFrame(); else player.seekTo(still());
+    };
 
     /** Zeichnet das stehende Bild mit den neuen Werten; beim Abspielen kommt das naechste ohnehin. */
     private void redraw() {
         if (handler.hasCallbacks(again)) return;
-        handler.postDelayed(again, 90);
+        handler.postDelayed(again, 40);
     }
 
     /** Farben sind fertig eingestellt: sichern, auf denselben Ursprung uebertragen und nur wenn noetig neu laden. */
@@ -1319,7 +1328,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (selected < 0) return;
             clip().grade.lut = got[0];
             clip().grade.lutMix = 100;
-            if (panelFill == null) { part = 5; openTiles(this::fillColours); }
+            if (panelFill == null) { part = 5; openTiles(this::fillColours, true); }
             recoloured();
         });
     }
@@ -1374,7 +1383,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         panelScroll.setVisibility(View.GONE);
         panelFill = null;
         panel.removeAllViews();
-        if (GradeEffect.before) { GradeEffect.before = false; redraw(); }
+        GradeEffect.before = false;
+        if (colouring) { colouring = false; load(); }
         if (overview) { overview = false; load(); }
     }
 
