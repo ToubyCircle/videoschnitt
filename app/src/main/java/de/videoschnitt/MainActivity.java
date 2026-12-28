@@ -716,6 +716,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         CompositionPlayer old = player;
         player = null;
         if (old != null) try { old.release(); } catch (RuntimeException e) { Log.w("videoschnitt", "Freigeben", e); }
+        Tail.abandon(false);
         play.setImageResource(R.drawable.i_play);
         play.setContentDescription("Abspielen");
     }
@@ -2427,6 +2428,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             StringBuilder lengths = new StringBuilder();
             for (Project.Clip c : made) lengths.append(' ').append(c.durationMs());
             Log.i("videoschnitt", "Laengen" + lengths);
+            lengths.setLength(0);
+            for (Project.Clip c : made) lengths.append(' ').append(c.startMs).append('-').append(c.endMs);
+            Log.i("videoschnitt", "Stellen" + lengths);
             if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Nimm ein längeres Lied.");
             else toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");
         });

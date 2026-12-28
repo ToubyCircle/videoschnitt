@@ -16,7 +16,9 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     tap('Schnitt'); time.sleep(3); clear(); tap('Musik'); time.sleep(1)
     if nr: tap('Anderes Lied')
     tap('Eigene Datei'); choose(name); check('Takt ' + name, logged('Takt 120', 120)); time.sleep(4)
-    clear(); tap_tool('Zum Takt schneiden'); tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
+    clear(); tap_tool('Zum Takt schneiden')
+    row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]; shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith('Länge')]); tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
+    stellen = [tuple(int(v) / 1000 for v in p.split('-')) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
     start = [int(re.search(r'uebersprungen (\d+)', l)[1]) for l in log() if 'Ton ab' in l][-1] / 1000
     r = export('ton' + str(nr))
     if not r: continue
@@ -27,11 +29,37 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     print(f'   {name} ab {start} s: im Film {shift:.0f} ms zu spaet, Kicks im Film bei {here} ms, im Lied {there} ms neben dem Schnitt', info)
     check('Im Takt ' + name, abs(here) <= 30)
 
+# Beim Ueberblenden laeuft die alte Aufnahme weiter
+def scroll_to(name):
+    for _ in range(14):
+        if [1 for t, b in screen() if t.startswith(name) and b[3] < 2050]: tap_start(name); return
+        shell('input', 'swipe', '700', '1700', '700', '1000', '500'); time.sleep(1)
+    print('nicht gefunden:', name)
+places = stellen
+tap('Gestalten'); time.sleep(2); clear(); tap_tool('Theme'); check('Kacheln fuer Themes', logged('Kacheln bereit 27', 90)); time.sleep(3); scroll_to('Sanft'); check('Theme Sanft', logged('Theme Sanft:', 60)); kinds = [int(v) for v in [l for l in log() if 'Theme Sanft' in l][-1].split(':')[-1].split()]
+print('   Stellen', places, 'Uebergaenge', kinds); check('Vorschau Sanft', logged('Vorschau bereit', 90)); clear(); play(9, '27-nachlauf'); print('   Vorschau', [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l])
+r = export('sanft'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', tails)
+if r:
+    def still(path, sec):
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{max(0, sec):.3f}', '-i', path, '-frames:v', '1', '-vf', 'scale=160:90', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
+        return np.frombuffer(raw, np.uint8).astype(float)
+    at, moving, frozen = 0, [], []
+    for i in range(1, len(places)):
+        at += places[i - 1][1] - places[i - 1][0]
+        if kinds[i] != 11 or places[i - 1][1] > 19.3: continue
+        for after in (0.2, 0.3, 0.4):
+            now, new = still('sanft.mp4', at + after + 0.01), still('ci/flug-eins.mp4', places[i][0] + after)
+            for old, out in ((still('ci/flug-eins.mp4', places[i - 1][1] + after), moving), (still('ci/flug-eins.mp4', places[i - 1][1] - 0.03), frozen)):
+                m = np.stack([old, new, np.ones_like(old)], 1); out.append(float(np.abs(now - m @ np.linalg.lstsq(m, now, rcond=None)[0]).mean()))
+    print('   Abweichung bei laufendem altem Bild', [round(v, 1) for v in moving], 'bei stehendem', [round(v, 1) for v in frozen])
+    check('Altes Bild laeuft weiter', bool(moving) and sum(moving) < 0.6 * sum(frozen))
+    check('Nachlauf im Export', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 12 for l in tails if 'Bilder' in l))
+
 # Eigenes Theme erstellen, anwenden, bearbeiten und loeschen
 used = lambda: [int(v) for v in [l for l in log() if ': Theme ' in l][-1].split(':')[-1].split()]
-tap('Gestalten'); time.sleep(2); clear(); tap_tool('Theme'); check('Kacheln fuer Themes', logged('Kacheln bereit 27', 90)); time.sleep(2); photo('26-themes'); layout()
+tap('Gestalten'); time.sleep(2); clear(); tap_tool('Theme'); time.sleep(4); photo('26-themes'); layout()
 tap('Eigenes Theme erstellen'); check('Theme zusammenstellen', shows('An Höhepunkten') and shows('Bewegung des Titels: ')); photo('26-eigenes'); layout()
-for i, (when, off, on) in enumerate((('An Höhepunkten', ('Blitz', 'Hineinzoomen', 'Drehzoom'), 'Würfel'), ('Bei neuen Abschnitten', ('Schwenk seitlich', 'Schwenk nach oben', 'Rolle'), 'Würfel'), ('Dazwischen, alle zwei Takte', ('Hineinzoomen', 'Schwenk seitlich', 'Rütteln'), 'Würfel'))):
+for i, (when, off, on) in enumerate(((w, ('Überblenden',), 'Würfel') for w in ('An Höhepunkten', 'Bei neuen Abschnitten', 'Dazwischen, alle zwei Takte'))):
     tap_start(when); time.sleep(1); left = set(off) | {on}
     if i == 0: photo('26-uebergaenge'); layout()
     for _ in range(12):

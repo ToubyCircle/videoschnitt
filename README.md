@@ -44,7 +44,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - `Beats.java`, `Scenes.java`, `AutoCut.java`: Takt, Szenen und automatischer Schnitt (reines Java mit Tests)
 - `Project.java`, `Projects.java`: der Film, sein Speicherformat und die Projektliste
 - `Parts.java`: Teile zwischen Markierungen und ihre Verbindung zum Schnitt
-- `Theme.java`, `TransitionEffect.java`: Themes und Übergänge
+- `Theme.java`, `TransitionEffect.java`: Themes und Übergänge; `Tail.java` lässt die alte Aufnahme im Übergang weiterlaufen
 - `Lettering.java`, `Shape.java`, `TextEffect.java`: Texte und ihre Bewegungen
 - `Media.java`: Dateien lesen
 - `Film.java`: baut daraus die Media3-Komposition für Vorschau und Export

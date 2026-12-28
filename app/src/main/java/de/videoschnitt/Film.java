@@ -57,21 +57,23 @@ final class Film {
         if (whole) { double a = canvas(p, true); size = new int[] {even(shortSide * Math.max(1, a)), even(shortSide * Math.max(1, 1 / a))}; }
         long[] beats = p.beatsInFilm();
         TransitionEffect.Handoff enter = null;
+        List<TransitionEffect.Handoff> all = new ArrayList<>();
         List<EditedMediaItem> videos = new ArrayList<>();
         long at = 0;
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
             TransitionEffect.Handoff leave = TransitionEffect.mixes(next) ? new TransitionEffect.Handoff() : null;
+            if (leave != null) { leave.tail = tail(p, c, size, export); }
             videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, !export && c == shown, p.texts, beats, enter, leave));
             enter = leave;
             at += c.durationMs();
         }
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
         tracks.add(new EditedMediaItemSequence.Builder(new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
-        List<Project.Sound> all = new ArrayList<>(p.sounds);
-        if (p.music != null) all.add(p.music);
-        addSounds(tracks, all, at, export);
+        List<Project.Sound> heard = new ArrayList<>(p.sounds);
+        if (p.music != null) heard.add(p.music);
+        addSounds(tracks, heard, at, export);
         return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
     }
 
@@ -128,6 +130,16 @@ final class Film {
     private static MediaItem item(String uri, long startMs, long endMs) {
         return new MediaItem.Builder().setUri(Uri.parse(uri)).setClippingConfiguration(
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
+    }
+
+    /** Was nach dem Clip im Original kommt, damit er im Uebergang weiterlaeuft; null, wenn da nichts ist oder es gesperrt wurde. */
+    private static Tail tail(Project p, Project.Clip c, int[] size, boolean export) {
+        long until = c.sourceMs;
+        for (Project.Mark m : p.marks) if (!m.wanted && m.uri.equals(c.uri) && m.to > c.endMs) until = Math.min(until, Math.max(c.endMs, m.from));
+        if (until - c.endMs < 100 * c.speed) return null;
+        Steady steady = Steadies.get(p, c);
+        return new Tail(c.uri, c.endMs * 1000, (until - c.endMs) * 1000, c.speed, steady == null ? null : new SteadyEffect(steady, 0, 0, 1, size[0], size[1], Steadies.fov(p, c), c.edge, aspect(p), new float[] {1, 1}),
+                c.grade.neutral() ? null : new GradeEffect(c.grade.copy(), false, true), p.fill, size[0], size[1], export);
     }
 
     private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, double fov, double aspect, float[] wide, boolean live, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {

@@ -36,9 +36,12 @@ final class Steadies {
     private static long from(Project.Clip c) { return Math.max(0, (c.startMs - MARGIN) / BLOCK * BLOCK); }
     private static long to(Project.Clip c) { return Math.min(c.sourceMs, ((c.endMs + MARGIN) / BLOCK + 1) * BLOCK); }
 
+    /** Im Uebergang laeuft die Aufnahme noch kurz weiter. */
+    private static long last(Project.Clip c) { return Math.min(c.sourceMs, c.endMs + (long) (TransitionEffect.BOTH_US / 1000 * c.speed)); }
+
     private static String key(Project p, Project.Clip c) {
         // Ein fester Zoom richtet sich nach genau diesem Clip
-        long a = c.zoomMode == Steady.FIXED ? c.startMs : from(c), b = c.zoomMode == Steady.FIXED ? c.endMs : to(c);
+        long a = c.zoomMode == Steady.FIXED ? c.startMs : from(c), b = c.zoomMode == Steady.FIXED ? last(c) : to(c);
         return c.uri + "|" + c.lens + "|" + p.format + "|" + c.smooth + "|" + c.horizon + "|" + c.straight + "|" + c.zoomMode + "|" + c.mostZoom + "|" + c.readout + "|" + c.offset + "|" + a + "|" + b + "|" + c.centre + points(c);
     }
 
@@ -112,7 +115,7 @@ final class Steadies {
                 String trouble = follow(context, c, data, lens, set, x -> percent.accept((100 * done + 90 + x / 10) / open.size()), cancelled);
                 if (cancelled.getAsBoolean()) break;
                 if (trouble != null) problem = trouble;
-                Steady s = new Steady(data, lens, set, Project.RATIOS[p.format][0] / (double) Project.RATIOS[p.format][1], fixed ? c.startMs : from(c), fixed ? c.endMs : to(c));
+                Steady s = new Steady(data, lens, set, Project.RATIOS[p.format][0] / (double) Project.RATIOS[p.format][1], fixed ? c.startMs : from(c), fixed ? last(c) : to(c));
                 READY.put(key, s);
                 Log.i("videoschnitt", "Stabilisierung " + c.name + ": " + (data == null ? "nur Objektiv" : data.camera + ", " + data.times.length + " Messungen, Auslesen " + data.readoutMs + " ms") + ", " + lens.name);
             } catch (IOException | RuntimeException e) {

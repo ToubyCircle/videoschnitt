@@ -202,6 +202,7 @@ public class ExportService extends Service {
         handler.removeCallbacksAndMessages(null);
         if (transformer != null) transformer.cancel();
         transformer = null;
+        Tail.abandon(true);
         if (part != null && part.exists() && !part.delete()) Log.w("videoschnitt", "Zwischendatei bleibt liegen");
         if (lock != null && lock.isHeld()) lock.release();
         if (state == RUNNING) { state = FAILED; error = "vom System beendet"; }
