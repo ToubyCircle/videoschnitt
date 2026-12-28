@@ -120,6 +120,9 @@ wanted_length = [t for t, b in screen() if t.startswith('Länge höchstens')][0]
 tap_start('Titel am Anfang'); shell('input', 'text', 'FLUG'); shell('input', 'keyevent', '4'); time.sleep(1); photo('9-takt-dialog'); layout(); tap('Schneiden')
 check('Taktschnitt', logged('Taktschnitt', 120)); time.sleep(4); photo('10-taktschnitt')
 check('Vorschau Taktschnitt', logged('Vorschau bereit', 60))
+heard = [l.split('videoschnitt: ')[1] for l in log() if 'Ton ab' in l]; print('  ', heard)
+# Das Lied setzt mitten im Stueck ein und muss am Filmanfang trotzdem laut sein
+check('Ton in der Vorschau', any(int(re.search(r'uebersprungen (\d+)', h)[1]) > 3000 and int(re.search(r'Ton ab (\d+)', h)[1]) < 1500 and h.endswith('Pegel 100') for h in heard))
 play(4, '11-takt-spielt')
 total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0

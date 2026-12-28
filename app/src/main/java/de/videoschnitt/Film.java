@@ -98,7 +98,7 @@ final class Film {
                 if (s.speed != 1) {
                     if (export) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(s.speed); audio.add(sonic); } else e.setSpeed(new Speed(s.speed));
                 }
-                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut)));
+                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut, export ? 0 : Math.round(start / (double) s.speed), !export)));
                 b.addItem(e.setEffects(new Effects(audio, Collections.emptyList())).build());
                 done += part;
                 start = 0;
@@ -129,7 +129,7 @@ final class Film {
                 video.add(new SpeedChangeEffect(c.speed));
             } else b.setSpeed(new Speed(c.speed));
         }
-        if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0)));
+        if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
         if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
         // In der Vorschau hat der gewaehlte Clip den Schritt immer, damit die Regler ohne Neuladen wirken
@@ -150,15 +150,17 @@ final class Film {
     /** Lautstaerke mit Ein- und Ausblenden; length 0 bedeutet durchgehend gleich. */
     private static final class Volume implements GainProcessor.GainProvider {
         private final float gain;
-        private final long from, length;
+        private final long from, length, skipped;
         private final int in, out;
-        /** from: so viel des Tons lief schon vor diesem Stueck. */
-        Volume(int percent, long from, long length, int in, int out) { gain = Math.min(0.999f, percent / 100f); this.from = from; this.length = length; this.in = in; this.out = out; }
+        private boolean note;
+        /** from: so viel des Tons lief schon vor diesem Stueck. skipped: Der Player der Vorschau zaehlt ab dem Anfang der Datei, der Export ab dem ersten gespielten Ton. */
+        Volume(int percent, long from, long length, int in, int out, long skipped, boolean note) { this.skipped = skipped; this.note = note; gain = Math.min(0.999f, percent / 100f); this.from = from; this.length = length; this.in = in; this.out = out; }
         @Override public float getGainFactorAtSamplePosition(long position, int rate) {
             if (length == 0) return gain;
-            float t = from + position * 1000f / rate, g = 1;
+            float t = Math.max(0, from + (float) (position * 1000.0 / rate - skipped)), g = 1;
             if (in > 0) g = Math.min(g, t / Math.min(in, length / 2f));
             if (out > 0) g = Math.min(g, (length - t) / Math.min(out, length / 2f));
+            if (note) { note = false; android.util.Log.i("videoschnitt", "Ton ab " + Math.round(t) + " ms, uebersprungen " + skipped + ", Pegel " + Math.round(100 * Math.max(0, Math.min(1, g)))); }
             return gain * Math.max(0, Math.min(1, g));
         }
         @Override public long isUnityUntil(long position, int rate) { return C.TIME_UNSET; } // nie genau 1
