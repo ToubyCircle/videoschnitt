@@ -753,7 +753,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (player != null && instant != colouring) drop();
         if (player == null) {
             instant = colouring;
-            player = new CompositionPlayer.Builder(getApplicationContext()).experimentalSetEnableReplayableCache(instant)
+            player = new CompositionPlayer.Builder(getApplicationContext()).setMediaSourceFactory(Film.sources(getApplicationContext())).experimentalSetEnableReplayableCache(instant)
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build();
             player.setVideoSurfaceView(frame.surface);
             CompositionPlayer mine = player;

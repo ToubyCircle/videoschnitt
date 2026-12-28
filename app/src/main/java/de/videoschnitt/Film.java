@@ -108,6 +108,15 @@ final class Film {
         for (EditedMediaItemSequence.Builder b : rows) tracks.add(b.build());
     }
 
+    /**
+     * Quellen fuer Vorschau und Export. Bei MP3 mit wechselnder Bitrate ist die Lage einer Zeit in der Datei nur geschaetzt;
+     * damit ein mitten im Stueck beginnendes Lied im Takt liegt, wird dort genau gezaehlt.
+     */
+    static androidx.media3.exoplayer.source.MediaSource.Factory sources(android.content.Context c) {
+        return new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(c, new androidx.media3.extractor.DefaultExtractorsFactory()
+                .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING));
+    }
+
     private static MediaItem item(String uri, long startMs, long endMs) {
         return new MediaItem.Builder().setUri(Uri.parse(uri)).setClippingConfiguration(
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();

@@ -91,6 +91,9 @@ public class ExportService extends Service {
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(new DefaultEncoderFactory.Builder(this).setEnableFallback(true)
                         .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build())
+                .setAssetLoaderFactory(new androidx.media3.transformer.DefaultAssetLoaderFactory(this,
+                        new androidx.media3.transformer.DefaultDecoderFactory.Builder(this).build(), androidx.media3.common.util.Clock.DEFAULT,
+                        Film.sources(this), new androidx.media3.datasource.DataSourceBitmapLoader(this)))
                 .addListener(new Transformer.Listener() {
                     @Override public void onCompleted(Composition composition, ExportResult r) { new Thread(ExportService.this::publish).start(); }
                     @Override public void onError(Composition composition, ExportResult r, ExportException e) {

@@ -136,7 +136,7 @@ public class CutTest {
             String what = bpm + "/" + pace + "/" + least + "/" + ramps;
             for (long[] x : shots) {
                 long part = x[0] == 0 ? x[1] < 3000 ? 3000 : 35000 : lengths[(int) x[0]] * 1000L;
-                if (x[2] < least) assertTrue(what + ": " + x[2] + " aus " + part, part < least + beat && x[2] >= part - beat);
+                if (x[2] < least) assertTrue(what + ": " + x[2] + " aus " + part, part < least + beat && x[2] >= part - 4 * beat);
             }
             System.out.println(what + ": " + shots.size() + " Einstellungen, " + r.durationMs);
             assertTrue(what + ": Film " + r.durationMs, r.durationMs > 60000 - Math.max(20000, least) && r.durationMs <= 60040);
@@ -166,6 +166,27 @@ public class CutTest {
                 if (p.startMs <= wanted[p.source][0] + 30 && p.startMs + p.durationMs >= wanted[p.source][1] - 30) seen[p.source] = true;
             }
             for (int i = 0; i < 4; i++) assertTrue("Video " + i + " bei " + least, seen[i]);
+        }
+    }
+
+    /** Reicht das Material, liegt jeder Bildwechsel auf der Eins, auch mit Mindestlaenge und gewuenschten Bereichen. */
+    @Test public void wechseltAufDerEins() {
+        for (double bpm : new double[] {90, 120, 174}) for (int pace : new int[] {2, 4, 8, 32}) for (int least : new int[] {0, 500, 1000, 1700, 3000, 7000}) for (boolean wish : new boolean[] {false, true}) {
+            Beats b = song(bpm, 0.2, 80, 44100, 0);
+            List<AutoCut.Source> src = new ArrayList<>();
+            for (int i = 0; i < 3; i++) { AutoCut.Source x = new AutoCut.Source(0, 100_000, scenes(100, 20, 60)); if (wish) x.wanted.add(new long[] {30_000, 31_300 + 700 * i}); src.add(x); }
+            int beat = b.firstDownbeat, one = 0, three = 0, other = 0;
+            List<AutoCut.Piece> all = AutoCut.cut(b, beat, 50000, pace, least, false, src).pieces;
+            for (AutoCut.Piece p : all.subList(0, all.size() - 1)) { // das Ende des Films ist kein Bildwechsel
+                beat = Arrays.binarySearch(b.times, b.times[beat] + p.durationMs);
+                int at = (beat - b.firstDownbeat) % 4;
+                if (at == 0) one++; else if (at == 2) three++; else other++;
+            }
+            String what = bpm + "/" + pace + "/" + least + (wish ? " mit Wunsch" : "") + ": Eins " + one + ", Drei " + three + ", sonst " + other;
+            System.out.println("  " + what);
+            // Nur der schnellste Schnitt ohne Mindestlaenge wechselt in lauten Teilen auf jedem Schlag
+            if (pace > 2 || least >= 500 * 120 / bpm) assertEquals(what, 0, other);
+            if (pace >= 8 || least >= 1700) assertEquals(what, 0, three);
         }
     }
 

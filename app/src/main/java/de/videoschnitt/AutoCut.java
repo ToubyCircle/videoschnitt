@@ -27,8 +27,8 @@ final class AutoCut {
         final boolean wanted;
         Region(int source, long from, long to, long low, long high, boolean wanted) { this.source = source; this.from = from; this.to = to; this.low = low; this.high = high; this.wanted = wanted; }
         long length() { return to - from; }
-        /** So lang wird ein gewuenschter Bereich gezeigt: mindestens least, soweit davor und dahinter Video da ist. */
-        long shown(long least) { return Math.max(length(), Math.min(least, high - low)); }
+        /** So viel Film wird fuer einen gewuenschten Bereich freigehalten: mindestens least und Luft bis zum naechsten Taktanfang, soweit Video da ist. */
+        long shown(long least, Beats beats) { return Math.max(length(), Math.min(Math.max(least, length()) + Math.round(240_000 / beats.bpm), high - low)); }
     }
 
     static final class Result {
@@ -104,7 +104,7 @@ final class AutoCut {
     static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, boolean ramps, List<Source> sources) {
         List<Region> regions = regions(sources);
         long free = 0, wanted = 0, all = 0;
-        for (Region r : regions) { all += r.length(); if (r.wanted) wanted += r.shown(leastMs); else free += r.length(); }
+        for (Region r : regions) { all += r.length(); if (r.wanted) wanted += r.shown(leastMs, beats); else free += r.length(); }
         long goal = Math.min(lengthMs, all);
         Result best = null;
         double share = 1;
@@ -146,6 +146,9 @@ final class AutoCut {
         private int step(int b) {
             // Ruhig: immer die volle Laenge, nur bis auf den naechsten Taktanfang gekuerzt
             if (pace >= CALM) return pace - (b - start) % 4;
+            // Endete das vorige Stueck neben der Eins, geht es zuerst dorthin zurueck
+            int off = (b - start) % 4;
+            if (pace >= 4 && off != 0) return off == 3 ? 5 : 4 - off;
             float e = beats.energy[b];
             int n = Math.max(1, e > 1.2f ? pace / 2 : e < 0.7f ? pace * 2 : pace);
             // Lange Einstellungen beginnen nur dort, wo sie wieder auf einem Taktanfang enden
@@ -168,12 +171,14 @@ final class AutoCut {
             return end;
         }
 
-        /** Verlaengert auf die Mindestlaenge, wenn moeglich bis zu einem Taktanfang. */
+        /** Naechster Taktanfang ab diesem Schlag. */
+        private int bar(int b) { return b + (4 - (b - start) % 4) % 4; }
+
+        /** Verlaengert auf die Mindestlaenge und weiter bis zur Eins; ganz kurze Einstellungen duerfen auch auf der Drei enden. */
         private int stretch(int next) {
             if (next < beats.times.length && span(beat, next) >= least) return next;
             int end = enough();
-            if (end - beat >= 4) while ((end - start) % 4 != 0) end++;
-            return end;
+            return pace >= 4 || end - beat >= 3 ? bar(end) : end + (end - start) % 2;
         }
 
         /**
@@ -182,7 +187,8 @@ final class AutoCut {
          */
         private int squeeze(Region r, long room, long left, boolean only) {
             int last = beats.times.length - 1, end = enough();
-            if (end <= last && span(beat, end) <= Math.min(room, left)) return end;
+            if (bar(end) <= last && span(beat, bar(end)) <= Math.min(room, left)) return bar(end);
+            if (only && end <= last && span(beat, end) <= Math.min(room, left)) return end;
             // Kuerzer nur, wenn zwischen den Sperren nicht mehr Video da ist (dann so viel davon wie moeglich) oder sonst gar kein Film entsteht
             boolean small = end > last || span(beat, end) > r.high - r.low;
             // Neben einem gewuenschten Bereich entsteht kein Schnipsel, dieser nimmt den Platz selbst
@@ -191,8 +197,11 @@ final class AutoCut {
             while (end < last && span(beat, end + 1) <= room) end++;
             if (span(beat, end) > left) {
                 if (beat != start) return -1;
-                while (span(beat, end) > left) end--;
+                while (end > beat && span(beat, end) > left) end--;
             }
+            // Lieber etwas weniger davon als ein Wechsel neben der Eins
+            int one = end - (end - start) % 4;
+            if (one - beat >= 4) end = one;
             return end - beat >= (pace >= CALM ? 4 : 1) ? end : -1;
         }
 
@@ -225,7 +234,7 @@ final class AutoCut {
                 if (r.source != source) { source = r.source; used = Long.MIN_VALUE; }
                 long from = Math.max(r.from, used);
                 if (r.wanted) {
-                    wantedLeft -= r.shown(least);
+                    wantedLeft -= r.shown(least, beats);
                     if (from >= r.to - 40) continue; // schon mit dem vorigen Stueck gezeigt
                     used = want(r, from, Math.max(r.low, used));
                     continue;
@@ -258,11 +267,13 @@ final class AutoCut {
             return out;
         }
 
-        /** Zeigt den ganzen gewuenschten Bereich an einem Stueck, bis zum naechsten Schlag danach; ist er zu kurz, kommt Video davor und dahinter dazu. */
+        /** Zeigt den ganzen gewuenschten Bereich an einem Stueck, wenn moeglich bis zum naechsten Taktanfang danach; ist er zu kurz, kommt Video davor und dahinter dazu. */
         private long want(Region r, long from, long low) {
             int end = beat + 1;
             while (end < beats.times.length && span(beat, end) < Math.max(r.to - from - 20, Math.min(least, r.high - low))) end++;
             if (end >= beats.times.length) end = beats.times.length - 1;
+            int one = bar(end);
+            if (one < beats.times.length && span(beat, one) <= r.high - low && span(start, one) + wantedLeft <= goal + 40) end = one;
             while (end > beat && span(beat, end) > r.high - low) end--;
             if (end <= beat) { out.missed++; return from; }
             long length = span(beat, end);

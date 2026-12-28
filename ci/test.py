@@ -210,7 +210,7 @@ print(adb('install', '-g', 'gyrocut.apk', timeout=180))
 shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
 with open('ci/kreis.cube', 'w') as f: # LUT, die die Farbkanaele im Kreis tauscht: Gruen wird Rot
     f.write('TITLE "Kreis"\nLUT_3D_SIZE 5\n' + ''.join(f'{g / 4} {b / 4} {r / 4}\n' for b in range(5) for g in range(5) for r in range(5)))
-for f in ('kreis.cube', 'flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'wackel.mp4'):
+for f in ('kreis.cube', 'flug-eins.mp4', 'flug-zwei.mp4', 'lied.m4a', 'song.mp3', 'wackel.mp4'):
     adb('push', 'ci/' + f, '/sdcard/Download/' + f, timeout=120)
     shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/' + f)
 shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')

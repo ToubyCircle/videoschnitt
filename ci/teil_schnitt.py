@@ -159,3 +159,18 @@ slide('Schnitttempo', 0.01); slide('Mindestlänge', 0.25)
 least = [t for t, b in screen() if t.startswith('Mindestlänge je Clip')]; often = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', least, often); layout(); photo('24-mindest')
 number = float(re.search(r'([\d,]+) Sekunden', least[0])[1].replace(',', '.')); check('Mindestlaenge waehlbar', 1 <= number <= 9 and least[0].split(': ')[1] in often[0])
 clear(); tap('Schneiden'); check('Schnitt mit Mindestlaenge', logged('Laengen', 120)); cuts = [int(x) for x in [l for l in log() if 'Laengen' in l][-1].split('Laengen ')[1].split()]; print('  ', cuts); check('Kein Clip unter der Mindestlaenge', bool(cuts) and min(cuts) >= number * 1000 - 5)
+
+# MP3 mit wechselnder Bitrate, das mitten im Stueck einsetzt: Der Ton im Film muss genau an der berechneten Stelle beginnen
+time.sleep(4); clear(); tap('Musik'); time.sleep(1); tap('Anderes Lied'); tap('Eigene Datei'); choose('song.mp3'); check('Takt der MP3', logged('Takt 120', 120)); time.sleep(3)
+clear(); tap_tool('Zum Takt schneiden'); tap('Schneiden'); check('Taktschnitt mit MP3', logged('Ton ab', 120)); time.sleep(3)
+starts = [int(re.search(r'uebersprungen (\d+)', l)[1]) for l in log() if 'Ton ab' in l]; print('   Lied beginnt bei', starts)
+r = export('mp3')
+if r and starts:
+    import numpy as np
+    def sound(path, at, length):
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-ss', str(at), '-t', str(length), '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], capture_output=True).stdout
+        a = np.frombuffer(raw, '<i2').astype(float); return a - a.mean()
+    film, song = sound('mp3.mp4', 0.5, 4), sound('ci/song.mp3', starts[-1] / 1000 - 0.5, 6)
+    fit = np.correlate(song, film, 'valid'); shift = int(fit.argmax()) / 8 - 1000
+    print('   Musik gegen die Schnitte verschoben um', shift, 'ms, Treffer', round(float(fit.max() / (np.linalg.norm(film) * np.linalg.norm(song[fit.argmax():fit.argmax() + len(film)]))), 2))
+    check('MP3 liegt im Takt', starts[-1] > 20000 and abs(shift) < 70)
