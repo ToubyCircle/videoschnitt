@@ -8,8 +8,6 @@ import androidx.media3.common.util.Size;
 import androidx.media3.effect.BaseGlShaderProgram;
 import androidx.media3.effect.GlEffect;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.FloatBuffer;
 
 /** Wendet die Farben eines Clips an. Liest das Objekt bei jedem Bild neu, damit Regler in der Vorschau sofort wirken. */
 final class GradeEffect implements GlEffect {
@@ -19,9 +17,9 @@ final class GradeEffect implements GlEffect {
     private static final String VERTEX = "#version 300 es\nout vec2 uv;\n"
             + "void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
     // Gleiche Rechnung wie Grade.colour()
-    private static final String FRAGMENT = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D;\n"
-            + "in vec2 uv;\nout vec4 colour;\nuniform sampler2D tex;\nuniform sampler3D lut;\nuniform float own[18];\nuniform float look[18];\nuniform vec3 tone[6];\n"
-            + "uniform vec4 mixes;\nuniform vec4 size;\n" // mixes: LUT, Filter, Kantenlaenge der LUT, Einzelfarben an; size: Breite, Hoehe, Zeit, Vignette erlaubt
+    private static final String FRAGMENT = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+            + "in vec2 uv;\nout vec4 colour;\nuniform sampler2D tex;\nuniform highp sampler2D lut;\nuniform float own[18];\nuniform float look[18];\nuniform vec3 tone[6];\n"
+            + "uniform vec4 mixes;\nuniform vec4 size;\nuniform vec2 board;\n" // board: Ebenen der LUT neben- und uebereinander; mixes: LUT, Filter, Kantenlaenge der LUT, Einzelfarben an; size: Breite, Hoehe, Zeit, Vignette erlaubt
             + "float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }\n"
             + "vec3 hue(float h) { return clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }\n"
             + "vec3 grade(vec3 c, float v[18], bool tones) {\n"
@@ -52,6 +50,9 @@ final class GradeEffect implements GlEffect {
             + "  c += (1.0 - l) * (1.0 - l) * v[11] * 0.35 * (x - luma(x)) + l * l * v[13] * 0.35 * (y - luma(y));\n"
             + "  return clamp(c, 0.0, 1.0);\n"
             + "}\n"
+            // Die Ebenen gleichen Blauwerts liegen wie Kacheln in einer flachen Textur; 3D-Texturen kommen nicht auf jedem Geraet an
+            + "vec3 layer(vec3 c, float b) { vec2 cell = vec2(mod(b, board.x), floor(b / board.x)); return textureLod(lut, (cell + (c.rg * (mixes.z - 1.0) + 0.5) / mixes.z) / board, 0.0).rgb; }\n"
+            + "vec3 table(vec3 c) { float b = c.b * (mixes.z - 1.0), l = min(floor(b + 0.0001), mixes.z - 2.0); return mix(layer(c, l), layer(c, l + 1.0), b - l); }\n"
             + "float noise(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }\n"
             + "void main() {\n"
             + "  vec3 c = textureLod(tex, uv, 0.0).rgb;\n"
@@ -68,7 +69,7 @@ final class GradeEffect implements GlEffect {
             + "    c += (l - s / 16.0) * clear * 0.7 * (1.0 - abs(2.0 * l - 1.0));\n"
             + "  }\n"
             + "  c = clamp(c, 0.0, 1.0);\n"
-            + "  if (mixes.x > 0.0) c = mix(c, textureLod(lut, c * (mixes.z - 1.0) / mixes.z + 0.5 / mixes.z, 0.0).rgb, mixes.x);\n"
+            + "  if (mixes.x > 0.0) c = mix(c, table(c), mixes.x);\n"
             + "  c = grade(c, own, mixes.w > 0.5);\n"
             + "  if (mixes.y > 0.0) c = mix(c, grade(c, look, false), mixes.y);\n"
             + "  if (dark != 0.0) {\n"
@@ -97,7 +98,7 @@ final class GradeEffect implements GlEffect {
         private final int program;
         private final int[] table = new int[1];
         private String loaded = "";
-        private int edge, width, height;
+        private int edge, across, down, width, height;
 
         Program(Context context, boolean hdr) throws VideoFrameProcessingException {
             super(hdr, 1);
@@ -112,14 +113,20 @@ final class GradeEffect implements GlEffect {
         private void upload(Grade.Lut l) {
             if (table[0] == 0) GLES30.glGenTextures(1, table, 0);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, table[0]);
-            for (int p : new int[] {GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_TEXTURE_WRAP_R}) GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, p, GLES30.GL_CLAMP_TO_EDGE);
-            for (int p : new int[] {GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER}) GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, p, GLES30.GL_LINEAR);
-            int n = l.size * l.size * l.size;
-            FloatBuffer b = ByteBuffer.allocateDirect(16 * n).order(ByteOrder.nativeOrder()).asFloatBuffer();
-            for (int i = 0; i < n; i++) b.put(l.data, 3 * i, 3).put(1);
-            b.rewind();
-            GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGBA16F, l.size, l.size, l.size, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT, b);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, table[0]);
+            for (int p : new int[] {GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_TEXTURE_WRAP_T}) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, p, GLES30.GL_CLAMP_TO_EDGE);
+            for (int p : new int[] {GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER}) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, p, GLES30.GL_LINEAR);
+            int n = l.size;
+            across = (int) Math.ceil(Math.sqrt(n));
+            down = (n + across - 1) / across;
+            byte[] all = new byte[4 * n * across * n * down];
+            for (int b = 0, k = 0; b < n; b++) for (int g = 0; g < n; g++) for (int r = 0; r < n; r++) {
+                int at = 4 * ((b / across * n + g) * n * across + b % across * n + r);
+                for (int i = 0; i < 3; i++) all[at + i] = (byte) Math.round(l.data[k++] * 255);
+                all[at + 3] = (byte) 255;
+            }
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, n * across, n * down, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, (ByteBuffer) ByteBuffer.allocateDirect(all.length).put(all).rewind());
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             edge = l.size;
         }
@@ -143,7 +150,7 @@ final class GradeEffect implements GlEffect {
             for (int t : g.tones) tones |= t != 0;
             GLES30.glUseProgram(program);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, table[0]);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, table[0]);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture);
             GLES30.glUniform1i(at("tex"), 0);
@@ -152,6 +159,7 @@ final class GradeEffect implements GlEffect {
             GLES30.glUniform1fv(at("look"), Grade.COUNT, g.filter(), 0);
             GLES30.glUniform3fv(at("tone"), 6, g.tint(), 0);
             GLES30.glUniform4f(at("mixes"), use ? g.lutMix / 100f : 0, g.look == 0 ? 0 : g.mix / 100f, edge, tones ? 1 : 0);
+            GLES30.glUniform2f(at("board"), across, down);
             GLES30.glUniform4f(at("size"), width, height, timeUs / 40000 % 512, vignette ? 1 : 0);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);

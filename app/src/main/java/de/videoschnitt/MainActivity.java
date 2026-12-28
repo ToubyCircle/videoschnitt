@@ -754,7 +754,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             player.setPlayWhenReady(false);
             live = selected >= 0 ? clip() : null;
             Log.i("videoschnitt", "Vorschau laedt");
-            player.setComposition(Film.build(shown, 720, 60, false, raw, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, live), position);
+            player.setComposition(Film.build(shown, 720, 60, false, raw, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, live), still());
             player.prepare();
             message.setText("");
             if (playNext) player.play();
@@ -804,7 +804,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void pause() { if (player != null) player.pause(); }
 
-    private final Runnable seek = () -> { scrubbing = false; if (player != null) player.seekTo(position); };
+    /** Stelle, deren Bild zu zeigen ist: hinter dem Beginn des letzten Bilds kaeme keines mehr. */
+    private long still() { return Math.max(0, Math.min(position, shown.durationMs() - 70)); }
+
+    private final Runnable seek = () -> { scrubbing = false; if (player != null) player.seekTo(still()); };
 
     @Override public void onScrub(long ms) {
         pause();
@@ -1287,7 +1290,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         scroll.post(() -> { if (current[0] != null) scroll.scrollTo(Math.max(0, current[0].getLeft() - dp(80)), 0); });
     }
 
-    private final Runnable again = () -> { if (player != null && !player.isPlaying()) player.seekTo(position); };
+    private final Runnable again = () -> { if (player != null && !player.isPlaying()) player.seekTo(still()); };
 
     /** Zeichnet das stehende Bild mit den neuen Werten; beim Abspielen kommt das naechste ohnehin. */
     private void redraw() {

@@ -79,6 +79,7 @@ def choose(name):
     if name not in text():
         photo('auswahl')
         tap('Show roots'); tap('Downloads'); time.sleep(3)
+    if name not in text(): shell('input', 'swipe', '540', '1900', '540', '900', '400'); time.sleep(2)
     tap(name)
     time.sleep(3)
 
@@ -252,9 +253,14 @@ bar = [b for t, b in screen() if t == 'Sättigung' and b[2] - b[0] > 500][0]
 shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[0] + 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(3)
 grey = shade(); photo('8-farben-grau'); check('Regler wirkt', shows('Sättigung: -100') and max(grey) - min(grey) < 8 < max(colourful) - min(colourful))
 check('Ohne Neuladen', not any('Vorschau laedt' in l for l in log()))
-tap('Vorher zeigen'); time.sleep(3); old = shade(); check('Vorher zeigen', max(old) - min(old) > 8); tap('Vorher zeigen')
-tap('Zurücksetzen'); time.sleep(3); check('Zurueckgesetzt', shows('Sättigung: 0'))
-tap('Automatisch'); time.sleep(3); check('Automatik', shows('Dynamik: +10') or shows('Dynamik: +12')); photo('8-farben-auto'); tap('Zurücksetzen')
+def lower():
+    for _ in range(3): shell('input', 'swipe', '900', '2150', '900', '1850', '400')
+    time.sleep(1)
+lower(); tap('Vorher zeigen'); time.sleep(3); old = shade(); check('Vorher zeigen', max(old) - min(old) > 8); tap('Vorher zeigen')
+tap('Zurücksetzen'); time.sleep(3); shell('input', 'swipe', '900', '1850', '900', '2250', '300'); time.sleep(1); check('Zurueckgesetzt', shows('Sättigung: 0')); lower()
+tap('Automatisch'); time.sleep(3); shell('input', 'swipe', '900', '1850', '900', '2150', '300'); time.sleep(1); check('Automatik', shows('Dynamik: +10') or shows('Dynamik: +12')); photo('8-farben-auto'); lower(); tap('Zurücksetzen'); time.sleep(2)
+for _ in range(4): shell('input', 'swipe', '900', '1850', '900', '2280', '200')
+time.sleep(1)
 tap('Tönung'); time.sleep(1); photo('8-farben-toenung'); layout(); tap('LUT'); time.sleep(1); photo('8-farben-lut')
 clear(); tap('LUT laden (.cube)'); choose('kreis.cube'); check('LUT geladen', logged('LUT geladen kreis', 60) and shows('Stärke der LUT: 100 %')); time.sleep(4); turned = shade(); photo('8-farben-lut-an'); layout()
 check('LUT wirkt', abs(turned[0] - turned[1]) > 20 and turned[0] > turned[1]); tap('Fertig')
