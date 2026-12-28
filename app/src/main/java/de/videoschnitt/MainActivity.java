@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -92,8 +93,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private int step;
     private boolean thenBeat;
     private final Button[] steps = new Button[4];
-    private TextView hint, creditText;
-    private LinearLayout creditBox;
+    private TextView hint;
+    /** Vorschau auf dem ganzen Bildschirm, nur im Reiter Export. */
+    private boolean full;
+    private LinearLayout head, fullBar;
+    private TextView fullTime;
+    private SeekBar fullSeek;
+    private android.widget.ImageButton fullPlay, grow;
     private LinearLayout cards;
     private Button renew, next, projectButton, undoButton;
     private android.widget.ImageButton play;
@@ -129,6 +135,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             addView(ring);
             setContentDescription("Bild");
             setOnTouchListener((v, e) -> {
+                if (full) {
+                    if (e.getAction() == android.view.MotionEvent.ACTION_UP) {
+                        v.performClick();
+                        if (fullBar.getVisibility() == View.VISIBLE) fullBar.setVisibility(View.GONE); else showBar();
+                    }
+                    return true;
+                }
                 if (!aiming) return false;
                 if (e.getAction() == android.view.MotionEvent.ACTION_UP) {
                     float x = (e.getX() - surface.getLeft()) / surface.getWidth() * 2 - 1, y = (e.getY() - surface.getTop()) / surface.getHeight() * 2 - 1;
@@ -172,7 +185,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         undoButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.i_undo, 0, 0, 0);
         undoButton.setContentDescription("Rückgängig");
         bar.addView(undoButton);
-        view.addView(bar);
+        head = column();
+        head.addView(bar);
 
         LinearLayout row = new LinearLayout(this);
         for (int i = 0; i < 4; i++) {
@@ -188,24 +202,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             steps[i].setContentDescription(STEPS[i]);
             row.addView(steps[i], new LinearLayout.LayoutParams(0, dp(42), 1));
         }
-        view.addView(row);
+        head.addView(row);
         hint = label("", 13);
         hint.setTextColor(getColor(R.color.muted));
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(16), dp(6), dp(16), dp(8));
-        view.addView(hint);
-        // Im Reiter Export: was bei freier Musik genannt werden muss
-        creditBox = column();
-        creditBox.setPadding(dp(16), dp(4), dp(16), dp(4));
-        TextView creditHead = label("Musiknachweis für die Beschreibung", 13);
-        creditHead.setTextColor(getColor(R.color.muted));
-        creditBox.addView(creditHead);
-        creditText = label("", 14);
-        creditText.setTextIsSelectable(true);
-        creditBox.addView(creditText);
-        creditBox.addView(button("Musiknachweis kopieren", v -> copyCredit()));
-        creditBox.setVisibility(View.GONE);
-        view.addView(creditBox);
+        head.addView(hint);
+        view.addView(head);
 
         message = label("", 15);
         message.setGravity(Gravity.CENTER);
@@ -217,16 +220,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        play = new android.widget.ImageButton(this, null, android.R.attr.borderlessButtonStyle);
-        play.setImageResource(R.drawable.i_play);
-        play.setContentDescription("Abspielen");
-        play.setOnClickListener(v -> toggle());
+        play = icon(R.drawable.i_play, "Abspielen", this::toggle);
         controls.addView(play, new LinearLayout.LayoutParams(dp(64), dp(48)));
         time = label("", 14);
         time.setTextColor(getColor(R.color.muted));
         time.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         time.setPadding(0, 0, dp(18), 0);
         controls.addView(time, new LinearLayout.LayoutParams(0, dp(48), 1));
+        grow = icon(R.drawable.i_full, "Vollbild", () -> showFull(true));
+        controls.addView(grow, new LinearLayout.LayoutParams(dp(64), dp(48)));
         edit.addView(controls);
 
         cards = new LinearLayout(this);
@@ -270,11 +272,74 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
         root.addView(view);
         root.addView(edit);
-        setContentView(root);
+
+        fullBar = new LinearLayout(this);
+        fullBar.setClickable(true); // daneben getippt soll sie nicht verschwinden
+        fullBar.setGravity(Gravity.CENTER_VERTICAL);
+        fullBar.setBackgroundColor(0x99000000);
+        fullBar.setPadding(dp(8), dp(4), dp(8), dp(4));
+        fullPlay = icon(R.drawable.i_play, "Abspielen", () -> { toggle(); showBar(); });
+        fullBar.addView(fullPlay, new LinearLayout.LayoutParams(dp(56), dp(52)));
+        fullSeek = new SeekBar(this);
+        fullSeek.setContentDescription("Stelle im Film");
+        fullSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean byUser) { if (byUser) { onScrub(value); showBar(); } }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        fullBar.addView(fullSeek, new LinearLayout.LayoutParams(0, dp(48), 1));
+        fullTime = label("", 13);
+        fullBar.addView(fullTime);
+        fullBar.addView(icon(R.drawable.i_small, "Vollbild beenden", () -> showFull(false)), new LinearLayout.LayoutParams(dp(56), dp(52)));
+        fullBar.setVisibility(View.GONE);
+        FrameLayout all = new FrameLayout(this);
+        all.addView(root);
+        all.addView(fullBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        setContentView(all);
         orient(getResources().getConfiguration());
         refresh();
         checkFiles();
     }
+
+    private android.widget.ImageButton icon(int image, String name, Runnable action) {
+        android.widget.ImageButton b = new android.widget.ImageButton(this, null, android.R.attr.borderlessButtonStyle);
+        b.setImageResource(image);
+        b.setContentDescription(name);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    // ---------- Vollbild ----------
+
+    /** Der Film allein auf dem Bildschirm, breite Filme quer. */
+    private void showFull(boolean on) {
+        if (on == full || on && shown.clips.isEmpty()) return;
+        full = on;
+        double ratio = Film.canvas(shown, raw);
+        setRequestedOrientation(!on || ratio == 1 ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ratio > 1 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        head.setVisibility(on ? View.GONE : View.VISIBLE);
+        root.getChildAt(1).setVisibility(on ? View.GONE : View.VISIBLE);
+        root.setBackgroundColor(on ? 0xFF000000 : getColor(R.color.surface));
+        hideSystem();
+        if (on) { showTime(); showBar(); }
+        else { handler.removeCallbacks(hideBar); fullBar.setVisibility(View.GONE); refresh(); }
+    }
+
+    @SuppressWarnings("deprecation") // gilt so fuer alle Versionen ab Android 10
+    private void hideSystem() {
+        getWindow().getDecorView().setSystemUiVisibility(full ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+    }
+
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has && full) hideSystem(); }
+
+    /** Zeigt die Leiste; beim Abspielen verschwindet sie nach kurzer Zeit von selbst. */
+    private void showBar() {
+        fullBar.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideBar);
+        handler.postDelayed(hideBar, 3000);
+    }
+
+    private final Runnable hideBar = () -> { if (player != null && player.getPlayWhenReady()) fullBar.setVisibility(View.GONE); };
 
     private void card(String title, String about, int icon, Runnable action) {
         Button b = button("", v -> action.run());
@@ -417,9 +482,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         else text = "Schau dir den Film an, wähle das Format und erstelle ihn.";
         hint.setText(text);
         hint.setVisibility(settings ? View.GONE : View.VISIBLE);
-        boolean credit = step == EXPORT && film && !settings && credited();
-        if (credit) creditText.setText(project.music.credit);
-        creditBox.setVisibility(credit ? View.VISIBLE : View.GONE);
         cards.setVisibility(step != TAKES && takes && !film ? View.VISIBLE : View.GONE);
         next.setText(!takes && !film ? "Videos auswählen" : step == EXPORT && film ? "Film erstellen" : step == TAKES || !film ? "Weiter zum Schnitt" : step == CUT ? "Weiter zum Gestalten" : "Weiter zum Export");
         next.setVisibility(settings || markFrom >= 0 || aiming || step == CUT && !film && takes ? View.GONE : View.VISIBLE);
@@ -576,7 +638,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Musik", R.drawable.i_music, this::music);
                 tool("Ton", R.drawable.i_sound, () -> pick(PICK_SOUND));
             }
-        } else if (step == EXPORT && some) tool("Format", R.drawable.i_format, this::askFormat);
+        } else if (step == EXPORT && some) {
+            tool("Format", R.drawable.i_format, this::askFormat);
+            if (credited()) tool("Musiknachweis", R.drawable.i_credit, this::showCredit);
+        }
+        grow.setVisibility(step == EXPORT && some ? View.VISIBLE : View.GONE);
         toolScroll.setVisibility(settings || tools.getChildCount() == 0 ? View.GONE : View.VISIBLE);
     }
 
@@ -731,7 +797,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         return new float[] {(float) (p[0] / Film.aspect(shown) / wide[0]), (float) p[1] / wide[1]};
     }
 
-    private void showTime() { time.setText(clock(position) + " / " + clock(shown.durationMs())); }
+    private void showTime() {
+        String text = clock(position) + " / " + clock(shown.durationMs());
+        time.setText(text);
+        if (!full) return;
+        fullTime.setText(text);
+        fullSeek.setMax((int) shown.durationMs());
+        fullSeek.setProgress((int) position);
+    }
 
     static String clock(long ms) { return String.format(Locale.GERMAN, "%d:%02d,%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10); }
 
@@ -757,8 +830,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         CompositionPlayer old = player;
         player = null;
         if (old != null) try { old.release(); } catch (RuntimeException e) { Log.w("videoschnitt", "Freigeben", e); }
-        play.setImageResource(R.drawable.i_play);
-        play.setContentDescription("Abspielen");
+        playing(false);
+    }
+
+    private void playing(boolean on) {
+        for (android.widget.ImageButton b : new android.widget.ImageButton[] {play, fullPlay}) {
+            b.setImageResource(on ? R.drawable.i_pause : R.drawable.i_play);
+            b.setContentDescription(on ? "Pause" : "Abspielen");
+        }
+        if (full && !on) fullBar.setVisibility(View.VISIBLE);
     }
 
     private void load() {
@@ -854,8 +934,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void buttons() {
         boolean on = player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
-        play.setImageResource(on ? R.drawable.i_pause : R.drawable.i_play);
-        play.setContentDescription(on ? "Pause" : "Abspielen");
+        playing(on);
         frame.setKeepScreenOn(on);
         handler.removeCallbacks(tick);
         if (on) handler.post(tick);
@@ -926,7 +1005,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     }
 
     @Override public void onBackPressed() {
-        if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); }
+        if (full) showFull(false);
+        else if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); }
         else if (aiming) { aiming = false; refresh(); }
         else if (selected >= 0 || picked != null || markFrom >= 0) { selected = -1; picked = null; markFrom = -1; refresh(); }
         else super.onBackPressed();
@@ -2381,6 +2461,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     /** Im Film laeuft Musik, deren Herkunft genannt werden soll. */
     private boolean credited() { return project.music != null && project.music.volume > 0 && !project.music.credit.isEmpty(); }
+
+    private void showCredit() {
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Musiknachweis").setMessage("Setze beim Veröffentlichen diesen Text in die Beschreibung:\n\n" + project.music.credit)
+                .setNegativeButton("Schliessen", null).setPositiveButton("Kopieren", (x, w) -> copyCredit()).show();
+        TextView words = d.findViewById(android.R.id.message);
+        if (words != null) words.setTextIsSelectable(true);
+    }
 
     private void copyCredit() {
         ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Musiknachweis", project.music.credit));

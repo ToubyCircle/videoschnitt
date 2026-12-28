@@ -139,7 +139,9 @@ play(4, '11-takt-spielt')
 total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
 print('   Filmlaenge', seconds)
-tap('Export'); tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
+tap('Export'); [pull(-900) for _ in range(4)]; fullscreen('30-voll-quer', True); tap('Vollbild beenden'); time.sleep(3); check('Vollbild beendet', shows('Film erstellen') and shows('Zeitleiste')); photo('30-danach')
+tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
+fullscreen('30-voll-hoch', False); shell('input', 'keyevent', '4'); time.sleep(3); check('Zurueck beendet das Vollbild', shows('Film erstellen'))
 r = export('takt', '30 fps')
 if r: print('   Bilder je Sekunde', dense('takt.mp4')); check('30 fps', 26 <= dense("takt.mp4") <= 37)
 if r:

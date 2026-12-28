@@ -23,13 +23,13 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
   - Die Übersicht zeigt um den Bildausschnitt herum, was abgeschnitten wird
 - **Entzerren:** rechnet die Fischaugen-Verzerrung heraus, bei der O4 mit den Objektivdaten aus dem Video, sonst mit einem von rund 6900 Profilen. Das geht auch ohne Lagedaten
 - **Übergänge:** 26 Stück mit Bewegungsunschärfe, darunter Drehung, Hineindrehen, Schwenks, Zoom durch das Bild, Würfel, Kacheln, Tor, Zerfliessen, Strudel und Blitz. Übergänge und Filter zeigen bei der Auswahl eine Vorschau mit Bildern aus dem eigenen Film
-- **Freie Musik aus dem Internet:** Suche über [Openverse](https://openverse.org), nur Lieder mit CC BY, CC0 oder gemeinfrei, samt Text für die Nennung (im Reiter Export und nach dem Erstellen zum Kopieren). Dafür braucht die App Internetzugriff; hinaus gehen nur der Suchbegriff und der Abruf des Lieds. Gemacht mit Openverse, aber nicht von Openverse unterstützt oder geprüft
+- **Freie Musik aus dem Internet:** Suche über [Openverse](https://openverse.org), nur Lieder mit CC BY, CC0 oder gemeinfrei, samt Text für die Nennung (im Reiter Export unter „Musiknachweis“ und nach dem Erstellen zum Kopieren). Dafür braucht die App Internetzugriff; hinaus gehen nur der Suchbegriff und der Abruf des Lieds. Gemacht mit Openverse, aber nicht von Openverse unterstützt oder geprüft
 - **Filter und Farben:** 27 Filter mit einstellbarer Stärke. Dazu Regler für Licht, Weissabgleich, Tönung von Schatten und Lichtern, sechs Einzelfarben, Schärfe, Klarheit, Rand und Filmkorn, eine Automatik und eigene LUTs (`.cube`)
 - **Tempo** von 0,25× bis 8×, **Text**, Lautstärke von Originalton und Musik
 - **Kameradaten:** Erkennt bei DJI und GoPro, ob die Kamera schon stabilisiert hat, bei GoPro auch den entzerrten Linear-Modus
 - **Ganzes Kamerabild:** Bei den Aufnahmen ist immer auch der Rand zu sehen, der im Film wegfällt
 - **Punkt festhalten (Point of Interest):** An beliebig vielen Stellen im Bild antippen, was ruhig stehen soll. Die App verfolgt den Punkt mit Bild und Bewegungsdaten und hält ihn am Ort oder in der Bildmitte. Für jeden Punkt lässt sich einstellen, wie sanft oder abrupt das Bild dorthin schwenkt und wie lange er gilt; loslassen geht auch an jeder späteren Stelle
-- **Formate**, schon bei den Aufnahmen gewählt, damit die Stabilisierung das grösste Bild nutzt: 16:9, 9:16, 1:1, 4:3, 4:5 und 21:9; Export von 720p bis 4K mit 30 oder 60 fps nach `Movies/Gyrocut`
+- **Formate**, schon bei den Aufnahmen gewählt, damit die Stabilisierung das grösste Bild nutzt: 16:9, 9:16, 1:1, 4:3, 4:5 und 21:9; Export von 720p bis 4K mit 30 oder 60 fps nach `Movies/Gyrocut`. Vorher lässt sich der Film im Vollbild ansehen
 
 ## Grenzen
 

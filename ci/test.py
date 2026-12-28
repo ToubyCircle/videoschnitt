@@ -195,6 +195,17 @@ def play(seconds, name):
         time.sleep(wait)
         if wait == seconds: photo(name)
 
+def fullscreen(name, wide):
+    """Vollbild im Reiter Export: gross, abspielbar, und zurueck."""
+    tap('Vollbild'); time.sleep(3); seen = screen(); names = [t for t, b in seen]; box = [b for t, b in seen if t == 'Bild']; photo(name)
+    print('   Vollbild', box, names, shell('wm', 'size').split()[-1:])
+    a, b = sorted(int(v) for v in shell('wm', 'size').split()[-1].split('x')); w, h = (box[0][2] - box[0][0], box[0][3] - box[0][1]) if box else (0, 0)
+    check('Vollbild ' + name, (w > h) == wide and max(w, h) > 0.9 * b and min(w, h) > 0.9 * a and 'Film erstellen' not in names and 'Vollbild beenden' in names)
+    at = where(); tap('Abspielen'); time.sleep(5); photo(name + '-spielt')
+    shell('input', 'tap', str(w // 2), str(h // 3)); time.sleep(1) # holt die Leiste zurueck
+    p = [b for t, b in seen if t == 'Abspielen'][0]; shell('input', 'tap', str((p[0] + p[2]) // 2), str((p[1] + p[3]) // 2)); time.sleep(2)
+    print('   Stelle', at, where()); check('Vollbild spielt ab', where() != at and shows('Vollbild beenden', 5)); photo(name + '-leiste')
+
 def frames(path):
     """Mittlere Farbe von zwei Bildern je Sekunde, 1x1 verkleinert."""
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vf', 'fps=2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
