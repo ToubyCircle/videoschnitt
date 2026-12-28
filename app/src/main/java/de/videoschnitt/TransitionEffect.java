@@ -287,6 +287,7 @@ final class TransitionEffect implements GlEffect {
     static long moment(int i) { return -BEFORE_US + (BEFORE_US + BOTH_US) * i / (FRAMES - 1); }
 
     /** Rechnet alle Uebergaenge mit denselben Formeln wie im Film; Aufruf im Hintergrund. */
+    /** Dahinter folgen die Filmenden aus EndingEffect. */
     static Bitmap[][] previews(Bitmap before, Bitmap after, int w, int h, int count) throws VideoFrameProcessingException {
         EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         int[] n = {0, 0};
@@ -308,10 +309,12 @@ final class TransitionEffect implements GlEffect {
             GLES30.glViewport(0, 0, w, h);
             ByteBuffer pixels = ByteBuffer.allocateDirect(4 * w * h).order(ByteOrder.nativeOrder());
             Bitmap full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            Bitmap[][] out = new Bitmap[count][FRAMES];
-            for (int type = 0; type < count; type++) for (int i = 0; i < FRAMES; i++) {
+            int ending = EndingEffect.program();
+            Bitmap[][] out = new Bitmap[count + EndingEffect.NAMES.length][FRAMES];
+            for (int type = 0; type < out.length; type++) for (int i = 0; i < FRAMES; i++) {
                 long t = moment(i);
-                if (t < 0) draw(program, ids[0], 0, w / (float) h, t, -CLIP_US, 0, Project.CUT, type);
+                if (type >= count) EndingEffect.draw(ending, ids[1], type - count == 0 ? EndingEffect.BLACK : type - count, type - count == 0 ? 0 : (i - 1) / (FRAMES - 3f), w / (float) h, i * 60_000);
+                else if (t < 0) draw(program, ids[0], 0, w / (float) h, t, -CLIP_US, 0, Project.CUT, type);
                 else draw(program, ids[1], ids[0], w / (float) h, t, 0, CLIP_US, type, Project.CUT);
                 pixels.clear();
                 GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels);

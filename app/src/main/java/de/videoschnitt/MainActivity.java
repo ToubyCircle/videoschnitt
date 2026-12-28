@@ -571,6 +571,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Ton ablösen", R.drawable.i_detach, this::detach);
             } else {
                 tool("Theme", R.drawable.i_theme, () -> pickTheme(project.theme, t -> { useTheme(t); changed(); }));
+                tool("Filmende", R.drawable.i_end, this::askEnd);
                 tool("Text", R.drawable.i_text, this::newText);
                 tool("Musik", R.drawable.i_music, this::music);
                 tool("Ton", R.drawable.i_sound, () -> pick(PICK_SOUND));
@@ -1176,7 +1177,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (x != null && y != null) try { moves = TransitionEffect.previews(x, y, 192, 108, Project.TRANSITIONS.length); }
             catch (androidx.media3.common.VideoFrameProcessingException | RuntimeException e) { Log.w("videoschnitt", "Vorschau der Übergänge", e); }
             android.graphics.Bitmap[][] ready = moves;
-            Log.i("videoschnitt", "Kacheln bereit " + (ready == null ? 0 : ready.length));
+            Log.i("videoschnitt", "Kacheln bereit " + (ready == null ? 0 : ready.length - EndingEffect.NAMES.length));
             runOnUiThread(() -> { if (isDestroyed()) return; tileMoves = ready; tileAfter = after; tileKey = key; done.run(); });
         });
     }
@@ -1856,7 +1857,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.setPadding(dp(16), dp(8), dp(8), 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Theme für Übergänge und Titel").setView(scroll).setNegativeButton("Abbrechen", null).create();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Theme für Übergänge, Titel und Filmende").setView(scroll).setNegativeButton("Abbrechen", null).create();
         Runnable[] fill = {null};
         fill[0] = () -> {
             box.removeAllViews();
@@ -1904,7 +1905,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void editTheme(Theme from, boolean same, java.util.function.Consumer<Theme> done) {
         String[] when = {"An Höhepunkten", "Bei neuen Abschnitten", "Dazwischen, alle zwei Takte"};
         int[][] sets = {from.strong, from.section, from.bar};
-        int[] title = {from.effect, from.font, from.colour};
+        int[] title = {from.effect, from.font, from.colour}, end = {from.end, from.endMs};
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
         EditText name = new EditText(this);
@@ -1941,6 +1942,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             });
             choose(parts, "Schrift", Project.Text.FONTS, title[1], i -> { title[1] = i; fill[0].run(); });
             choose(parts, title[0] >= Project.Text.CUTOUT ? "Farbe um den Titel" : "Farbe des Titels", Project.Text.COLOUR_NAMES, title[2], i -> { title[2] = i; fill[0].run(); });
+            LinearLayout last = new LinearLayout(this);
+            last.setGravity(Gravity.CENTER_VERTICAL);
+            last.setPadding(0, dp(6), 0, dp(6));
+            last.addView(new EffectTile(this, tileAfter, moves(new int[] {Project.TRANSITIONS.length + end[0]}), false));
+            TextView text = label("", 16);
+            text.setText(twoLines("Filmende", ending(end[0], end[1])));
+            text.setPadding(dp(12), 0, 0, 0);
+            last.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+            last.setOnClickListener(v -> pickEnd("Filmende im Theme", null, end[0], end[1], (kind, ms) -> { end[0] = kind; end[1] = ms; fill[0].run(); }));
+            parts.addView(last);
         };
         fill[0].run();
         ScrollView scroll = new ScrollView(this);
@@ -1948,12 +1959,67 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         AlertDialog d = new AlertDialog.Builder(this).setTitle(same ? "Theme bearbeiten" : "Eigenes Theme").setView(scroll).setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Speichern", (x, w) -> {
                     String called = name.getText().toString().trim();
-                    Theme t = new Theme(same ? from.id : Long.toString(System.currentTimeMillis(), 36), called.isEmpty() ? "Mein Theme" : called, sets[0], sets[1], sets[2], title[0], title[1], title[2]);
+                    Theme t = new Theme(same ? from.id : Long.toString(System.currentTimeMillis(), 36), called.isEmpty() ? "Mein Theme" : called, sets[0], sets[1], sets[2], title[0], title[1], title[2], end[0], end[1]);
                     t.keep(this);
                     done.accept(t);
                 }).create();
         d.setCanceledOnTouchOutside(false); // ein Tipp daneben soll die Arbeit nicht verwerfen
         d.show();
+        tileImages(shown.clips.size() > 1 ? 1 : 0, () -> { if (d.isShowing()) fill[0].run(); });
+    }
+
+    private static String ending(int kind, int ms) { return EndingEffect.NAMES[kind] + (kind == EndingEffect.HARD ? "" : String.format(Locale.GERMAN, ", %.1f Sekunden", ms / 1000.0)); }
+
+    private interface Ending { void take(int kind, int ms); }
+
+    /** Filmende dieses Films; ohne eigene Wahl kommt es aus dem Theme. */
+    private void askEnd() {
+        pickEnd("Filmende", "Wie im Theme: " + ending(project.theme.end, project.theme.endMs), project.endKind, project.endKind < 0 ? project.theme.endMs : project.endMs, (kind, ms) -> {
+            project.endKind = kind;
+            project.endMs = ms;
+            position = Math.max(0, project.durationMs() - project.endingMs() - 900);
+            playNext = true;
+            changed();
+        });
+    }
+
+    /** given: Zeile fuer die Vorgabe (kind -1) oder null, wenn es keine gibt. */
+    private void pickEnd(String title, String given, int now, int nowMs, Ending done) {
+        int[] kind = {now};
+        LinearLayout box = column();
+        box.setPadding(dp(16), dp(4), dp(16), 0);
+        SeekBar length = slider(box, (EndingEffect.MOST - EndingEffect.LEAST) / 100, (nowMs - EndingEffect.LEAST) / 100, i -> String.format(Locale.GERMAN, "Dauer: %.1f Sekunden", (EndingEffect.LEAST + i * 100) / 1000.0));
+        length.setContentDescription("Dauer des Filmendes");
+        TextView lengthText = (TextView) box.getChildAt(0);
+        LinearLayout rows = column();
+        box.addView(rows);
+        Runnable[] fill = {null};
+        fill[0] = () -> {
+            rows.removeAllViews();
+            boolean own = kind[0] > EndingEffect.HARD;
+            length.setEnabled(own);
+            length.setAlpha(own ? 1 : 0.4f);
+            lengthText.setAlpha(own ? 1 : 0.4f);
+            for (int i = given == null ? 0 : -1; i < EndingEffect.NAMES.length; i++) {
+                int index = i;
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(4), 0, dp(4));
+                row.addView(new EffectTile(this, tileAfter, moves(new int[] {Project.TRANSITIONS.length + (i < 0 ? project.theme.end : i)}), i == kind[0]));
+                TextView name = label(i < 0 ? given : EndingEffect.NAMES[i], 16);
+                name.setPadding(dp(12), 0, 0, 0);
+                if (i == kind[0]) name.setTextColor(getColor(R.color.accent));
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                row.setSelected(i == kind[0]);
+                row.setOnClickListener(v -> { kind[0] = index; fill[0].run(); });
+                rows.addView(row);
+            }
+        };
+        fill[0].run();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(title).setView(scroll).setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (x, w) -> done.take(kind[0], EndingEffect.LEAST + length.getProgress() * 100)).show();
         tileImages(shown.clips.size() > 1 ? 1 : 0, () -> { if (d.isShowing()) fill[0].run(); });
     }
 

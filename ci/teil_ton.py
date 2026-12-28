@@ -11,7 +11,7 @@ def kick(a):
     rise = np.maximum(0, np.diff(e, prepend=e[0])); n = len(rise) // 100 * 100; at = int(rise[:n].reshape(-1, 100).sum(0).argmax()) * 5
     return at if at < 250 else at - 500
 
-tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); tap_tool('Video dazu'); choose('flug-zwei.mp4'); check('Zweite Aufnahme', shows('/ 0:32,0', 30)); time.sleep(3); takeover()
+tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); tap_tool('Video dazu'); choose('flug-zwei.mp4'); check('Zweite Aufnahme', shows('/ 0:32,0', 30)); time.sleep(3); takeover(hard=False)
 for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     tap('Schnitt'); time.sleep(3); clear(); tap('Musik'); time.sleep(1)
     if nr: tap('Anderes Lied')
@@ -64,6 +64,12 @@ if r:
     print('   Abweichung bei laufendem altem Bild', [round(v, 1) for v in moving], 'bei stehendem', [round(v, 1) for v in frozen])
     check('Altes Bild laeuft weiter', bool(moving) and sum(moving) < 0.6 * sum(frozen))
     for n in range(1): export(f'noch{n}')
+    # Das Theme Sanft blendet drei Sekunden lang ins Schwarze, Bild und Ton zugleich
+    light = [round(float(still('sanft.mp4', r[0] - back).mean()), 1) for back in (3.6, 1.5, 0.06)]; tone = sound('sanft.mp4', r[0] - 4, 5); loud = [round(float(np.abs(tone[int(a * RATE):int(b * RATE)]).mean()), 1) for a, b in ((0, 0.5), (2.2, 2.7), (3.75, 3.95))]
+    print('   Ende: Bild', light, 'Ton', loud); check('Bild klingt aus', light[0] > 40 and light[1] < 0.8 * light[0] and light[2] < 6); check('Ton klingt aus', loud[0] > 100 and loud[1] < 0.8 * loud[0] and loud[2] < 0.12 * loud[0])
+    end_with('Ins Weisse', 0.2); w = export('weiss')
+    if w: light = [round(float(still('weiss.mp4', w[0] - back).mean()), 1) for back in (2.5, 0.06)]; print('   Ins Weisse', light); check('Eigenes Filmende', light[1] > 235 and light[0] < 200)
+    tap('Gestalten'); time.sleep(2); tap_tool('Filmende'); time.sleep(2); check('Vorgabe des Themes angeboten', shows('Wie im Theme: Ins Schwarze, 3,0 Sekunden')); tap('Abbrechen')
     check('Nachlauf im Export', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 12 for l in tails if 'Nachlauf ab' in l))
 
 # Eigenes Theme erstellen, anwenden, bearbeiten und loeschen

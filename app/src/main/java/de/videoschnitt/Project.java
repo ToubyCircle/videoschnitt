@@ -237,9 +237,17 @@ final class Project {
     private Project(List<Clip> clips, List<Mark> marks) { this.clips = clips; this.marks = marks; }
 
     /** Sicht auf die Aufnahmen: dieselben Listen, aber wie ein Film aus allen Aufnahmen hintereinander. */
-    Project recordings() { Project p = new Project(material, marks); p.format = format; p.fill = fill; return p; }
+    Project recordings() { Project p = new Project(material, marks); p.format = format; p.fill = fill; p.endKind = EndingEffect.HARD; return p; }
     /** Theme fuer Uebergaenge und Titel, siehe Theme. */
     Theme theme = Theme.GIVEN[0];
+    /** Eigenes Filmende, siehe EndingEffect; -1: wie im Theme. endMs gilt nur fuer ein eigenes. */
+    int endKind = -1, endMs = 1500;
+
+    int end() { return endKind < 0 ? theme.end : endKind; }
+
+    /** So viele Millisekunden vor Schluss beginnt der Film auszuklingen; 0: gar nicht. */
+    long endingMs() { return end() == EndingEffect.HARD ? 0 : Math.min(endKind < 0 ? theme.endMs : endMs, durationMs() / 2); }
+
     final List<Text> texts = new ArrayList<>();
     /** Weitere Toene; die Musik mit dem Takt steht getrennt davon. */
     final List<Sound> sounds = new ArrayList<>();
@@ -280,6 +288,7 @@ final class Project {
             if (plan != null) o.put("plan", plan.write());
             o.put("areas", true).put("stale", stale).put("marks", k).put("texts", t).put("sounds", n);
             theme.into(o);
+            if (endKind >= 0) o.put("end", endKind).put("endMs", endMs);
             if (music != null) o.put("music", music.write());
             return o.toString();
         } catch (JSONException e) { throw new IllegalStateException(e); }
@@ -304,6 +313,8 @@ final class Project {
         if (o.has("plan")) p.plan = CutPlan.read(o.getJSONObject("plan"));
         if (!o.has("areas")) p.collect();
         p.theme = Theme.from(o);
+        p.endKind = Math.min(o.optInt("end", -1), EndingEffect.NAMES.length - 1);
+        p.endMs = o.optInt("endMs", 1500);
         JSONArray k = o.optJSONArray("marks");
         if (k != null) for (int i = 0; i < k.length(); i++) { JSONObject x = k.getJSONObject(i); p.marks.add(new Mark(x.getString("uri"), x.getLong("from"), x.getLong("to"), x.getBoolean("wanted"))); }
         JSONArray t = o.optJSONArray("texts"), n = o.optJSONArray("sounds");

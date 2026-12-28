@@ -59,13 +59,14 @@ final class Film {
         TransitionEffect.Handoff enter = null;
         List<TransitionEffect.Handoff> all = new ArrayList<>();
         List<EditedMediaItem> videos = new ArrayList<>();
-        long at = 0;
+        long at = 0, film = p.durationMs(), fade = whole ? 0 : p.endingMs();
+        EndingEffect ending = fade == 0 ? null : new EndingEffect(p.end(), (film - fade) * 1000, film * 1000);
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
             TransitionEffect.Handoff leave = TransitionEffect.mixes(next) ? new TransitionEffect.Handoff() : null;
             if (leave != null) { leave.tail = tail(p, c, size, export); }
-            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, !export && c == shown, p.texts, beats, enter, leave));
+            videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, !export && c == shown, p.texts, beats, enter, leave, at + c.durationMs() > film - fade ? ending : null, new long[] {at, film, fade}));
             enter = leave;
             at += c.durationMs();
         }
@@ -74,7 +75,7 @@ final class Film {
         if (p.music != null) heard.add(p.music);
         // Der Export rechnet den Ton getrennt, siehe audio()
         tracks.add(new EditedMediaItemSequence.Builder(export ? Collections.singleton(C.TRACK_TYPE_VIDEO) : new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
-        if (!export) addSounds(tracks, heard, at, false);
+        if (!export) addSounds(tracks, heard, at, fade, false);
         return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
     }
 
@@ -89,26 +90,28 @@ final class Film {
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
         boolean any = false;
         EditedMediaItemSequence.Builder own = new EditedMediaItemSequence.Builder(Collections.singleton(C.TRACK_TYPE_AUDIO));
-        long gap = 0;
+        long gap = 0, at = 0, film = p.durationMs(), fade = p.endingMs();
         for (Project.Clip c : p.clips) {
+            long from = at;
+            at += c.durationMs();
             if (c.volume <= 0 || !loud.contains(c.uri)) { gap += c.durationMs(); continue; }
             if (gap > 0) own.addGap(gap * 1000);
             gap = 0;
             any = true;
             List<AudioProcessor> audio = new ArrayList<>();
             if (c.speed != 1) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(c.speed); audio.add(sonic); }
-            if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
+            if (c.volume < 100 || fade > 0 && at > film - fade) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false).until(film - from, fade)));
             own.addItem(new EditedMediaItem.Builder(item(c.uri, c.startMs, c.endMs)).setRemoveVideo(true).setDurationUs(c.sourceMs * 1000).setEffects(new Effects(audio, Collections.emptyList())).build());
         }
         if (any) { if (gap > 0) own.addGap(gap * 1000); tracks.add(own.build()); }
         List<Project.Sound> heard = new ArrayList<>(p.sounds);
         if (p.music != null) heard.add(p.music);
-        addSounds(tracks, heard, p.durationMs(), true);
+        addSounds(tracks, heard, film, fade, true);
         return tracks.isEmpty() ? null : new Composition.Builder(tracks).build();
     }
 
     /** Verteilt die Toene auf moeglichst wenige Spuren, in denen sich nichts ueberschneidet; Luecken bleiben still. */
-    private static void addSounds(List<EditedMediaItemSequence> tracks, List<Project.Sound> sounds, long filmMs, boolean export) {
+    private static void addSounds(List<EditedMediaItemSequence> tracks, List<Project.Sound> sounds, long filmMs, long fade, boolean export) {
         sounds.sort((x, y) -> Long.compare(x.atMs, y.atMs));
         List<EditedMediaItemSequence.Builder> rows = new ArrayList<>();
         List<Long> ends = new ArrayList<>();
@@ -135,7 +138,7 @@ final class Film {
                 if (s.speed != 1) {
                     if (export) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(s.speed); audio.add(sonic); } else e.setSpeed(new Speed(s.speed));
                 }
-                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut, export ? 0 : Math.round(start / (double) s.speed), !export)));
+                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut, export ? 0 : Math.round(start / (double) s.speed), !export).until(filmMs - s.atMs, fade)));
                 b.addItem(e.setEffects(new Effects(audio, Collections.emptyList())).build());
                 done += part;
                 start = 0;
@@ -180,7 +183,7 @@ final class Film {
                 c.grade.neutral() ? null : new GradeEffect(c.grade.copy(), false, true), p.fill, size[0], size[1], export);
     }
 
-    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, double fov, double aspect, float[] wide, boolean live, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave) {
+    private static EditedMediaItem video(Project.Clip c, int in, int out, long startUs, int[] size, boolean fill, int maxFps, boolean export, Steady steady, double fov, double aspect, float[] wide, boolean live, List<Project.Text> texts, long[] beats, TransitionEffect.Handoff enter, TransitionEffect.Handoff leave, EndingEffect ending, long[] fade) {
         long endUs = startUs + c.durationMs() * 1000;
         List<AudioProcessor> audio = new ArrayList<>();
         List<Effect> video = new ArrayList<>();
@@ -194,7 +197,7 @@ final class Film {
             } else b.setSpeed(new Speed(c.speed));
         }
         if (export) b.setRemoveAudio(true);
-        else if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
+        else if (c.volume < 100 || ending != null) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, Math.round(c.startMs / (double) c.speed), false).until(fade[1] - fade[0], fade[2])));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
         if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
         // In der Vorschau hat der gewaehlte Clip den Schritt immer, damit die Regler ohne Neuladen wirken
@@ -202,6 +205,7 @@ final class Film {
         if (in != Project.CUT || TransitionEffect.leads(out) || leave != null) video.add(new TransitionEffect(startUs, endUs, in, out, enter, leave));
         if (wide[1] <= 1) for (Project.Text t : texts)
             if (!t.text.trim().isEmpty() && t.atMs * 1000 < endUs && (t.atMs + t.durationMs) * 1000 > startUs) video.add(new TextEffect(t, beats, size[0], size[1]));
+        if (ending != null && wide[1] <= 1) video.add(ending);
         return b.setEffects(new Effects(audio, video)).build();
     }
 
@@ -218,11 +222,15 @@ final class Film {
         private final long from, length, skipped;
         private final int in, out;
         private boolean note;
+        private float film, fade;
+
+        /** Mit dem Bild ausklingen: Der Film endet nach film ms, gerechnet ab dem Anfang dieses Tons, und wird in den letzten fade ms leiser. */
+        Volume until(long film, long fade) { this.film = film; this.fade = fade; return this; }
         /** from: so viel des Tons lief schon vor diesem Stueck. skipped: Der Player der Vorschau zaehlt ab dem Anfang der Datei, der Export ab dem ersten gespielten Ton. */
         Volume(int percent, long from, long length, int in, int out, long skipped, boolean note) { this.skipped = skipped; this.note = note; gain = Math.min(0.999f, percent / 100f); this.from = from; this.length = length; this.in = in; this.out = out; }
         @Override public float getGainFactorAtSamplePosition(long position, int rate) {
-            if (length == 0) return gain;
-            float t = Math.max(0, from + (float) (position * 1000.0 / rate - skipped)), g = 1;
+            float t = Math.max(0, from + (float) (position * 1000.0 / rate - skipped)), g = fade > 0 ? Math.max(0, Math.min(1, (film - t) / fade)) : 1;
+            if (length == 0) return gain * g;
             if (in > 0) g = Math.min(g, t / Math.min(in, length / 2f));
             if (out > 0) g = Math.min(g, (length - t) / Math.min(out, length / 2f));
             if (note) { note = false; android.util.Log.i("videoschnitt", "Ton ab " + Math.round(t) + " ms, uebersprungen " + skipped + ", Pegel " + Math.round(100 * Math.max(0, Math.min(1, g)))); }

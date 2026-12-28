@@ -159,8 +159,20 @@ def pull(px):
 def clip_tap(dx=60):
     x1, y1, x2, y2 = timeline()
     shell('input', 'tap', str((x1 + x2) // 2 + dx), str(y1 + 120)); time.sleep(2)
-def takeover():
+def takeover(hard=True):
     tap('Weiter zum Schnitt'); check('Auswahl der Schnittart', shows('Automatisch') and shows('Von Hand')); photo('schnittart'); layout(); tap('Von Hand'); photo('uebernehmen'); tap('Übernehmen'); time.sleep(3)
+    if hard: end_with('Harter Schluss'); tap('Schnitt'); time.sleep(2)
+def end_with(name, share=None):
+    tap('Gestalten'); time.sleep(2); tap_tool('Filmende'); time.sleep(3)
+    for _ in range(12):
+        hit = [b for t, b in screen() if t == name and b[3] < 2050]
+        if hit: shell('input', 'tap', str(hit[0][0] + 60), str((hit[0][1] + hit[0][3]) // 2)); time.sleep(1); break
+        shell('input', 'swipe', '700', '1700', '700', '1100', '500'); time.sleep(1)
+    check('Filmende ' + name, bool(hit)); photo('30-ende-' + name.split()[0].lower())
+    if share is not None:
+        for _ in range(4): shell('input', 'swipe', '700', '900', '700', '1900', '300')
+        time.sleep(1); b = [b for t, b in screen() if t == 'Dauer des Filmendes'][0]; shell('input', 'tap', str(int(b[0] + 45 + share * (b[2] - b[0] - 90))), str((b[1] + b[3]) // 2)); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith('Dauer: ')])
+    clear(); tap('Übernehmen'); check('Vorschau mit Filmende', logged('Vorschau bereit', 90))
 def deselect(): shell('input', 'keyevent', '4'); time.sleep(1.5)
 def where():
     m = re.search(r'(\d+):(\d\d),(\d) / ', text())
