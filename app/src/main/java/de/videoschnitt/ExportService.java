@@ -85,8 +85,16 @@ public class ExportService extends Service {
         return START_NOT_STICKY;
     }
 
+    /** Schalter fuer Tests, nur ueber adb zu setzen. */
+    private static boolean set(String name) {
+        try (java.util.Scanner s = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.gyrocut." + name}).getInputStream(), "UTF-8")) { return s.hasNext(); }
+        catch (IOException e) { return false; }
+    }
+
     private void run(Project p, int side, int fps) {
         part = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "export.mp4");
+        Film.withSilence = set("alt");
+        androidx.media3.effect.DebugTraceUtil.enableTracing = set("spur");
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
         boolean large = side > 1440;
         int bitrate = (int) Math.max(4e6, pixels * (large ? 0.16 : 0.25));
@@ -107,6 +115,7 @@ public class ExportService extends Service {
                         boolean codec = code == ExportException.ERROR_CODE_MUXING_TIMEOUT || code >= 3000 && code < 5000;
                         if (!codec || ++tries > 2) { fail(e); return; }
                         Log.w("videoschnitt", "Neuer Versuch " + tries + " nach " + e.getErrorCodeName());
+                        if (set("spur")) for (String l : androidx.media3.effect.DebugTraceUtil.generateTraceSummary().split("(?<=\\},)")) Log.w("videoschnitt", "Spur " + l);
                         handler.removeCallbacksAndMessages(null);
                         handler.postDelayed(() -> {
                             if (gone || state != RUNNING) return;

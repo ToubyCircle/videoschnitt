@@ -70,12 +70,18 @@ final class Film {
             at += c.durationMs();
         }
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
-        tracks.add(new EditedMediaItemSequence.Builder(new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
         List<Project.Sound> heard = new ArrayList<>(p.sounds);
         if (p.music != null) heard.add(p.music);
+        // Sind alle Clips stumm, braucht der Export ihre Tonspur gar nicht erst zu lesen und zu mischen
+        boolean silent = export && !withSilence && !heard.isEmpty();
+        for (Project.Clip c : p.clips) silent &= c.volume == 0;
+        tracks.add(new EditedMediaItemSequence.Builder(silent ? Collections.singleton(C.TRACK_TYPE_VIDEO) : new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
         addSounds(tracks, heard, at, export);
         return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
     }
+
+    /** Nur zum Vergleichen im Test: stumme Clips wie frueher mitlesen. */
+    static boolean withSilence;
 
     /** Verzoegerung durch den AAC-Encoder in ms, gemessen am fertigen Film. */
     private static final long ENCODER = 33;
@@ -169,7 +175,8 @@ final class Film {
                 video.add(new SpeedChangeEffect(c.speed));
             } else b.setSpeed(new Speed(c.speed));
         }
-        if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
+        if (export && !withSilence && c.volume == 0) b.setRemoveAudio(true);
+        else if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
         if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));
         // In der Vorschau hat der gewaehlte Clip den Schritt immer, damit die Regler ohne Neuladen wirken
