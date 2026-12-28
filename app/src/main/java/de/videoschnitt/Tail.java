@@ -64,6 +64,9 @@ final class Tail {
     /** Schliesst vorbereitete Durchlaeufe, die nie gebraucht wurden, etwa nach einem Sprung; Decoder sind knapp. */
     static void abandon(boolean export) { for (Run r : OPEN) if (r.of().export == export && !r.used) r.close(); }
 
+    /** Nach einem fehlgeschlagenen Export geht es ohne weiter; dann bleibt das letzte Bild stehen. */
+    static volatile boolean off;
+
     /** Ein Durchlauf. Der Decoder arbeitet auf einem eigenen Faden, gezeichnet wird auf dem der Grafik. */
     final class Run {
         private final Context context;
@@ -72,6 +75,8 @@ final class Tail {
         private final Semaphore arrived = new Semaphore(0);
         private final double rate = speed * Math.min(1, spareUs / speed / TransitionEffect.BOTH_US);
         private Future<Boolean> job;
+        /** So lange darf der Film insgesamt auf diesen Decoder warten, sonst geht es ohne ihn weiter. */
+        private long patience = export ? 4000 : Long.MAX_VALUE;
         private volatile boolean used, closed;
         // nur auf dem Faden des Decoders
         private MediaExtractor ex;
@@ -162,7 +167,8 @@ final class Tail {
                 if (held >= 0 && heldUs <= wantUs) { codec.releaseOutputBuffer(now, false); continue; }
                 shownUs = time;
                 codec.releaseOutputBuffer(now, true);
-                return arrived.tryAcquire(2, TimeUnit.SECONDS);
+                if (!arrived.tryAcquire(1500, TimeUnit.MILLISECONDS)) throw new IOException("Der Decoder liefert kein Bild");
+                return true;
             }
         }
 
@@ -185,7 +191,13 @@ final class Tail {
         /** Beim Export wird auf das Bild gewartet, in der Vorschau nur kurz; dann bleibt das vorige stehen. */
         private void collect() throws ExecutionException, InterruptedException, VideoFrameProcessingException {
             boolean arrivedNow;
-            try { arrivedNow = job.get(export ? 8000 : 15, TimeUnit.MILLISECONDS); } catch (TimeoutException e) { return; }
+            long began = android.os.SystemClock.elapsedRealtime();
+            try { arrivedNow = job.get(export ? patience : 15, TimeUnit.MILLISECONDS); }
+            catch (TimeoutException e) {
+                if (export) throw new IllegalStateException("Decoder zu langsam");
+                return;
+            }
+            if (export) patience = Math.max(1, patience - (android.os.SystemClock.elapsedRealtime() - began));
             job = null;
             if (arrivedNow) prepare();
         }

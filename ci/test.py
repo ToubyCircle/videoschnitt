@@ -194,6 +194,8 @@ def export(name, fps='60 fps', nachweis=None):
     if 'Allow' in text() or 'allow' in text(): tap('Allow')
     tap('720p, kleine Datei'); tap(fps); photo(name + '-dialog'); print('  ', [t for t, b in screen() if 'pro Sekunde' in t], flush=True); tap('Starten')
     ok = logged('Export fertig', 420)
+    notes = [l.split('videoschnitt: ')[1] for l in log() if any(w in l for w in ('Neuer Versuch', 'steht bei', 'Nachlauf', 'Faden', 'Export 0 %'))]
+    if not ok or any('Versuch' in n for n in notes): print('   Export stockte:'); [print('     ', n[:420]) for n in notes[:70]]
     check(name + ': Export fertig', ok)
     time.sleep(2); photo(name + '-fertig')
     check(name + ': Meldung', shows('Dein Film ist fertig'))

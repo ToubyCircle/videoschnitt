@@ -134,6 +134,7 @@ final class Film {
 
     /** Was nach dem Clip im Original kommt, damit er im Uebergang weiterlaeuft; null, wenn da nichts ist oder es gesperrt wurde. */
     private static Tail tail(Project p, Project.Clip c, int[] size, boolean export) {
+        if (export && Tail.off) return null;
         long until = c.sourceMs;
         for (Project.Mark m : p.marks) if (!m.wanted && m.uri.equals(c.uri) && m.to > c.endMs) until = Math.min(until, Math.max(c.endMs, m.from));
         if (until - c.endMs < 100 * c.speed) return null;

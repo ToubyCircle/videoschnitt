@@ -63,6 +63,7 @@ if r:
                 m = np.stack([old, new, np.ones_like(old)], 1); out.append(float(np.abs(now - m @ np.linalg.lstsq(m, now, rcond=None)[0]).mean()))
     print('   Abweichung bei laufendem altem Bild', [round(v, 1) for v in moving], 'bei stehendem', [round(v, 1) for v in frozen])
     check('Altes Bild laeuft weiter', bool(moving) and sum(moving) < 0.6 * sum(frozen))
+    for n in range(3): export(f'noch{n}')
     check('Nachlauf im Export', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 12 for l in tails if 'Bilder' in l))
 
 # Eigenes Theme erstellen, anwenden, bearbeiten und loeschen
