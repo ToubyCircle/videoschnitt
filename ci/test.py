@@ -161,7 +161,12 @@ def clip_tap(dx=60):
     shell('input', 'tap', str((x1 + x2) // 2 + dx), str(y1 + 120)); time.sleep(2)
 def takeover(hard=True):
     tap('Weiter zum Schnitt'); check('Auswahl der Schnittart', shows('Automatisch') and shows('Von Hand')); photo('schnittart'); layout(); tap('Von Hand'); photo('uebernehmen'); tap('Übernehmen'); time.sleep(3)
-    if hard: end_with('Harter Schluss'); tap('Schnitt'); time.sleep(2)
+    if hard:
+        end_with('Harter Schluss'); tap('Schnitt'); time.sleep(2)
+        for _ in range(12): # die Vorschau steht jetzt am Schluss
+            if where() < 0.1: break
+            pull(-900)
+        print('   wieder am Anfang:', where())
 def end_with(name, share=None):
     tap('Gestalten'); time.sleep(2); tap_tool('Filmende'); time.sleep(3)
     for _ in range(12):
@@ -172,6 +177,7 @@ def end_with(name, share=None):
     if share is not None:
         for _ in range(4): shell('input', 'swipe', '700', '900', '700', '1900', '300')
         time.sleep(1); b = [b for t, b in screen() if t == 'Dauer des Filmendes'][0]; shell('input', 'tap', str(int(b[0] + 45 + share * (b[2] - b[0] - 90))), str((b[1] + b[3]) // 2)); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith('Dauer: ')])
+    if share is None: tap('Übernehmen'); time.sleep(8); return # spaetere Pruefungen lesen das Protokoll von vorher
     clear(); tap('Übernehmen'); check('Vorschau mit Filmende', logged('Vorschau bereit', 90))
 def deselect(): shell('input', 'keyevent', '4'); time.sleep(1.5)
 def where():
