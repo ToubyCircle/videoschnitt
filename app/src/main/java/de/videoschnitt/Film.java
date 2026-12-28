@@ -65,7 +65,7 @@ final class Film {
             Project.Clip c = p.clips.get(i);
             int next = i + 1 < p.clips.size() ? p.clips.get(i + 1).transition : Project.CUT;
             TransitionEffect.Handoff leave = TransitionEffect.mixes(next) ? new TransitionEffect.Handoff() : null;
-            if (leave != null) { leave.tail = tail(p, c, size, export); }
+            if (leave != null) { leave.tail = tail(p, i, size, export); }
             videos.add(video(c, i == 0 ? Project.CUT : c.transition, next, at * 1000, size, p.fill, maxFps, export, whole ? Steadies.view(p, c) : Steadies.get(p, c), Steadies.fov(p, c), aspect(p), whole ? whole(p, c) : c == shown ? new float[] {overview, overview} : new float[] {1, 1}, !export && c == shown, p.texts, beats, enter, leave, at + c.durationMs() > film - fade ? ending : null, new long[] {at, film, fade}));
             enter = leave;
             at += c.durationMs();
@@ -167,16 +167,19 @@ final class Film {
         List<Tail> out = new ArrayList<>();
         int[] size = size(p, shortSide);
         for (int i = 0; i + 1 < p.clips.size(); i++) {
-            Tail t = TransitionEffect.mixes(p.clips.get(i + 1).transition) ? tail(p, p.clips.get(i), size, export) : null;
+            Tail t = TransitionEffect.mixes(p.clips.get(i + 1).transition) ? tail(p, i, size, export) : null;
             if (t != null) out.add(t);
         }
         return out;
     }
 
     /** Was nach dem Clip im Original kommt, damit er im Uebergang weiterlaeuft; null, wenn da nichts ist oder es gesperrt wurde. */
-    private static Tail tail(Project p, Project.Clip c, int[] size, boolean export) {
+    private static Tail tail(Project p, int i, int[] size, boolean export) {
+        Project.Clip c = p.clips.get(i), next = p.clips.get(i + 1);
         long until = c.sourceMs;
         for (Project.Mark m : p.marks) if (!m.wanted && m.uri.equals(c.uri) && m.to > c.endMs) until = Math.min(until, Math.max(c.endMs, m.from));
+        // Kurz danach beginnt schon der naechste Clip: nicht zeigen, was gleich noch einmal kommt
+        if (next.uri.equals(c.uri) && next.startMs >= c.endMs) until = Math.min(until, next.startMs);
         if (until - c.endMs < 100 * c.speed) return null;
         Steady steady = Steadies.get(p, c);
         return new Tail(c.uri, c.endMs * 1000, (until - c.endMs) * 1000, c.speed, steady == null ? null : new SteadyEffect(steady, 0, 0, 1, size[0], size[1], Steadies.fov(p, c), c.edge, aspect(p), new float[] {1, 1}),

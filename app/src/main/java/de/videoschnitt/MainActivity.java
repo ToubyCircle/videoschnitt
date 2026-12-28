@@ -239,7 +239,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         timeline.zoom(kit().getFloat("zoom", 0));
         edit.addView(timeline);
 
-        renew = button("Aufnahmen geändert: Taktschnitt neu berechnen", v -> { if (project.plan != null && project.music != null) cut(project.plan); else askBeat(); });
+        renew = button("Lied oder Aufnahmen geändert: neu berechnen", v -> { if (project.plan != null && project.music != null) cut(project.plan); else askBeat(); });
         renew.setTextColor(getColor(R.color.accent));
         edit.addView(renew, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1005,6 +1005,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             found[0].beats = Media.beats(this, found[0].uri, percent, stop::get);
         }, () -> {
             project.music = found[0];
+            // Der Schnitt liegt noch auf dem Takt des alten Lieds
+            for (Project.Clip c : project.clips) if (c.auto && found[0].beats.found()) project.stale = true;
             selected = -1;
             picked = null;
             changed();
@@ -2512,6 +2514,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 // Gerechnet wird in Filmzeit, deshalb das Tempo des Clips herausrechnen
                 AutoCut.Source from = new AutoCut.Source((long) Math.ceil(c.startMs / c.speed), (long) (c.endMs / c.speed), new Scenes(Math.max(1, (long) (s.stepMs / c.speed)), s.action, s.change));
                 for (Project.Mark m : project.marks) if (m.uri.equals(c.uri)) (m.wanted ? from.wanted : from.banned).add(new long[] {(long) (m.from / c.speed), (long) Math.ceil(m.to / c.speed)});
+                // Dieselbe Aufnahme zweimal ausgewaehlt: was der erste Eintrag abdeckt, soll nicht noch einmal kommen
+                for (Project.Clip o : source) { if (o == c) break; if (Project.sameRecording(o, c)) from.banned.add(new long[] {(long) (o.startMs / c.speed), (long) Math.ceil(o.endMs / c.speed)}); }
                 sources.add(from);
             }
             AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, ramps, sources);
@@ -2565,18 +2569,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     }
 
     private void align() {
-        int n = shown.clips.size();
-        long[] now = new long[n], limit = new long[n];
-        for (int i = 0; i < n; i++) {
-            Project.Clip c = shown.clips.get(i);
-            now[i] = c.durationMs();
-            limit[i] = (long) ((c.sourceMs - c.startMs) / c.speed);
-        }
-        long[] out = AutoCut.align(project.music.beats, project.music.startMs - project.music.atMs, now, limit);
-        for (int i = 0; i < n; i++) {
-            Project.Clip c = shown.clips.get(i);
-            c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(out[i] * (double) c.speed));
-        }
+        project.alignToMusic();
         changed();
         toast("Schnitte auf den Takt gerückt");
     }

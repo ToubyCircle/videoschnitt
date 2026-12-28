@@ -16,6 +16,7 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     tap('Schnitt'); time.sleep(3); clear(); tap('Musik'); time.sleep(1)
     if nr: tap('Anderes Lied')
     tap('Eigene Datei'); choose(name); check('Takt ' + name, logged('Takt 120', 120)); time.sleep(4)
+    if nr: check('Neues Lied: Hinweis auf Neuberechnen', shows('Lied oder Aufnahmen geändert: neu berechnen'))
     clear(); tap_tool('Zum Takt schneiden')
     row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]; shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1)
     # Einstellungen von zwei Takten: jeder Wechsel bekommt dann einen Uebergang

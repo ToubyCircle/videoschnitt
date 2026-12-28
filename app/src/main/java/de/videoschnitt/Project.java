@@ -406,6 +406,28 @@ final class Project {
         }
     }
 
+    /**
+     * Rueckt die Schnitte auf den Takt der Musik. Ein Clip waechst dabei nie in eine Stelle hinein, die der Film an anderer Stelle
+     * schon zeigt oder die gesperrt ist. Schliesst der naechste nahtlos an, wandert die Naht: er beginnt dort, wo dieser endet.
+     */
+    void alignToMusic() {
+        long shift = music.startMs - music.atMs, at = 0;
+        for (int i = 0; i < clips.size(); i++) {
+            Clip c = clips.get(i), next = i + 1 < clips.size() ? clips.get(i + 1) : null;
+            boolean goesOn = next != null && next.uri.equals(c.uri) && Math.abs(next.startMs - c.endMs) < 40;
+            long until = goesOn ? Math.max(c.endMs, next.endMs - (long) (300 * next.speed)) : c.sourceMs;
+            for (Clip o : clips) if (o != c && !(goesOn && o == next) && o.uri.equals(c.uri) && o.startMs >= c.endMs - 40) until = Math.min(until, Math.max(c.endMs, o.startMs));
+            for (Mark m : marks) if (!m.wanted && m.uri.equals(c.uri) && m.from >= c.endMs - 40) until = Math.min(until, Math.max(c.endMs, m.from));
+            long d = AutoCut.align(music.beats, shift + at, new long[] {c.durationMs()}, new long[] {(long) ((until - c.startMs) / c.speed)})[0];
+            c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(d * (double) c.speed));
+            if (goesOn) next.startMs = c.endMs;
+            at += c.durationMs();
+        }
+    }
+
+    /** Zwei Eintraege derselben Aufnahme, auch wenn sie einmal ueber die Galerie und einmal ueber die Dateien gewaehlt wurde. */
+    static boolean sameRecording(Clip a, Clip b) { return a.uri.equals(b.uri) || a.sourceMs == b.sourceMs && !a.name.isEmpty() && a.name.equals(b.name); }
+
     /** Schlaege der Musik in Filmzeit. */
     long[] beatsInFilm() {
         if (music == null || music.beats == null || !music.beats.found()) return new long[0];
