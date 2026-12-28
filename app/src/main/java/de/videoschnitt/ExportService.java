@@ -171,6 +171,8 @@ public class ExportService extends Service {
                 if (format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE)) most = Math.max(most, format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE));
                 ex.selectTrack(0);
                 out.addTrack(format);
+                // Hochformat liegt quer in der Datei und wird erst durch diesen Hinweis aufgerichtet
+                if (f == picture && format.containsKey(android.media.MediaFormat.KEY_ROTATION)) out.setOrientationHint(format.getInteger(android.media.MediaFormat.KEY_ROTATION));
                 // Der Vorlauf des Encoders liegt vor dem Anfang des Films
                 while (ex.getSampleTime() < 0 && ex.advance()) { }
             }

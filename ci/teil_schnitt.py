@@ -144,7 +144,13 @@ r = export('takt', '30 fps')
 if r: print('   Bilder je Sekunde', dense('takt.mp4')); check('30 fps', 26 <= dense("takt.mp4") <= 37)
 if r:
     check('Laenge Taktschnitt', seconds > 7 and abs(r[0] - seconds) < 0.4)
-    check('Hochformat', r[1:3] in ((720, 1280), (1280, 720)))
+    check('Hochformat steht aufrecht', r[1:3] == (720, 1280))
+    # Und nicht auf dem Kopf: gegen dieselbe Stelle der Aufnahme halten
+    def grey(path, sec, vf): return [b for b in subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(sec), '-i', path, '-frames:v', '1', '-vf', vf + ',scale=36:64,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout]
+    film = grey('takt.mp4', 0.5, 'null'); like = {}
+    for n, f in (('richtig', ''), ('kopfueber', ',hflip,vflip'), ('links', ',transpose=1'), ('rechts', ',transpose=2')):
+        like[n] = min(sum(abs(a - b) for a, b in zip(film, grey('ci/' + v, t / 2, 'crop=ih*9/16:ih' + f))) / max(1, len(film)) for v, long in (('flug-eins.mp4', 39), ('flug-zwei.mp4', 23)) for t in range(long))
+    print('   Abstand zur Aufnahme', {n: round(v, 1) for n, v in like.items()}); check('Hochformat richtig herum', len(film) == 2304 and min(like, key=like.get) == 'richtig')
     check('Musik ist zu hoeren', r[3] > -40)
     light = [sum(c) / 3 for c in frames('takt.mp4')]
     print('   Helligkeit', [round(v) for v in light[:12]])

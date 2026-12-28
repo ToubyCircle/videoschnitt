@@ -227,7 +227,9 @@ def export(name, fps='60 fps', nachweis=None):
     video = [s for s in info['streams'] if s['codec_type'] == 'video'][0]
     vol = subprocess.run(['ffmpeg', '-i', name + '.mp4', '-af', 'volumedetect', '-vn', '-f', 'null', '-'], capture_output=True, text=True).stderr
     vol = float((re.search(r'mean_volume: (-?[\d.]+)', vol) or [0, '-99'])[1])
-    out = float(video['duration']), int(video['width']), int(video['height']), vol
+    # Breite und Hoehe, wie der Film zu sehen ist
+    turn = int(next((d['rotation'] for d in video.get('side_data_list') or [] if 'rotation' in d), 0)); w, h = int(video['width']), int(video['height'])
+    out = (float(video['duration']), *((h, w) if turn % 180 else (w, h)), vol)
     print('  ', name, out, video['codec_name'], video.get('tags', {}), video.get('side_data_list'), 'Bilder', video.get('nb_frames'), info['format']['duration'])
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', name + '.mp4', '-vf', 'fps=2,scale=240:-2,tile=8x4', '-frames:v', '1', 'bild-' + name + '-streifen.png'])
     return out
