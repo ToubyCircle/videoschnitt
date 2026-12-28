@@ -72,19 +72,40 @@ final class Film {
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
         List<Project.Sound> heard = new ArrayList<>(p.sounds);
         if (p.music != null) heard.add(p.music);
-        // Sind alle Clips stumm, braucht der Export ihre Tonspur gar nicht erst zu lesen und zu mischen
-        boolean silent = export && !withSilence && !heard.isEmpty();
-        for (Project.Clip c : p.clips) silent &= c.volume == 0;
-        tracks.add(new EditedMediaItemSequence.Builder(silent ? Collections.singleton(C.TRACK_TYPE_VIDEO) : new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
-        addSounds(tracks, heard, at, export);
+        // Der Export rechnet den Ton getrennt, siehe audio()
+        tracks.add(new EditedMediaItemSequence.Builder(export ? Collections.singleton(C.TRACK_TYPE_VIDEO) : new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
+        if (!export) addSounds(tracks, heard, at, false);
         return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
     }
 
-    /** Nur zum Vergleichen im Test: stumme Clips wie frueher mitlesen. */
-    static boolean withSilence;
-
     /** Verzoegerung durch den AAC-Encoder in ms, gemessen am fertigen Film. */
     private static final long ENCODER = 33;
+
+    /**
+     * Der ganze Ton des Films fuer den Export, null bei einem stummen Film. Getrennt vom Bild, weil sich die Encoder fuer Ton und
+     * Bild sonst gegenseitig aufhalten koennen. loud: Aufnahmen, die eine Tonspur haben.
+     */
+    static Composition audio(Project p, java.util.Set<String> loud) {
+        List<EditedMediaItemSequence> tracks = new ArrayList<>();
+        boolean any = false;
+        EditedMediaItemSequence.Builder own = new EditedMediaItemSequence.Builder(Collections.singleton(C.TRACK_TYPE_AUDIO));
+        long gap = 0;
+        for (Project.Clip c : p.clips) {
+            if (c.volume <= 0 || !loud.contains(c.uri)) { gap += c.durationMs(); continue; }
+            if (gap > 0) own.addGap(gap * 1000);
+            gap = 0;
+            any = true;
+            List<AudioProcessor> audio = new ArrayList<>();
+            if (c.speed != 1) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(c.speed); audio.add(sonic); }
+            if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
+            own.addItem(new EditedMediaItem.Builder(item(c.uri, c.startMs, c.endMs)).setRemoveVideo(true).setDurationUs(c.sourceMs * 1000).setEffects(new Effects(audio, Collections.emptyList())).build());
+        }
+        if (any) { if (gap > 0) own.addGap(gap * 1000); tracks.add(own.build()); }
+        List<Project.Sound> heard = new ArrayList<>(p.sounds);
+        if (p.music != null) heard.add(p.music);
+        addSounds(tracks, heard, p.durationMs(), true);
+        return tracks.isEmpty() ? null : new Composition.Builder(tracks).build();
+    }
 
     /** Verteilt die Toene auf moeglichst wenige Spuren, in denen sich nichts ueberschneidet; Luecken bleiben still. */
     private static void addSounds(List<EditedMediaItemSequence> tracks, List<Project.Sound> sounds, long filmMs, boolean export) {
@@ -168,14 +189,11 @@ final class Film {
         if (steady != null) video.add(new SteadyEffect(steady, startUs, c.startMs, export ? 1 : c.speed, size[0], size[1], fov, c.edge, aspect, wide));
         if (c.speed != 1) {
             if (export) {
-                // setSpeed() rechnet beim Export den Versatz spaeterer Clips mit um, diese beiden nicht
-                SonicAudioProcessor sonic = new SonicAudioProcessor();
-                sonic.setSpeed(c.speed);
-                audio.add(sonic);
+                // setSpeed() rechnet beim Export den Versatz spaeterer Clips mit um, dieser hier nicht
                 video.add(new SpeedChangeEffect(c.speed));
             } else b.setSpeed(new Speed(c.speed));
         }
-        if (export && !withSilence && c.volume == 0) b.setRemoveAudio(true);
+        if (export) b.setRemoveAudio(true);
         else if (c.volume < 100) audio.add(new GainProcessor(new Volume(c.volume, 0, 0, 0, 0, 0, false)));
         if (export && c.fps * c.speed > maxFps * 1.2f) video.add(FrameDropEffect.createDefaultFrameDropEffect(maxFps));
         if (steady == null) video.add(Presentation.createForWidthAndHeight(size[0], size[1], fill ? Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP : Presentation.LAYOUT_SCALE_TO_FIT));

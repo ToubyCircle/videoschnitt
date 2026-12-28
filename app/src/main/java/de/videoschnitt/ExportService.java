@@ -77,9 +77,11 @@ public class ExportService extends Service {
             android.os.SystemClock.sleep(800); // die Vorschau gibt ihre Decoder im Hintergrund frei
             Tail.clear(this, true);
             Tail.prepare(this, Film.tails(p, side, true), x -> { }, () -> gone || state != RUNNING);
+            java.util.Set<String> loud = new java.util.HashSet<>();
+            for (Project.Clip c : p.clips) if (c.volume > 0 && !loud.contains(c.uri) && Media.hasSound(this, c.uri)) loud.add(c.uri);
             handler.post(() -> {
                 if (gone || state != RUNNING) return;
-                try { run(p, side, fps); } catch (RuntimeException e) { fail(e); }
+                try { run(p, side, fps, loud); } catch (RuntimeException e) { fail(e); }
             });
         }).start();
         return START_NOT_STICKY;
@@ -91,40 +93,108 @@ public class ExportService extends Service {
         catch (IOException e) { return false; }
     }
 
-    private void run(Project p, int side, int fps) {
-        part = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "export.mp4");
-        Film.withSilence = set("alt");
+    private File file(String name) { return new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), name); }
+
+    /**
+     * Zuerst der Ton, dann das Bild, am Ende zusammengefuegt. In einem Durchgang haelt der Transformer fertigen Ton zurueck, bis das
+     * Bild nachkommt; der Encoder fuer den Ton wacht danach nicht immer wieder auf, und beide warten aufeinander.
+     */
+    private void run(Project p, int side, int fps, java.util.Set<String> loud) {
+        boolean mute = Film.audio(p, loud) == null;
         androidx.media3.effect.DebugTraceUtil.enableTracing = set("spur");
+        File sound = file("export-ton.mp4"), picture = file("export-bild.mp4");
+        part = file("export.mp4");
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
         boolean large = side > 1440;
         int bitrate = (int) Math.max(4e6, pixels * (large ? 0.16 : 0.25));
-        transformer = new Transformer.Builder(this)
+        Transformer.Builder forPicture = new Transformer.Builder(this)
                 .setVideoMimeType(large ? MimeTypes.VIDEO_H265 : MimeTypes.VIDEO_H264)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(new DefaultEncoderFactory.Builder(this).setEnableFallback(true)
-                        .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build())
-                .setAssetLoaderFactory(new androidx.media3.transformer.DefaultAssetLoaderFactory(this,
-                        new androidx.media3.transformer.DefaultDecoderFactory.Builder(this).build(), androidx.media3.common.util.Clock.DEFAULT,
-                        Film.sources(this), new androidx.media3.datasource.DataSourceBitmapLoader(this)))
-                .addListener(new Transformer.Listener() {
-                    @Override public void onCompleted(Composition composition, ExportResult r) { new Thread(ExportService.this::publish).start(); }
-                    @Override public void onError(Composition composition, ExportResult r, ExportException e) {
-                        // Decoder und Encoder fallen gelegentlich aus, ohne dass am Film etwas falsch waere
-                        if (gone || state != RUNNING) return;
-                        int code = e.errorCode;
-                        boolean codec = code == ExportException.ERROR_CODE_MUXING_TIMEOUT || code >= 3000 && code < 5000;
-                        if (!codec || ++tries > 2) { fail(e); return; }
-                        Log.w("videoschnitt", "Neuer Versuch " + tries + " nach " + e.getErrorCodeName());
-                        if (set("spur")) for (String l : androidx.media3.effect.DebugTraceUtil.generateTraceSummary().split("(?<=\\},)")) Log.w("videoschnitt", "Spur " + l);
-                        handler.removeCallbacksAndMessages(null);
-                        handler.postDelayed(() -> {
-                            if (gone || state != RUNNING) return;
-                            try { run(p, side, fps); } catch (RuntimeException x) { fail(x); }
-                        }, 1500);
-                    }
-                }).build();
-        transformer.start(Film.build(p, side, fps, true, false, 1, null), part.getPath());
+                        .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build());
+        Runnable film = () -> step(forPicture, () -> Film.build(p, side, fps, true, false, 1, null), picture, mute ? 0 : 4, 97, () -> new Thread(() -> {
+            try { join(picture, mute ? null : sound, part); }
+            catch (IOException | RuntimeException e) { handler.post(() -> fail(e)); return; }
+            publish();
+        }).start());
+        if (mute) film.run();
+        else step(new Transformer.Builder(this).setAudioMimeType(MimeTypes.AUDIO_AAC), () -> Film.audio(p, loud), sound, 0, 4, film);
+    }
+
+    private int from, to;
+
+    /** Ein Durchgang des Transformers; low bis high ist sein Anteil am Fortschritt. */
+    private void step(Transformer.Builder builder, java.util.function.Supplier<Composition> film, File target, int low, int high, Runnable done) {
+        from = low; to = high;
+        builder.setAssetLoaderFactory(new androidx.media3.transformer.DefaultAssetLoaderFactory(this,
+                new androidx.media3.transformer.DefaultDecoderFactory.Builder(this).build(), androidx.media3.common.util.Clock.DEFAULT,
+                Film.sources(this), new androidx.media3.datasource.DataSourceBitmapLoader(this)));
+        transformer = builder.build();
+        transformer.addListener(new Transformer.Listener() {
+            @Override public void onCompleted(Composition composition, ExportResult r) {
+                if (gone || state != RUNNING) return;
+                handler.removeCallbacksAndMessages(null);
+                done.run();
+            }
+            @Override public void onError(Composition composition, ExportResult r, ExportException e) {
+                // Decoder und Encoder fallen gelegentlich aus, ohne dass am Film etwas falsch waere
+                if (gone || state != RUNNING) return;
+                int code = e.errorCode;
+                boolean codec = code == ExportException.ERROR_CODE_MUXING_TIMEOUT || code >= 3000 && code < 5000;
+                if (!codec || ++tries > 2) { fail(e); return; }
+                Log.w("videoschnitt", "Neuer Versuch " + tries + " nach " + e.getErrorCodeName());
+                if (set("spur")) for (String l : androidx.media3.effect.DebugTraceUtil.generateTraceSummary().split("(?<=\\},)")) Log.w("videoschnitt", "Spur " + l);
+                handler.removeCallbacksAndMessages(null);
+                handler.postDelayed(() -> {
+                    if (gone || state != RUNNING) return;
+                    try { step(builder, film, target, low, high, done); } catch (RuntimeException x) { fail(x); }
+                }, 1500);
+            }
+        });
+        transformer.start(film.get(), target.getPath());
         handler.post(this::poll);
+    }
+
+    /** Kopiert Bild und Ton ohne neue Berechnung in eine Datei. */
+    private void join(File picture, File sound, File target) throws IOException {
+        java.util.List<android.media.MediaExtractor> in = new java.util.ArrayList<>();
+        android.media.MediaMuxer out = null;
+        try {
+            out = new android.media.MediaMuxer(target.getPath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int most = 1 << 20;
+            for (File f : new File[] {picture, sound}) {
+                if (f == null) continue;
+                android.media.MediaExtractor ex = new android.media.MediaExtractor();
+                in.add(ex);
+                ex.setDataSource(f.getPath());
+                if (ex.getTrackCount() == 0) throw new IOException("Leere Zwischendatei");
+                android.media.MediaFormat format = ex.getTrackFormat(0);
+                if (format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE)) most = Math.max(most, format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE));
+                ex.selectTrack(0);
+                out.addTrack(format);
+                // Der Vorlauf des Encoders liegt vor dem Anfang des Films
+                while (ex.getSampleTime() < 0 && ex.advance()) { }
+            }
+            out.start();
+            java.nio.ByteBuffer data = java.nio.ByteBuffer.allocateDirect(most);
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+            while (!gone) {
+                // Immer die Spur, die weiter zurueckliegt; so liegen Bild und Ton in der Datei beieinander
+                int next = -1;
+                for (int i = 0; i < in.size(); i++) if (in.get(i).getSampleTime() >= 0 && (next < 0 || in.get(i).getSampleTime() < in.get(next).getSampleTime())) next = i;
+                if (next < 0) break;
+                android.media.MediaExtractor ex = in.get(next);
+                int size = ex.readSampleData(data, 0);
+                if (size < 0) break;
+                info.set(0, size, ex.getSampleTime(), (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                out.writeSampleData(next, data, info);
+                ex.advance();
+            }
+            out.stop();
+        } finally {
+            for (android.media.MediaExtractor ex : in) ex.release();
+            if (out != null) out.release();
+            if (!picture.delete() | sound != null && !sound.delete()) Log.w("videoschnitt", "Zwischendatei bleibt liegen");
+        }
     }
 
     private int seen = -1;
@@ -149,11 +219,12 @@ public class ExportService extends Service {
     private void poll() {
         if (state != RUNNING || transformer == null) return;
         ProgressHolder holder = new ProgressHolder();
-        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE && holder.progress != percent) {
-            percent = holder.progress;
+        int now = transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE ? from + holder.progress * (to - from) / 100 : percent;
+        if (now != percent) {
+            percent = now;
             getSystemService(NotificationManager.class).notify(1, note(percent));
         }
-        watch(holder.progress);
+        watch(now);
         handler.postDelayed(this::poll, 500);
     }
 
@@ -215,6 +286,7 @@ public class ExportService extends Service {
         if (transformer != null) transformer.cancel();
         transformer = null;
         Tail.clear(this, true);
+        for (String f : new String[] {"export-ton.mp4", "export-bild.mp4"}) if (file(f).exists() && !file(f).delete()) Log.w("videoschnitt", "Zwischendatei bleibt liegen");
         if (part != null && part.exists() && !part.delete()) Log.w("videoschnitt", "Zwischendatei bleibt liegen");
         if (lock != null && lock.isHeld()) lock.release();
         if (state == RUNNING) { state = FAILED; error = "vom System beendet"; }

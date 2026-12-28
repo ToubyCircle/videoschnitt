@@ -123,6 +123,16 @@ final class Media {
 
     private static final class StalledException extends IOException { StalledException() { super("Der Decoder reagiert nicht"); } }
 
+    static boolean hasSound(Context c, String uri) {
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            ex.setDataSource(c, Uri.parse(uri), null);
+            for (int i = 0; i < ex.getTrackCount(); i++) if (String.valueOf(ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)).startsWith("audio/")) return true;
+        } catch (IOException | IllegalArgumentException e) { android.util.Log.w("videoschnitt", "Ton", e); }
+        finally { ex.release(); }
+        return false;
+    }
+
     /** Lieder, von denen fuer einen genauen Einsatz noch eine unkomprimierte Fassung fehlt. */
     static boolean unready(Context c, String uri) {
         if (Pcm.get(uri) != null) return false;
