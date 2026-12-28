@@ -147,10 +147,10 @@ if r:
     check('Hochformat steht aufrecht', r[1:3] == (720, 1280))
     # Und nicht auf dem Kopf: gegen dieselbe Stelle der Aufnahme halten
     def grey(path, sec, vf): return [b for b in subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(sec), '-i', path, '-frames:v', '1', '-vf', vf + ',scale=36:64,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout]
-    film = grey('takt.mp4', 0.5, 'null'); like = {}
+    films_at = [g for g in (grey('takt.mp4', t, 'null') for t in (4.3, 5.3, 6.3, 7.3)) if len(g) == 2304 and sum(g) > 40 * 2304]; like = {} # davor liegt der Titel auf Schwarz
     for n, f in (('richtig', ''), ('kopfueber', ',hflip,vflip'), ('links', ',transpose=1'), ('rechts', ',transpose=2')):
-        like[n] = min(sum(abs(a - b) for a, b in zip(film, grey('ci/' + v, t / 2, 'crop=ih*9/16:ih' + f))) / max(1, len(film)) for v, long in (('flug-eins.mp4', 39), ('flug-zwei.mp4', 23)) for t in range(long))
-    print('   Abstand zur Aufnahme', {n: round(v, 1) for n, v in like.items()}); check('Hochformat richtig herum', len(film) == 2304 and min(like, key=like.get) == 'richtig')
+        like[n] = min([sum(abs(a - b) for a, b in zip(film, seen)) / 2304 for v, long in (('flug-eins.mp4', 39), ('flug-zwei.mp4', 23)) for t in range(long) for seen in [grey('ci/' + v, t / 2, 'crop=ih*9/16:ih' + f)] for film in films_at] or [999])
+    print('   Abstand zur Aufnahme', {n: round(v, 1) for n, v in like.items()}); check('Hochformat richtig herum', len(films_at) > 0 and min(like, key=like.get) == 'richtig')
     check('Musik ist zu hoeren', r[3] > -40)
     light = [sum(c) / 3 for c in frames('takt.mp4')]
     print('   Helligkeit', [round(v) for v in light[:12]])
