@@ -83,6 +83,12 @@ if r:
     print('   Punkt 1 neben der Bildmitte', a, 'Punkt 2', b)
     check('Punkte stehen in der Bildmitte', all(m[0] > 0.6 and abs(m[1]) < 30 and abs(m[2]) < 30 for m in a + b))
 tap('Gestalten'); time.sleep(2); clip_tap(); tap_tool('Punkt festhalten')
+# Festhalten auf Zeit: Dauer einstellen und an spaeterer Stelle loslassen
+tap_tool('Dauer'); check('Dauer ohne Ende', shows('Bis zum nächsten Punkt oder Clipende')); bar = [b for t, b in screen() if t == 'Haltedauer'][0]; y = str((bar[1] + bar[3]) // 2)
+shell('input', 'swipe', str((bar[0] + bar[2]) // 2), y, str(bar[0] + (bar[2] - bar[0]) // 3), y, '900'); time.sleep(1); held = [t for t, b in screen() if t.startswith('Festhalten: ')]; print('  ', held); layout(); photo('28-dauer'); clear(); tap('Übernehmen')
+check('Dauer uebernommen', bool(held) and logged('Vorschau bereit', 90)); tap_tool('Dauer'); check('Dauer bleibt', bool(held) and shows(held[0])); tap('Abbrechen')
+tap_tool('Nächster Punkt'); time.sleep(2); check('Ende des Punkts erreichbar', shows('Ende löschen') and shows('Sanft oder abrupt')); photo('28-ende'); tap_tool('Ende löschen'); time.sleep(4)
+clear(); tap_tool('Hier loslassen'); check('Hier losgelassen', logged('Vorschau bereit', 90) and shows('Ende löschen')); photo('28-los'); tap_tool('Ende löschen'); time.sleep(4); tap_tool('Voriger Punkt') if 'Voriger Punkt' in text() else None; time.sleep(2)
 tap_tool('Punkt löschen'); time.sleep(3); tap_tool('Voriger Punkt'); time.sleep(2); tap_tool('Punkt löschen'); time.sleep(3); check('Punkte geloescht', 'Punkt löschen' not in text())
 tap_tool('Beenden'); deselect()
 for _ in range(6): pull(-900)

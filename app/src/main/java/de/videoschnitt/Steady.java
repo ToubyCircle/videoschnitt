@@ -20,7 +20,7 @@ final class Steady {
         /** Wege der Punkte, die das Bild festhalten soll, nach Beginn geordnet. */
         java.util.List<Tracker.Path> aims = new java.util.ArrayList<>();
         /** So viele Millisekunden dauert der Schwenk zum jeweiligen Punkt; fehlt der Eintrag, gilt RAMP. */
-        java.util.List<Double> ramps = new java.util.ArrayList<>();
+        java.util.List<Double> ramps = new java.util.ArrayList<>(), releases = new java.util.ArrayList<>(); // releases: dasselbe beim Loslassen
         /** Punkte in die Bildmitte holen statt sie dort zu halten, wo sie sind. */
         boolean centre;
         double seconds() { return smooth <= 0 ? 0 : 0.08 * Math.pow(2.5 / 0.08, smooth / 100.0); }
@@ -66,7 +66,7 @@ final class Steady {
         for (int k = 0; k < aims.size(); k++) {
             Tracker.Path a = aims.get(k);
             // In die Mitte geht es schon vor dem Punkt; loest er einen anderen ab, laufen beide kurz nebeneinander her
-            aim(calm, a, k < set.ramps.size() ? Math.max(1, set.ramps.get(k)) : RAMP, set.centre, set.centre && a.start() > held, level ? set.horizon / 100.0 : 0);
+            aim(calm, a, k < set.ramps.size() ? Math.max(1, set.ramps.get(k)) : RAMP, k < set.releases.size() ? Math.max(1, set.releases.get(k)) : RAMP, set.centre, set.centre && a.start() > held, level ? set.horizon / 100.0 : 0);
             held = a.end();
         }
         int frames = Math.max(2, (int) ((toMs - start) / FOCAL_STEP) + 2);
@@ -104,12 +104,12 @@ final class Steady {
         for (int f = 0; f < frames; f++) focal[f] = (float) need[f];
     }
 
-    /** Uebliche Dauer eines Schwenks und immer die beim Loslassen, in ms. */
+    /** Uebliche Dauer eines Schwenks in ms. */
     static final double RAMP = 700;
 
     /** Dreht den ruhigen Kameraweg so, dass der Punkt an seinem Platz im Bild bleibt; davor und danach geht es weich ueber. */
-    private void aim(double[][] calm, Tracker.Path a, double ramp, boolean centre, boolean early, double horizon) {
-        int n = calm.length, from = (int) Math.floor((a.start() - ramp - start) / STEP), to = (int) Math.ceil((a.end() + RAMP - start) / STEP), size = to - from + 1;
+    private void aim(double[][] calm, Tracker.Path a, double ramp, double release, boolean centre, boolean early, double horizon) {
+        int n = calm.length, from = (int) Math.floor((a.start() - ramp - start) / STEP), to = (int) Math.ceil((a.end() + release - start) / STEP), size = to - from + 1;
         double[][] dirs = new double[size][];
         for (int i = 0; i < size; i++) {
             double t = Math.max(a.start(), Math.min(a.end(), start + (from + i) * STEP));
@@ -122,7 +122,7 @@ final class Steady {
         double[] ahead = {0, 0, -1}, first = dirs[(int) Math.round((a.start() - start) / STEP) - from];
         double[] place = centre ? ahead : Quat.turn(Quat.inverse(at(calm, a.start())), first);
         for (int i = Math.max(0, from); i <= Math.min(n - 1, to); i++) {
-            double t = start + i * STEP, x = Math.min(1, Math.min((t - a.start()) / ramp + (early ? 1 : 0), (a.end() - t) / RAMP + 1));
+            double t = start + i * STEP, x = Math.min(1, Math.min((t - a.start()) / ramp + (early ? 1 : 0), (a.end() - t) / release + 1));
             if (x <= 0) continue;
             double[] q = calm[i], w = dirs[i - from];
             for (int k = 0; k < (horizon > 0 ? 3 : 1); k++) {

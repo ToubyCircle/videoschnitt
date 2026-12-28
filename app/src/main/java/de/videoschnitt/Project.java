@@ -53,6 +53,16 @@ final class Project {
             points.add(pointAt(ms) + 1, new double[] {ms, x, y, ramp});
         }
 
+        /** So lange wird der Punkt mit dieser Nummer festgehalten, in ms des Originals; -1: bis zum naechsten Punkt oder zum Ende. */
+        double holds(int i) { return i + 1 < points.size() && points.get(i + 1)[1] < 0 ? points.get(i + 1)[0] - points.get(i)[0] : -1; }
+
+        /** Haelt den Punkt nur so lange fest; negativ: bis zum naechsten Punkt oder zum Ende. */
+        void hold(int i, double ms) {
+            double ramp = Steady.RAMP;
+            if (holds(i) >= 0) ramp = points.remove(i + 1)[3];
+            if (ms >= 0) points.add(i + 1, new double[] {points.get(i)[0] + ms, -1, -1, ramp});
+        }
+
         List<double[]> copyPoints() { List<double[]> l = new ArrayList<>(); for (double[] p : points) l.add(p.clone()); return l; }
 
         long durationMs() { return Math.max(1, Math.round((endMs - startMs) / (double) speed)); }
@@ -106,7 +116,7 @@ final class Project {
             c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = o.optDouble("ratio", 16 / 9.0);
             c.centre = o.optBoolean("centre"); c.flat = o.optBoolean("flat");
             JSONArray spots = o.optJSONArray("points");
-            for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2), p.optDouble(3, Steady.RAMP)}); }
+            for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); double ramp = p.optDouble(3, Steady.RAMP); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2), ramp == 0 && p.getDouble(1) < 0 ? Steady.RAMP : ramp}); } // das Loslassen schrieb bis 1.41 eine 0, gemeint war das Uebliche
             return c;
         }
     }

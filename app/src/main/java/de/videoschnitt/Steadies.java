@@ -174,6 +174,7 @@ final class Steadies {
             if (path.ms.length < 3) continue;
             set.aims.add(path.until(limit));
             set.ramps.add(p[3]);
+            set.releases.add(i + 1 < c.points.size() && c.points.get(i + 1)[1] < 0 ? c.points.get(i + 1)[3] : Steady.RAMP);
         }
         return problem;
     }

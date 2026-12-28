@@ -392,7 +392,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             steps[i].setSelected(on);
         }
         String text;
-        if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
+        if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt oder bis du ihn später loslässt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
         else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss oder gesperrt ist.";
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
         else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : "Markiere, was unbedingt hinein muss und was gesperrt ist. Das ist freiwillig.";
@@ -481,8 +481,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (aiming) {
             Project.Clip c = clip();
             int now = c.pointAt(source());
-            if (now >= 0 && c.points.get(now)[1] >= 0) tool("Loslassen", R.drawable.i_clear, () -> { c.aim(source(), -1, -1, 0); aimed(); });
-            if (now >= 0 && c.points.get(now)[1] >= 0) tool("Sanft oder abrupt", R.drawable.i_steady, () -> askRamp(c.points.get(now)));
+            boolean holding = now >= 0 && c.points.get(now)[1] >= 0;
+            if (holding && source() - c.points.get(now)[0] > 200) tool("Hier loslassen", R.drawable.i_clear, () -> { c.hold(now, source() - c.points.get(now)[0]); aimed(); });
+            if (holding) tool("Dauer", R.drawable.i_beat, () -> askHold(c, now));
+            if (now >= 0) tool("Sanft oder abrupt", R.drawable.i_steady, () -> askRamp(c.points.get(now)));
             if (now >= 0) tool(c.points.get(now)[1] >= 0 ? "Punkt löschen" : "Ende löschen", R.drawable.i_trash, () -> { c.points.remove(now); aimed(); });
             if (!c.points.isEmpty()) tool(c.centre ? "Am Ort halten" : "Zur Bildmitte", R.drawable.i_point, () -> { c.centre = !c.centre; keep("punkt.mitte", c.centre ? 1 : 0); aimed(); });
             if (jump(-1) >= 0) tool("Voriger Punkt", R.drawable.i_left, () -> go(jump(-1)));
@@ -643,18 +645,39 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private static final int[] RAMPS = {0, 100, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 4000};
 
-    /** Wie schnell das Bild zu diesem Punkt schwenkt; neue Punkte uebernehmen die letzte Wahl. */
+    /** Wie lange der Punkt festgehalten wird, in Sekunden des Films. */
+    private void askHold(Project.Clip c, int index) {
+        double start = c.points.get(index)[0], end = c.endMs, was = c.holds(index);
+        for (int i = index + 1; i < c.points.size(); i++) if (c.points.get(i)[1] >= 0) { end = Math.min(end, c.points.get(i)[0]); break; }
+        double film = (end - start) / c.speed;
+        int step = film > 20_000 ? 500 : 100, most = (int) Math.floor((film - 100) / step);
+        if (most < 3) { toast("Bis zum nächsten Punkt oder Clipende ist es dafür zu kurz"); return; }
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        int first = 200 / step + 1; // kuerzer waere nur ein Zucken
+        SeekBar s = slider(box, most + 1 - first, was < 0 ? most + 1 - first : (int) Math.max(0, Math.min(most - first, Math.round(was / c.speed / step) - first)),
+                i -> i + first > most ? "Bis zum nächsten Punkt oder Clipende" : String.format(Locale.GERMAN, "Festhalten: %.1f Sekunden", (i + first) * step / 1000.0));
+        s.setContentDescription("Haltedauer");
+        new AlertDialog.Builder(this).setTitle("Wie lange festhalten?").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            int v = s.getProgress() + first;
+            c.hold(index, v > most ? -1 : v * step * (double) c.speed);
+            aimed();
+        }).show();
+    }
+
+    /** Wie schnell das Bild zu diesem Punkt schwenkt oder beim Loslassen zurueck; neue Punkte uebernehmen die letzte Wahl. */
     private void askRamp(double[] point) {
         int now = 0;
+        boolean leaving = point[1] < 0;
         while (now < RAMPS.length - 1 && RAMPS[now] < point[3]) now++;
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
-        SeekBar s = slider(box, RAMPS.length - 1, now, i -> RAMPS[i] == 0 ? "Springt sofort zum Punkt"
+        SeekBar s = slider(box, RAMPS.length - 1, now, i -> RAMPS[i] == 0 ? leaving ? "Springt sofort zurück" : "Springt sofort zum Punkt"
                 : (i < 3 ? "Abrupt" : i < 5 ? "Zügig" : i < 7 ? "Mittel" : i < 9 ? "Sanft" : "Sehr sanft") + String.format(Locale.GERMAN, ": %.1f Sekunden", RAMPS[i] / 1000.0));
         s.setContentDescription("Schwenk");
-        new AlertDialog.Builder(this).setTitle("Schwenk zu diesem Punkt").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
-            point[3] = RAMPS[s.getProgress()];
-            keep("punkt.schwenk", RAMPS[s.getProgress()]);
+        new AlertDialog.Builder(this).setTitle(leaving ? "Schwenk beim Loslassen" : "Schwenk zu diesem Punkt").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            point[3] = leaving ? Math.max(1, RAMPS[s.getProgress()]) : RAMPS[s.getProgress()];
+            if (!leaving) keep("punkt.schwenk", RAMPS[s.getProgress()]);
             aimed();
         }).show();
     }
@@ -670,7 +693,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void followAim() {
         frame.ring.invalidate();
         if (selected < 0) return;
-        String now = shown.clipAt(position) + "/" + clip().pointAt(source()) + "/" + (jump(-1) >= 0) + (jump(1) >= 0);
+        String now = shown.clipAt(position) + "/" + clip().pointAt(source()) + "/" + (jump(-1) >= 0) + (jump(1) >= 0) + (clip().pointAt(source() - 200) == clip().pointAt(source()));
         if (now.equals(aimState)) return;
         aimState = now;
         refresh();

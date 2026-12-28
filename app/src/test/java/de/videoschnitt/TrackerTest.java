@@ -196,4 +196,23 @@ public class TrackerTest {
             assertTrue(Math.hypot(at[0], at[1]) < 0.03);
         }
     }
+
+    /** Nach dem Loslassen geht das Bild in der eingestellten Zeit zum freien Weg zurueck. */
+    @Test public void laesstLos() {
+        Telemetry data = gyro();
+        double[] one = hit(0.6, 0.5, 1000);
+        for (double release : new double[] {1, 300, 1500}) {
+            Steady.Settings set = new Steady.Settings();
+            set.most = 400; set.centre = true;
+            Steady plain = new Steady(data, LENS, set, 16 / 9.0, 0, 5000);
+            set = new Steady.Settings();
+            set.most = 400; set.centre = true;
+            Tracker.Path path = follow(data, 1000, 4000, 0.6, 0.5).until(2500);
+            set.aims.add(path); set.ramps.add(200.0); set.releases.add(release);
+            Steady s = new Steady(data, LENS, set, 16 / 9.0, 0, 5000);
+            double[] held = shown(s, one, path.end() - 20, 1), back = shown(s, one, path.end() + release + 60, 1), free = shown(plain, one, path.end() + release + 60, 1);
+            assertTrue(Math.hypot(held[0], held[1]) < 0.03);
+            assertTrue(Math.hypot(back[0] - free[0], back[1] - free[1]) < 0.005);
+        }
+    }
 }
