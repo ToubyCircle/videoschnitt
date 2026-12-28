@@ -168,6 +168,8 @@ final class Project {
     /** Musik oder ein anderer Ton auf eigener Spur. */
     static final class Sound {
         String uri, name;
+        /** Nennung des Urhebers bei Musik aus dem Internet, sonst leer. */
+        String credit = "";
         /** Laenge des Originals und Stelle darin, ab der gespielt wird. */
         long sourceMs, startMs;
         /** Beginn im Film und Dauer; -1: bis zum Ende des Films, bei Bedarf von vorn. */
@@ -182,6 +184,7 @@ final class Project {
         JSONObject write() throws JSONException {
             JSONObject m = new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("volume", volume)
                     .put("at", atMs).put("length", durationMs).put("in", fadeIn).put("out", fadeOut).put("speed", speed);
+            if (!credit.isEmpty()) m.put("credit", credit);
             if (beats != null) {
                 JSONArray times = new JSONArray(), energy = new JSONArray();
                 for (long t : beats.times) times.put(t);
@@ -197,6 +200,7 @@ final class Project {
             s.sourceMs = m.getLong("source"); s.startMs = m.getLong("start"); s.volume = m.getInt("volume");
             s.atMs = m.optLong("at"); s.durationMs = m.optLong("length", -1); s.fadeIn = m.optInt("in"); s.fadeOut = m.optInt("out", 2000);
             s.speed = (float) m.optDouble("speed", 1);
+            s.credit = m.optString("credit");
             JSONArray t = m.optJSONArray("times");
             if (t != null) {
                 long[] times = new long[t.length()];

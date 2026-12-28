@@ -1,0 +1,29 @@
+package de.videoschnitt;
+
+import static org.junit.Assert.*;
+
+import org.json.JSONException;
+import org.junit.Test;
+
+public class OpenverseTest {
+    private static String song(String id, String license, String url, long ms) {
+        return "{\"id\":\"" + id + "\",\"title\":\"Night Run\",\"creator\":\"Anna B\",\"foreign_landing_url\":\"https://www.jamendo.com/track/1\",\"url\":\"" + url + "\",\"license\":\"" + license
+            + "\",\"license_version\":\"4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"source\":\"wikimedia_audio\",\"duration\":" + ms + ",\"filetype\":null,\"filesize\":null,\"genres\":null}";
+    }
+
+    @Test public void nimmtNurBrauchbares() throws JSONException {
+        Openverse.Page p = Openverse.parse("{\"result_count\":7,\"page_count\":3,\"page_size\":20,\"page\":1,\"results\":[" + String.join(",",
+            song("a-1", "by", "http://x.org/a.mp3", 90000), song("a-2", "by-nc", "https://x.org/a.mp3", 90000), song("a-3", "by-nd", "https://x.org/a.mp3", 90000), song("a-4", "by-sa", "https://x.org/a.mp3", 90000),
+            song("a-5", "cc0", "https://x.org/a.mp3", 5000), song("../a", "cc0", "https://x.org/b.mp3", 90000), song("a-7", "cc0", "ftp://x.org/b.mp3", 90000)) + "]}", false);
+        assertTrue(p.more);
+        assertEquals(2, p.songs.size());
+        Openverse.Song s = p.songs.get(0);
+        assertEquals("https://x.org/a.mp3", s.url);
+        assertEquals("", s.type);
+        assertEquals("a", p.songs.get(1).id);
+        assertEquals("Wikimedia", s.source);
+        assertEquals("Musik: „Night Run“ von Anna B, https://www.jamendo.com/track/1, Lizenz: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), für den Film angepasst", s.credit());
+        assertFalse(Openverse.parse("{\"results\":[]}", false).more);
+        try { Openverse.parse("{\"detail\":\"x\"}", false); fail(); } catch (JSONException expected) { assertNotNull(expected); }
+    }
+}

@@ -909,10 +909,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
     }
 
-    private void addMusic(Uri uri) {
+    private void addMusic(Uri uri) { addMusic(uri, null); }
+
+    /** song: Angaben zu einem Lied aus dem Internet oder null. */
+    private void addMusic(Uri uri, Openverse.Song song) {
         Project.Sound[] found = {null};
         work("Takt wird gesucht", (percent, stop) -> {
             found[0] = Media.sound(this, uri);
+            if (song != null) { found[0].name = song.title; found[0].credit = song.credit(); }
             found[0].beats = Media.beats(this, found[0].uri, percent, stop::get);
         }, () -> {
             project.music = found[0];
@@ -1653,6 +1657,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             row.addView(button("Anderes Lied", v -> chooseMusic()));
             row.addView(button("Entfernen", v -> { project.music = null; picked = null; changed(); }));
             panel.addView(row);
+            if (!x.credit.isEmpty()) {
+                panel.addView(label(x.credit, 13));
+                panel.addView(button("Musiknachweis kopieren", v -> copyCredit()));
+            }
         }
         dial("Lautstärke", 0, 100, 5, x.volume, v -> v == 0 ? "stumm" : v + " %", v -> x.volume = v);
         dial("Einblenden", 0, 50, 5, x.fadeIn / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeIn = v * 100);
@@ -1929,8 +1937,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         android.widget.ArrayAdapter<CharSequence> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
         list.setAdapter(adapter);
         box.addView(list, new LinearLayout.LayoutParams(-1, dp(360)));
+        AlertDialog[] self = {null};
+        Button online = button("Freie Musik im Internet suchen", v -> { self[0].dismiss(); searchMusic(); });
+        online.setTextColor(getColor(R.color.accent));
+        box.addView(online, new LinearLayout.LayoutParams(-1, -2));
         Tracks[] pick = {null};
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Musik, zum Anhören antippen").setView(box)
+        AlertDialog d = self[0] = new AlertDialog.Builder(this).setTitle("Musik, zum Anhören antippen").setView(box)
                 .setPositiveButton("Verwenden", (x, w) -> addMusic(pick[0].uri())).setNegativeButton("Abbrechen", null)
                 .setNeutralButton("Eigene Datei", (x, w) -> pick(PICK_MUSIC)).setOnDismissListener(x -> silence()).create();
         Tracks.Group[] groups = Tracks.Group.values();
@@ -1953,6 +1965,132 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         list.setOnItemClickListener((p, v, i, id) -> { pick[0] = now.get(i); d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true); listen(pick[0]); });
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    }
+
+    private static final String[][] STYLES = {{"Drum and Bass", "drum and bass"}, {"Elektronisch", "electronic"}, {"Episch", "epic cinematic"}, {"Rock", "rock"}, {"Hip-Hop", "hip hop"}, {"Entspannt", "chill"}, {"Ambient", "ambient"}, {"Synthwave", "synthwave"}, {"Akustisch", "acoustic"}};
+    /** Zaehlt Suchen und Vorhoeren, damit verspaetete Antworten nichts mehr aendern. */
+    private int asked;
+
+    /** Leer; nur im automatischen Test zeigt es auf einen nachgestellten Dienst. Setzen laesst es sich nur ueber adb. */
+    private static String testService() {
+        try (java.util.Scanner s = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.gyrocut.musik"}).getInputStream(), "UTF-8")) {
+            String v = s.hasNextLine() ? s.nextLine().trim() : "";
+            return v.startsWith("http://10.0.2.2:") ? v : "";
+        } catch (IOException e) { return ""; }
+    }
+
+    private void searchMusic() {
+        LinearLayout box = column();
+        LinearLayout line = new LinearLayout(this);
+        line.setPadding(dp(18), 0, dp(10), 0);
+        EditText words = new EditText(this);
+        words.setHint("Stil oder Stimmung, am besten englisch");
+        words.setSingleLine();
+        words.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        box.addView(line);
+        HorizontalScrollView strip = new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout styles = new LinearLayout(this);
+        styles.setPadding(dp(14), 0, dp(14), 0);
+        strip.addView(styles);
+        box.addView(strip);
+        TextView state = label("Suche nach einem Stil oder tippe einen an.", 13);
+        state.setPadding(dp(22), dp(4), dp(22), dp(4));
+        box.addView(state);
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setChoiceMode(android.widget.ListView.CHOICE_MODE_SINGLE);
+        List<Openverse.Song> songs = new ArrayList<>();
+        android.widget.ArrayAdapter<CharSequence> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
+        list.setAdapter(adapter);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(300)));
+        TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du nach dem Export. " + Openverse.NOTE, 12);
+        note.setTextColor(getColor(R.color.muted));
+        note.setPadding(dp(22), dp(6), dp(22), 0);
+        box.addView(note);
+        Openverse.Song[] pick = {null};
+        String[] query = {""};
+        int[] page = {0};
+        boolean[] more = {false};
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Freie Musik").setView(box).setPositiveButton("Verwenden", (x, w) -> fetch(pick[0]))
+                .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic()).setOnDismissListener(x -> { asked++; silence(); }).create();
+        Runnable next = () -> {
+            int mine = ++asked, want = page[0] + 1;
+            String q = query[0];
+            state.setText("Suche läuft …");
+            new Thread(() -> {
+                Openverse.Page got = null;
+                String problem = null;
+                try { got = Openverse.search(q, want, testService()); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Musiksuche", e); problem = e.getMessage(); }
+                Openverse.Page result = got;
+                String trouble = problem;
+                runOnUiThread(() -> {
+                    if (mine != asked || isDestroyed()) return;
+                    if (result == null) { state.setText(trouble == null ? "Die Suche hat nicht geklappt" : trouble); return; }
+                    page[0] = want;
+                    more[0] = result.more;
+                    if (adapter.getCount() > songs.size()) adapter.remove(adapter.getItem(songs.size()));
+                    for (Openverse.Song s : result.songs) {
+                        songs.add(s);
+                        adapter.add(twoLines(s.title, s.artist + ", " + s.durationMs / 60000 + String.format(Locale.ROOT, ":%02d", s.durationMs / 1000 % 60) + ", " + s.license + ", " + s.source));
+                    }
+                    if (more[0]) adapter.add(twoLines("Mehr anzeigen", "Weitere Lieder laden"));
+                    state.setText(songs.isEmpty() ? more[0] ? "Hier ist nichts Passendes dabei. Lade weitere Lieder." : "Nichts gefunden. Versuche ein anderes, am besten englisches Wort." : "Zum Anhören antippen");
+                    Log.i("videoschnitt", "Musiksuche " + songs.size());
+                });
+            }, "Musiksuche").start();
+        };
+        java.util.function.Consumer<String> start = q -> {
+            String clean = q.trim();
+            if (clean.isEmpty()) return;
+            ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(words.getWindowToken(), 0);
+            silence();
+            query[0] = clean;
+            page[0] = 0;
+            pick[0] = null;
+            songs.clear();
+            adapter.clear();
+            list.clearChoices();
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            next.run();
+        };
+        line.addView(button("Suchen", v -> start.accept(words.getText().toString())));
+        words.setOnEditorActionListener((v, action, e) -> { start.accept(words.getText().toString()); return true; });
+        for (String[] s : STYLES) styles.addView(button(s[0], v -> { words.setText(s[1]); start.accept(s[1]); }));
+        list.setOnItemClickListener((p, v, i, id) -> {
+            if (i >= songs.size()) { list.setItemChecked(i, false); if (pick[0] != null) list.setItemChecked(songs.indexOf(pick[0]), true); next.run(); return; }
+            pick[0] = songs.get(i);
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            stream(pick[0], state);
+        });
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    }
+
+    private void stream(Openverse.Song s, TextView state) {
+        silence();
+        android.media.MediaPlayer m = sample = new android.media.MediaPlayer();
+        state.setText("„" + s.title + "“ wird geladen …");
+        m.setOnPreparedListener(x -> {
+            if (sample != m) return;
+            if (s.durationMs > 60000) m.seekTo((int) (s.durationMs * 0.3)); // mitten hinein statt in ein leises Vorspiel
+            m.start();
+            state.setText("Du hörst „" + s.title + "“");
+            Log.i("videoschnitt", "Vorhoeren laeuft");
+        });
+        m.setOnErrorListener((x, a, b) -> { if (sample == m) state.setText("Dieses Lied lässt sich gerade nicht vorhören"); return true; });
+        try { m.setDataSource(this, Uri.parse(s.url)); m.prepareAsync(); }
+        catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Vorhoeren", e); state.setText("Dieses Lied lässt sich gerade nicht vorhören"); }
+    }
+
+    private void fetch(Openverse.Song s) {
+        java.io.File[] file = {null};
+        work("Lied wird geladen", (percent, stop) -> file[0] = Openverse.load(s, new java.io.File(getFilesDir(), "musik"), testService(), percent, stop::get), () -> addMusic(Uri.fromFile(file[0]), s));
+    }
+
+    private void copyCredit() {
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Musiknachweis", project.music.credit));
+        toast("Musiknachweis kopiert");
     }
 
     private void listen(Tracks t) {
@@ -2192,8 +2330,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void finished(Uri uri) {
         Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         Intent share = new Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        new AlertDialog.Builder(this).setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Gyrocut, sichtbar in der Galerie.")
+        AlertDialog.Builder done = new AlertDialog.Builder(this);
+        boolean credit = project.music != null && project.music.volume > 0 && !project.music.credit.isEmpty();
+        if (credit) done.setView(padded(button("Musiknachweis kopieren", v -> copyCredit())));
+        done.setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Gyrocut, sichtbar in der Galerie." + (credit ? "\n\nSetze beim Veröffentlichen diesen Text in die Beschreibung:\n" + project.music.credit : ""))
                 .setPositiveButton("Ansehen", (d, w) -> open(view)).setNeutralButton("Weitergeben", (d, w) -> open(Intent.createChooser(share, "Film weitergeben"))).setNegativeButton("Schliessen", null).show();
+    }
+
+    private View padded(View v) {
+        LinearLayout box = column();
+        box.setPadding(dp(18), 0, dp(18), 0);
+        box.addView(v);
+        return box;
     }
 
     private void open(Intent i) { try { startActivity(i); } catch (ActivityNotFoundException e) { toast("Keine passende App gefunden"); } }
