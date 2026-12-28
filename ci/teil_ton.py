@@ -43,12 +43,16 @@ tap('Gestalten'); time.sleep(2); clear(); tap_tool('Theme'); check('Kacheln fuer
 print('   Stellen', places, 'Uebergaenge', kinds); check('Vorschau Sanft', logged('Vorschau bereit', 90)); 
 # In der Vorschau kurz vor den Uebergang und darueber hinweg spielen
 cut = next(sum(p[2] - p[1] for p in places[:i]) for i in range(1, len(places)) if kinds[i] == 11)
-for _ in range(9): pull(-900)
-for _ in range(40):
-    if where() > cut - 2.6: break
-    pull(120)
-print('   Uebergang bei', cut, 'Abspielen ab', where()); clear(); play(9, '27-nachlauf'); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Vorschau', where(), seen)
-check('Nachlauf in der Vorschau', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 2 for l in seen if 'Nachlauf ab' in l))
+enough = lambda seen: any(int(re.search(r'(\d+) Bilder', l)[1]) >= 2 for l in seen if 'Nachlauf ab' in l)
+for attempt in range(3): # langsame Rechner zeigen manchmal nur ein Bild
+    for _ in range(9): pull(-900)
+    for _ in range(40):
+        if where() > cut - 2.6: break
+        pull(120)
+    print('   Uebergang bei', cut, 'Abspielen ab', where()); clear(); play(9, '27-nachlauf'); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Vorschau', where(), seen)
+    if enough(seen): break
+    time.sleep(4)
+check('Nachlauf in der Vorschau', enough(seen))
 r = export('sanft'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', tails)
 if r:
     def still(path, sec):

@@ -1,5 +1,7 @@
+<!-- Das entzerrte, schraege Kamerabild und darin der gerade Filmausschnitt, aufgeschnitten zu einem G -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFC24B" android:pathData="M28,40h22v28h-22z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M53,32h2v44h-2z" />
-    <path android:fillColor="#6FC7B4" android:pathData="M58,40h22v28h-22z" />
+    <path android:pathData="M21.63,41.97Q50.89,41.51 76.94,28.18Q75.07,48.75 86.37,66.03Q57.11,66.49 31.06,79.82Q32.93,59.25 21.63,41.97z" android:fillColor="#6FC7B4" android:fillAlpha="0.32" />
+    <path android:pathData="M21.63,41.97Q50.89,41.51 76.94,28.18Q75.07,48.75 86.37,66.03Q57.11,66.49 31.06,79.82Q32.93,59.25 21.63,41.97z" android:strokeColor="#6FC7B4" android:strokeWidth="1.9" android:strokeLineJoin="round" />
+    <path android:pathData="M36,41h32.5v26h-32.5z" android:fillColor="#6FC7B4" />
+    <path android:pathData="M73.50 43.70L73.50 43.50Q73.50 38.50 68.50 38.50L39.50 38.50Q34.50 38.50 34.50 43.50L34.50 64.50Q34.50 69.50 39.50 69.50L68.50 69.50Q73.50 69.50 73.50 64.50L73.50 48.90L68.30 52.30L57.00 52.30L57.00 57.50L68.30 57.50L68.30 63.80Q68.30 64.30 67.80 64.30L40.20 64.30Q39.70 64.30 39.70 63.80L39.70 44.20Q39.70 43.70 40.20 43.70L67.80 43.70Q68.30 43.70 68.30 44.20L68.30 47.10z" android:fillColor="#FFC24B" />
 </vector>
