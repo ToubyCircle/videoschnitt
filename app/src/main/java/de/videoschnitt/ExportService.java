@@ -74,16 +74,24 @@ public class ExportService extends Service {
         Project p = Project.load(this);
         new Thread(() -> {
             Steadies.prepare(this, p, x -> { }, () -> gone || state != RUNNING);
-            handler.postDelayed(() -> {
+            android.os.SystemClock.sleep(800); // die Vorschau gibt ihre Decoder im Hintergrund frei
+            Tail.off = Tail.disabled();
+            Tail.clear(this);
+            if (!Tail.off) for (Tail t : Film.tails(p, side)) {
+                if (gone || state != RUNNING) return;
+                // Fehlt eines, bleibt an dieser Stelle das letzte Bild stehen
+                try { t.stock(this, () -> gone || state != RUNNING); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Nachlauf", e); }
+            }
+            handler.post(() -> {
                 if (gone || state != RUNNING) return;
                 try { run(p, side, fps); } catch (RuntimeException e) { fail(e); }
-            }, 800); // die Vorschau gibt ihre Decoder im Hintergrund frei
+            });
         }).start();
         return START_NOT_STICKY;
     }
 
     private void run(Project p, int side, int fps) {
-        Tail.off = tries > 0 || Tail.disabled();
+        if (tries > 0) Tail.off = true;
         Tail.abandon(true);
         part = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "export.mp4");
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
@@ -205,6 +213,7 @@ public class ExportService extends Service {
         if (transformer != null) transformer.cancel();
         transformer = null;
         Tail.abandon(true);
+        Tail.clear(this);
         if (part != null && part.exists() && !part.delete()) Log.w("videoschnitt", "Zwischendatei bleibt liegen");
         if (lock != null && lock.isHeld()) lock.release();
         if (state == RUNNING) { state = FAILED; error = "vom System beendet"; }

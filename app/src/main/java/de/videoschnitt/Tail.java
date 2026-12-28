@@ -14,6 +14,7 @@ import android.util.Log;
 import android.view.Surface;
 import androidx.media3.common.VideoFrameProcessingException;
 import androidx.media3.effect.BaseGlShaderProgram;
+import java.io.File;
 import java.io.IOException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -26,6 +27,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * Laesst die alte Aufnahme waehrend eines Uebergangs weiterlaufen. Im Film ist ihr Clip dann schon zu Ende; ein eigener Decoder
  * liest deshalb, was im Original danach kommt, und bereitet es wie den Clip auf: Stabilisierung oder Zuschnitt, dann Farben.
+ * Beim Export bringt ein weiterer Decoder den Encoder zum Stehen; dort liegen die Bilder deshalb schon vorher bereit (stock).
  */
 final class Tail {
     private static final String VERTEX = "#version 300 es\nout vec2 pos;\n"
@@ -67,6 +69,72 @@ final class Tail {
     /** Nach einem fehlgeschlagenen Export geht es ohne weiter; dann bleibt das letzte Bild stehen. */
     static volatile boolean off;
 
+    /** Vorab gelesene Bilder und ihre Zeiten im Original. */
+    private static final class Stock {
+        final java.util.List<File> files = new java.util.ArrayList<>();
+        final java.util.List<Long> times = new java.util.ArrayList<>();
+    }
+
+    private static final java.util.Map<String, Stock> STOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String key() { return uri + '|' + fromUs + '|' + spareUs + '|' + speed; }
+
+    /** Beim Zeitraffer oder knappem Rest wird das Original schneller oder langsamer verbraucht. */
+    private double rate() { return speed * Math.min(1, spareUs / speed / TransitionEffect.BOTH_US); }
+
+    private static File folder(Context c) { return new File(c.getCacheDir(), "nachlauf"); }
+
+    /** Vor und nach dem Export: alles Vorbereitete loeschen. */
+    static void clear(Context c) {
+        STOCKS.clear();
+        File[] all = folder(c).listFiles();
+        if (all != null) for (File f : all) if (!f.delete()) Log.w("videoschnitt", "Zwischenbild bleibt liegen");
+    }
+
+    /** Liest die Bilder fuer den Export und legt sie ab; dauert je Uebergang etwa eine Sekunde. */
+    void stock(Context c, java.util.function.BooleanSupplier cancelled) throws IOException {
+        if (STOCKS.containsKey(key())) return;
+        MediaExtractor ex = new MediaExtractor();
+        int w, h;
+        try { ex.setDataSource(c, Uri.parse(uri), null); int[] size = size(pick(ex)); w = size[0]; h = size[1]; }
+        finally { ex.release(); }
+        // Mehr Bildpunkte als der Film braucht es nicht, und bis 1920 genuegt fuer die kurze Bewegung
+        double k = Math.min(1, Math.min(1920, Math.max(width, height) * 1.25) / Math.max(w, h));
+        w = Math.max(2, (int) Math.round(w * k)); h = Math.max(2, (int) Math.round(h * k));
+        File dir = folder(c);
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("Kein Platz für Zwischenbilder");
+        Stock s = new Stock();
+        String name = Integer.toHexString(key().hashCode()) + "-" + STOCKS.size() + "-";
+        Look.pictures(c, uri, fromUs / 1000.0, Math.min(fromUs + spareUs, fromUs + TransitionEffect.BOTH_US * rate()) / 1000.0, rate() * 1000 / 30 - 9, w, h, (b, ms) -> {
+            File f = new File(dir, name + s.files.size() + ".jpg");
+            try (java.io.OutputStream out = new java.io.BufferedOutputStream(new java.io.FileOutputStream(f))) { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out); }
+            s.files.add(f);
+            s.times.add(Math.round(ms * 1000));
+        }, cancelled);
+        if (!s.files.isEmpty()) STOCKS.put(key(), s);
+        Log.i("videoschnitt", "Nachlauf vorbereitet: " + s.files.size() + " Bilder mit " + w + "x" + h);
+    }
+
+    private static MediaFormat pick(MediaExtractor ex) throws IOException {
+        for (int i = 0; i < ex.getTrackCount(); i++) {
+            MediaFormat f = ex.getTrackFormat(i);
+            if (!String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("video/")) continue;
+            ex.selectTrack(i);
+            // HDR rechnet der Player auf SDR um, das passte hier nicht zusammen
+            int transfer = f.containsKey(MediaFormat.KEY_COLOR_TRANSFER) ? f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) : 0;
+            if (transfer == MediaFormat.COLOR_TRANSFER_HLG || transfer == MediaFormat.COLOR_TRANSFER_ST2084) throw new IOException("HDR");
+            return f;
+        }
+        throw new IOException("Kein Bild");
+    }
+
+    /** Breite und Hoehe, wie das Bild zu sehen ist. */
+    private static int[] size(MediaFormat f) {
+        boolean upright = !f.containsKey(MediaFormat.KEY_ROTATION) || f.getInteger(MediaFormat.KEY_ROTATION) % 180 == 0;
+        int w = f.getInteger(MediaFormat.KEY_WIDTH), h = f.getInteger(MediaFormat.KEY_HEIGHT);
+        return upright ? new int[] {w, h} : new int[] {h, w};
+    }
+
     /** Zum Vergleichen im Test abschaltbar. */
     static boolean disabled() {
         try (java.util.Scanner s = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.gyrocut.nachlauf"}).getInputStream(), "UTF-8")) { return s.hasNext() && s.next().equals("aus"); }
@@ -79,10 +147,8 @@ final class Tail {
         private final ExecutorService worker = Executors.newSingleThreadExecutor();
         private final HandlerThread callbacks = new HandlerThread("Nachlauf");
         private final Semaphore arrived = new Semaphore(0);
-        private final double rate = speed * Math.min(1, spareUs / speed / TransitionEffect.BOTH_US);
+        private final double rate = rate();
         private Future<Boolean> job;
-        /** So lange darf der Film insgesamt auf diesen Decoder warten, sonst geht es ohne ihn weiter. */
-        private long patience = export ? 4000 : Long.MAX_VALUE;
         private volatile boolean used, closed;
         // nur auf dem Faden des Decoders
         private MediaExtractor ex;
@@ -95,7 +161,7 @@ final class Tail {
         private volatile long heldUs = Long.MAX_VALUE;
         private volatile int rawWidth, rawHeight;
         // nur auf dem Faden der Grafik
-        private int program, external, shown;
+        private int program, external, shown, stored = -1;
         private long shownUs;
         private boolean any;
         private final int[] textures = new int[3], buffers = new int[3];
@@ -103,7 +169,7 @@ final class Tail {
 
         private Run(Context c) {
             context = c;
-            job = worker.submit(this::open);
+            if (!export) job = worker.submit(this::open);
         }
 
         private Tail of() { return Tail.this; }
@@ -113,18 +179,9 @@ final class Tail {
         private Boolean open() throws IOException {
             ex = new MediaExtractor();
             ex.setDataSource(context, Uri.parse(uri), null);
-            MediaFormat format = null;
-            for (int i = 0; i < ex.getTrackCount() && format == null; i++) {
-                MediaFormat f = ex.getTrackFormat(i);
-                if (String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("video/")) { ex.selectTrack(i); format = f; }
-            }
-            if (format == null) throw new IOException("Kein Bild");
-            // HDR rechnet der Player auf SDR um, das passte hier nicht zusammen
-            int transfer = format.containsKey(MediaFormat.KEY_COLOR_TRANSFER) ? format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) : 0;
-            if (transfer == MediaFormat.COLOR_TRANSFER_HLG || transfer == MediaFormat.COLOR_TRANSFER_ST2084) throw new IOException("HDR");
-            boolean upright = !format.containsKey(MediaFormat.KEY_ROTATION) || format.getInteger(MediaFormat.KEY_ROTATION) % 180 == 0;
-            int w = format.getInteger(MediaFormat.KEY_WIDTH), h = format.getInteger(MediaFormat.KEY_HEIGHT);
-            rawWidth = upright ? w : h; rawHeight = upright ? h : w;
+            MediaFormat format = pick(ex);
+            int[] size = size(format);
+            rawWidth = size[0]; rawHeight = size[1];
             callbacks.start();
             SurfaceTexture t = new SurfaceTexture(false);
             t.setOnFrameAvailableListener(x -> arrived.release(), new Handler(callbacks.getLooper()));
@@ -184,8 +241,9 @@ final class Tail {
             if (closed) return 0;
             long want = fromUs + (long) (afterUs * rate) + 1000;
             try {
+                if (export) fetch(want);
                 if (job != null) collect();
-                if (job == null && heldUs <= want) { job = worker.submit(() -> advance(want)); collect(); }
+                if (!export && job == null && heldUs <= want) { job = worker.submit(() -> advance(want)); collect(); }
             } catch (ExecutionException | InterruptedException | RuntimeException e) {
                 Log.w("videoschnitt", "Nachlauf nicht möglich: " + (e.getCause() == null ? e : e.getCause()));
                 close();
@@ -194,44 +252,62 @@ final class Tail {
             return any ? textures[grade != null ? 2 : steady != null ? 1 : 0] : 0;
         }
 
-        /** Beim Export wird auf das Bild gewartet, in der Vorschau nur kurz; dann bleibt das vorige stehen. */
-        private void collect() throws ExecutionException, InterruptedException, VideoFrameProcessingException {
-            boolean arrivedNow;
-            long began = android.os.SystemClock.elapsedRealtime();
-            try { arrivedNow = job.get(export ? patience : 15, TimeUnit.MILLISECONDS); }
-            catch (TimeoutException e) {
-                if (export) throw new IllegalStateException("Decoder zu langsam");
-                return;
-            }
-            if (export) patience = Math.max(1, patience - (android.os.SystemClock.elapsedRealtime() - began));
-            job = null;
-            if (arrivedNow) prepare();
+        /** Export: das vorab gelesene Bild zu dieser Zeit. */
+        private void fetch(long want) throws VideoFrameProcessingException {
+            Stock s = STOCKS.get(key());
+            if (s == null) return;
+            int i = -1;
+            while (i + 1 < s.times.size() && s.times.get(i + 1) <= want) i++;
+            if (i < 0 || i == stored) return;
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(s.files.get(i).getPath());
+            if (b == null) throw new IllegalStateException("Zwischenbild fehlt");
+            stored = i;
+            shownUs = s.times.get(i);
+            rawWidth = b.getWidth(); rawHeight = b.getHeight();
+            prepare(b);
+            b.recycle();
         }
 
-        private void prepare() throws VideoFrameProcessingException {
+        /** Es wird nur kurz auf das Bild gewartet; ist es noch nicht da, bleibt das vorige stehen. */
+        private void collect() throws ExecutionException, InterruptedException, VideoFrameProcessingException {
+            boolean arrivedNow;
+            try { arrivedNow = job.get(15, TimeUnit.MILLISECONDS); } catch (TimeoutException e) { return; }
+            job = null;
+            if (arrivedNow) prepare(null);
+        }
+
+        /** b: Bild von oben nach unten oder null fuer das naechste vom Decoder. */
+        private void prepare(android.graphics.Bitmap b) throws VideoFrameProcessingException {
+            int kind = b != null ? GLES30.GL_TEXTURE_2D : GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
             int[] before = new int[1], view = new int[4];
             GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, before, 0);
             GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, view, 0);
             int w = steady != null ? rawWidth : width, h = steady != null ? rawHeight : height;
             if (program == 0) {
-                program = SteadyEffect.link(VERTEX, FRAGMENT, "Nachlauf");
+                program = SteadyEffect.link(VERTEX, b != null ? FRAGMENT.replace("#extension GL_OES_EGL_image_external_essl3 : require\n", "").replace("samplerExternalOES", "sampler2D") : FRAGMENT, "Nachlauf");
                 int[] id = {0};
                 GLES30.glGenTextures(1, id, 0);
                 external = id[0];
-                frames.attachToGLContext(external);
-                GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
-                GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+                if (b == null) frames.attachToGLContext(external); else GLES30.glBindTexture(kind, external);
+                for (int[] p : new int[][] {{GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR}, {GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR}, {GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE}, {GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE}}) GLES30.glTexParameteri(kind, p[0], p[1]);
                 target(0, w, h);
                 if (steady != null) { target(1, width, height); straighten = steady.toGlShaderProgram(context, false); straighten.configure(w, h); }
                 if (grade != null) { target(2, width, height); colour = grade.toGlShaderProgram(context, false); colour.configure(width, height); }
             }
-            frames.updateTexImage();
             float[] turn = new float[16];
-            frames.getTransformMatrix(turn);
+            if (b == null) { frames.updateTexImage(); frames.getTransformMatrix(turn); }
+            else {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                GLES30.glBindTexture(kind, external);
+                android.opengl.GLUtils.texImage2D(kind, 0, b, 0);
+                // Zeile 0 ist oben: auf den Kopf gestellt lesen
+                android.opengl.Matrix.setIdentityM(turn, 0);
+                turn[5] = -1; turn[13] = 1;
+            }
             focus(0, w, h);
             GLES30.glUseProgram(program);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-            GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, external);
+            GLES30.glBindTexture(kind, external);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "tex"), 0);
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "turn"), 1, false, turn, 0);
             float x = 1, y = 1;
@@ -241,7 +317,7 @@ final class Tail {
             }
             GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "part"), x, y);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
-            GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0);
+            GLES30.glBindTexture(kind, 0);
             int last = textures[0];
             if (straighten != null) { focus(1, width, height); straighten.drawFrame(last, shownUs); last = textures[1]; }
             if (colour != null) { focus(2, width, height); colour.drawFrame(last, shownUs); }

@@ -25,18 +25,25 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
-/** Dekodiert einen Abschnitt eines Videos zu kleinen Graustufenbildern; das Verkleinern uebernimmt die Grafikeinheit. */
+/** Dekodiert einen Abschnitt eines Videos zu kleinen Graustufenbildern oder zu farbigen; das Verkleinern uebernimmt die Grafikeinheit. */
 final class Look {
     interface Eye {
         /** luma: Breite mal Hoehe Bytes von oben nach unten, wird wiederverwendet; false beendet. */
         boolean see(byte[] luma, double ms);
     }
 
+    private interface Raw {
+        /** Vier Byte je Bildpunkt von oben nach unten; false beendet. */
+        boolean see(ByteBuffer rgba, double ms) throws IOException;
+    }
+
+    interface Picture { void take(android.graphics.Bitmap b, double ms) throws IOException; }
+
     private static final String VERTEX = "#version 300 es\nout vec2 at;\n"
             + "void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }\n";
     private static final String FRAGMENT = "#version 300 es\n#extension GL_OES_EGL_image_external_essl3 : require\nprecision highp float;\n"
-            + "in vec2 at;\nout vec4 colour;\nuniform samplerExternalOES tex;\nuniform mat4 turn;\nuniform vec2 cell;\n"
-            + "void main() {\n  vec3 sum = vec3(0.0);\n"
+            + "in vec2 at;\nout vec4 colour;\nuniform samplerExternalOES tex;\nuniform mat4 turn;\nuniform vec2 cell;\nuniform int full;\n"
+            + "void main() {\n  if (full == 1) { colour = vec4(texture(tex, (turn * vec4(at.x, 1.0 - at.y, 0.0, 1.0)).xy).rgb, 1.0); return; }\n  vec3 sum = vec3(0.0);\n"
             // Zeile 0 beim Auslesen ist unten, deshalb steht das Bild hier auf dem Kopf
             + "  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { vec2 p = at + (vec2(i, j) - 1.5) * 0.25 * cell; sum += texture(tex, (turn * vec4(p.x, 1.0 - p.y, 0.0, 1.0)).xy).rgb; }\n"
             + "  colour = vec4(vec3(dot(sum / 16.0, vec3(0.299, 0.587, 0.114))), 1.0);\n}\n";
@@ -44,6 +51,23 @@ final class Look {
     private Look() {}
 
     static void watch(Context c, String uri, double fromMs, double toMs, int w, int h, Eye eye, BooleanSupplier cancelled) throws IOException {
+        byte[] rgba = new byte[w * h * 4], luma = new byte[w * h];
+        // Mehr als etwa 30 Bilder je Sekunde braucht die Suche nicht
+        read(c, uri, fromMs, toMs, 24, w, h, false, (pixels, ms) -> {
+            pixels.get(rgba);
+            for (int i = 0; i < luma.length; i++) luma[i] = rgba[4 * i];
+            return eye.see(luma, ms);
+        }, cancelled);
+    }
+
+    /** Farbige Bilder mit mindestens diesem Abstand; das Bitmap wird wiederverwendet. */
+    static void pictures(Context c, String uri, double fromMs, double toMs, double gapMs, int w, int h, Picture picture, BooleanSupplier cancelled) throws IOException {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        read(c, uri, fromMs, toMs, gapMs, w, h, true, (pixels, ms) -> { b.copyPixelsFromBuffer(pixels); picture.take(b, ms); return true; }, cancelled);
+        b.recycle();
+    }
+
+    private static void read(Context c, String uri, double fromMs, double toMs, double gapMs, int w, int h, boolean full, Raw eye, BooleanSupplier cancelled) throws IOException {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec codec = null;
         HandlerThread thread = new HandlerThread("Bilder");
@@ -89,7 +113,6 @@ final class Look {
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             ByteBuffer pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
-            byte[] rgba = new byte[w * h * 4], luma = new byte[w * h];
             float[] turn = new float[16];
             boolean fed = false;
             double last = -1e9;
@@ -111,8 +134,7 @@ final class Look {
                 alive = SystemClock.elapsedRealtime();
                 double ms = info.presentationTimeUs / 1000.0;
                 boolean end = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                // Mehr als etwa 30 Bilder je Sekunde braucht die Suche nicht
-                boolean use = info.size > 0 && ms >= fromMs - 9 && ms <= toMs && ms - last > 24;
+                boolean use = info.size > 0 && ms >= fromMs - 9 && ms <= toMs && ms - last > gapMs;
                 codec.releaseOutputBuffer(out, use);
                 if (use) {
                     if (!ready.tryAcquire(3, TimeUnit.SECONDS)) throw new IOException("Der Decoder liefert kein Bild");
@@ -123,14 +145,13 @@ final class Look {
                     GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "tex"), 0);
                     GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "turn"), 1, false, turn, 0);
                     GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "cell"), 1f / w, 1f / h);
+                    GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "full"), full ? 1 : 0);
                     GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
                     pixels.rewind();
                     GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels);
                     pixels.rewind();
-                    pixels.get(rgba);
-                    for (int i = 0; i < luma.length; i++) luma[i] = rgba[4 * i];
                     last = ms;
-                    if (!eye.see(luma, ms)) return;
+                    if (!eye.see(pixels, ms)) return;
                 }
                 if (end || ms > toMs) return;
             }

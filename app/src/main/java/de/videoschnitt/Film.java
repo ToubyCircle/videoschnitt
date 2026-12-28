@@ -132,6 +132,17 @@ final class Film {
                 new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()).build();
     }
 
+    /** Fuer den Export: alle Stellen, an denen eine Aufnahme in einem Uebergang weiterlaeuft. */
+    static List<Tail> tails(Project p, int shortSide) {
+        List<Tail> out = new ArrayList<>();
+        int[] size = size(p, shortSide);
+        for (int i = 0; i + 1 < p.clips.size(); i++) {
+            Tail t = TransitionEffect.mixes(p.clips.get(i + 1).transition) ? tail(p, p.clips.get(i), size, true) : null;
+            if (t != null) out.add(t);
+        }
+        return out;
+    }
+
     /** Was nach dem Clip im Original kommt, damit er im Uebergang weiterlaeuft; null, wenn da nichts ist oder es gesperrt wurde. */
     private static Tail tail(Project p, Project.Clip c, int[] size, boolean export) {
         if (export && Tail.off) return null;

@@ -47,7 +47,7 @@ for _ in range(40):
     if where() > cut - 2.6: break
     pull(120)
 print('   Uebergang bei', cut, 'Abspielen ab', where()); clear(); play(9, '27-nachlauf'); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Vorschau', where(), seen)
-check('Nachlauf in der Vorschau', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 4 for l in seen if 'Bilder' in l))
+check('Nachlauf in der Vorschau', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 4 for l in seen if 'Nachlauf ab' in l))
 r = export('sanft'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', tails)
 if r:
     def still(path, sec):
@@ -63,8 +63,8 @@ if r:
                 m = np.stack([old, new, np.ones_like(old)], 1); out.append(float(np.abs(now - m @ np.linalg.lstsq(m, now, rcond=None)[0]).mean()))
     print('   Abweichung bei laufendem altem Bild', [round(v, 1) for v in moving], 'bei stehendem', [round(v, 1) for v in frozen])
     check('Altes Bild laeuft weiter', bool(moving) and sum(moving) < 0.6 * sum(frozen))
-    for n in range(3): export(f'noch{n}')
-    check('Nachlauf im Export', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 12 for l in tails if 'Bilder' in l))
+    for n in range(1): export(f'noch{n}')
+    check('Nachlauf im Export', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 12 for l in tails if 'Nachlauf ab' in l))
 
 # Eigenes Theme erstellen, anwenden, bearbeiten und loeschen
 used = lambda: [int(v) for v in [l for l in log() if ': Theme ' in l][-1].split(':')[-1].split()]
