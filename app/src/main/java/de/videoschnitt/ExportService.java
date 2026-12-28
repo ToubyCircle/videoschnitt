@@ -83,7 +83,7 @@ public class ExportService extends Service {
     }
 
     private void run(Project p, int side, int fps) {
-        Tail.off = tries > 0;
+        Tail.off = tries > 0 || Tail.disabled();
         Tail.abandon(true);
         part = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), "export.mp4");
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;

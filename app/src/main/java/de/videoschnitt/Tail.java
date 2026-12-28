@@ -67,6 +67,12 @@ final class Tail {
     /** Nach einem fehlgeschlagenen Export geht es ohne weiter; dann bleibt das letzte Bild stehen. */
     static volatile boolean off;
 
+    /** Zum Vergleichen im Test abschaltbar. */
+    static boolean disabled() {
+        try (java.util.Scanner s = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.gyrocut.nachlauf"}).getInputStream(), "UTF-8")) { return s.hasNext() && s.next().equals("aus"); }
+        catch (IOException e) { return false; }
+    }
+
     /** Ein Durchlauf. Der Decoder arbeitet auf einem eigenen Faden, gezeichnet wird auf dem der Grafik. */
     final class Run {
         private final Context context;
