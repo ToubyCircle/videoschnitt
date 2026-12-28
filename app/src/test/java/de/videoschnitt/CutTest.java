@@ -146,6 +146,29 @@ public class CutTest {
         assertEquals(1, AutoCut.cut(b, 0, 10000, 4, 20000, false, Collections.singletonList(new AutoCut.Source(0, 60000, scenes(60, 0, 60)))).pieces.size());
     }
 
+    /** Kurze gewuenschte Bereiche wachsen nach vorn und hinten, aber nie in eine Sperre oder ueber das Video hinaus. */
+    @Test public void verlaengertGewuenschtes() {
+        Beats b = song(120, 0.2, 90, 44100, 0);
+        for (int pace : new int[] {2, 4, 16}) for (int least : new int[] {3000, 5000}) {
+            // Mitte, Anfang und Ende des Videos, dazu einer mit nur 2,5 Sekunden zwischen zwei Sperren
+            long[][] wanted = {{20000, 21000}, {0, 800}, {39000, 40000}, {20000, 21000}};
+            List<AutoCut.Source> src = new ArrayList<>();
+            for (long[] w : wanted) { AutoCut.Source x = new AutoCut.Source(0, 40000, scenes(40, 0, 40)); x.wanted.add(w); src.add(x); }
+            src.get(3).banned.add(new long[] {0, 19000});
+            src.get(3).banned.add(new long[] {21500, 40000});
+            AutoCut.Result r = AutoCut.cut(b, 0, 60000, pace, least, false, src);
+            assertEquals(0, r.missed);
+            assertTrue("Film " + r.durationMs, r.durationMs > 45000 && r.durationMs <= 61000);
+            boolean[] seen = new boolean[4];
+            for (AutoCut.Piece p : r.pieces) {
+                if (p.source < 3) assertTrue(p.durationMs + " < " + least, p.durationMs >= least);
+                else { assertTrue(p.durationMs >= 1900 && p.startMs >= 19000 && p.startMs + p.durationMs <= 21500); }
+                if (p.startMs <= wanted[p.source][0] + 30 && p.startMs + p.durationMs >= wanted[p.source][1] - 30) seen[p.source] = true;
+            }
+            for (int i = 0; i < 4; i++) assertTrue("Video " + i + " bei " + least, seen[i]);
+        }
+    }
+
     @Test public void bevorzugtBewegteStellen() {
         Beats b = song(120, 0.2, 60, 44100, 0);
         List<AutoCut.Piece> p = AutoCut.cut(b, 0, 10000, 4, 0, false, Collections.singletonList(new AutoCut.Source(0, 100000, scenes(100, 20, 80)))).pieces;

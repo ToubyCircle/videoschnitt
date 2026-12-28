@@ -27,6 +27,8 @@ final class AutoCut {
         final boolean wanted;
         Region(int source, long from, long to, long low, long high, boolean wanted) { this.source = source; this.from = from; this.to = to; this.low = low; this.high = high; this.wanted = wanted; }
         long length() { return to - from; }
+        /** So lang wird ein gewuenschter Bereich gezeigt: mindestens least, soweit davor und dahinter Video da ist. */
+        long shown(long least) { return Math.max(length(), Math.min(least, high - low)); }
     }
 
     static final class Result {
@@ -96,14 +98,14 @@ final class AutoCut {
      * @param startBeat Schlag, mit dem der Film beginnt
      * @param lengthMs gewuenschte Laenge; gewuenschte Bereiche duerfen sie ueberschreiten
      * @param pace Schlaege je Einstellung (2 bis 128); bis 4 folgt die Laenge zusaetzlich der Lautstaerke, ab 8 bleibt es durchgehend ruhig
-     * @param leastMs so lang ist jede Einstellung mindestens, 0: egal. Nur Teile, die schon in den Aufnahmen kuerzer sind, bleiben kuerzer
+     * @param leastMs so lang ist jede Einstellung mindestens, 0: egal. Kuerzer bleibt nur, was zwischen Videoenden und Sperren nicht mehr Platz hat
      * @param ramps einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte
      */
     static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, boolean ramps, List<Source> sources) {
         List<Region> regions = regions(sources);
-        long free = 0, wanted = 0;
-        for (Region r : regions) if (r.wanted) wanted += r.length(); else free += r.length();
-        long goal = Math.min(lengthMs, free + wanted);
+        long free = 0, wanted = 0, all = 0;
+        for (Region r : regions) { all += r.length(); if (r.wanted) wanted += r.shown(leastMs); else free += r.length(); }
+        long goal = Math.min(lengthMs, all);
         Result best = null;
         double share = 1;
         // Kurze Reststuecke lassen sich nicht immer fuellen; dann bekommen die uebrigen im naechsten Anlauf mehr
@@ -181,9 +183,10 @@ final class AutoCut {
         private int squeeze(Region r, long room, long left, boolean only) {
             int last = beats.times.length - 1, end = enough();
             if (end <= last && span(beat, end) <= Math.min(room, left)) return end;
-            // Kuerzer nur, wenn der Teil selbst zu kurz ist (dann so viel davon wie moeglich) oder sonst gar kein Film entsteht
-            boolean small = end > last || span(beat, end) > r.length();
-            if (!only || !small && beat != start) return -1;
+            // Kuerzer nur, wenn zwischen den Sperren nicht mehr Video da ist (dann so viel davon wie moeglich) oder sonst gar kein Film entsteht
+            boolean small = end > last || span(beat, end) > r.high - r.low;
+            // Neben einem gewuenschten Bereich entsteht kein Schnipsel, dieser nimmt den Platz selbst
+            if (!only || !small && beat != start || r.length() < r.high - r.low) return -1;
             end = beat;
             while (end < last && span(beat, end + 1) <= room) end++;
             if (span(beat, end) > left) {
@@ -222,7 +225,7 @@ final class AutoCut {
                 if (r.source != source) { source = r.source; used = Long.MIN_VALUE; }
                 long from = Math.max(r.from, used);
                 if (r.wanted) {
-                    wantedLeft -= r.length();
+                    wantedLeft -= r.shown(least);
                     if (from >= r.to - 40) continue; // schon mit dem vorigen Stueck gezeigt
                     used = want(r, from, Math.max(r.low, used));
                     continue;
@@ -255,10 +258,10 @@ final class AutoCut {
             return out;
         }
 
-        /** Zeigt den ganzen gewuenschten Bereich an einem Stueck, bis zum naechsten Schlag danach. */
+        /** Zeigt den ganzen gewuenschten Bereich an einem Stueck, bis zum naechsten Schlag danach; ist er zu kurz, kommt Video davor und dahinter dazu. */
         private long want(Region r, long from, long low) {
             int end = beat + 1;
-            while (end < beats.times.length && span(beat, end) < r.to - from - 20) end++;
+            while (end < beats.times.length && span(beat, end) < Math.max(r.to - from - 20, Math.min(least, r.high - low))) end++;
             if (end >= beats.times.length) end = beats.times.length - 1;
             while (end > beat && span(beat, end) > r.high - low) end--;
             if (end <= beat) { out.missed++; return from; }
