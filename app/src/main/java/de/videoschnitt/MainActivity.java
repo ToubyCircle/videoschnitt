@@ -1219,7 +1219,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         old.setTextSize(15);
         old.setMinHeight(dp(48));
         old.setChecked(GradeEffect.before);
-        old.setOnCheckedChangeListener((b, on) -> { GradeEffect.before = on; if (live != clip()) load(); else redraw(); });
+        old.setOnCheckedChangeListener((b, on) -> { GradeEffect.before = on; load(); });
         panel.addView(old, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout foot = new LinearLayout(this);
         foot.addView(button("Automatisch", v -> {
@@ -1263,8 +1263,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 done.accept(min + p * step);
                 redraw();
             }
-            @Override public void onStartTrackingTouch(SeekBar b) { }
-            @Override public void onStopTrackingTouch(SeekBar b) { done.accept(min + b.getProgress() * step); recoloured(); }
+            @Override public void onStartTrackingTouch(SeekBar b) { handler.removeCallbacks(clean); }
+            @Override public void onStopTrackingTouch(SeekBar b) { done.accept(min + b.getProgress() * step); dragged = true; recoloured(); }
         });
     }
 
@@ -1301,6 +1301,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (instant) player.experimentalRedrawLastFrame(); else player.seekTo(still());
     };
 
+    private boolean dragged;
+    private final Runnable clean = () -> { if (player != null && !player.isPlaying()) load(); };
+
     /** Zeichnet das stehende Bild mit den neuen Werten; beim Abspielen kommt das naechste ohnehin. */
     private void redraw() {
         if (handler.hasCallbacks(again)) return;
@@ -1314,7 +1317,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         for (Project.Clip m : raw ? project.clips : project.material) if (m.uri.equals(c.uri)) m.grade.set(c.grade);
         save();
         refresh();
-        if (live != c || player == null) load(); else redraw();
+        // Beim Ziehen stimmt das Bild schon; das einmalige Laden danach stellt sicher, dass auch der letzte Wert zu sehen ist
+        handler.removeCallbacks(clean);
+        if (dragged && live == c && player != null) handler.postDelayed(clean, 700); else load();
+        dragged = false;
         fillPanel();
     }
 

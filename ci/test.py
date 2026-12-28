@@ -79,7 +79,7 @@ def choose(name):
     if name not in text():
         photo('auswahl')
         tap('Show roots'); tap('Downloads'); time.sleep(3)
-    if name not in text(): shell('input', 'swipe', '540', '1900', '540', '900', '400'); time.sleep(2)
+    if not any(name in t.split(' / ') for t, b in screen()): shell('input', 'swipe', '540', '1900', '540', '900', '400'); time.sleep(2)
     tap(name)
     time.sleep(3)
 
@@ -251,12 +251,14 @@ tap_tool('Farben'); time.sleep(3); layout(); photo('8-farben-licht'); check('Far
 tap('Farbe'); time.sleep(1); colourful = shade(); clear()
 bar = [b for t, b in screen() if t == 'Sättigung' and b[2] - b[0] > 500][0]
 shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[0] + 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(3)
-grey = shade(); photo('8-farben-grau'); print('  ', [l.split('videoschnitt: ')[-1][:160] for l in log()][-6:]); check('Regler wirkt', shows('Sättigung: -100') and max(grey) - min(grey) < 8 < max(colourful) - min(colourful))
-check('Ohne Neuladen', not any('Vorschau laedt' in l for l in log()))
+grey = shade(); photo('8-farben-grau')
+# Noch einmal ziehen und schon waehrenddessen messen: so lange der Finger liegt, wird nicht neu geladen
+clear(); drag = subprocess.Popen(['adb', 'shell', 'input', 'swipe', str(bar[0] + 5), str((bar[1] + bar[3]) // 2), str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), '9000']); time.sleep(7.5); half = shade(); drag.wait(); check('Wirkt beim Ziehen', max(half) - min(half) > 12)
+time.sleep(3); shell('input', 'swipe', str((bar[0] + bar[2]) // 2), str((bar[1] + bar[3]) // 2), str(bar[0] + 5), str((bar[1] + bar[3]) // 2), '900'); time.sleep(4); print('  ', [l.split('videoschnitt: ')[-1][:160] for l in log()][-6:]); check('Regler wirkt', shows('Sättigung: -100') and max(grey) - min(grey) < 8 < max(colourful) - min(colourful))
 def lower():
     for _ in range(3): shell('input', 'swipe', '900', '2150', '900', '1850', '400')
     time.sleep(1)
-lower(); tap('Vorher zeigen'); time.sleep(3); old = shade(); check('Vorher zeigen', max(old) - min(old) > 8); tap('Vorher zeigen')
+lower(); tap('Vorher zeigen'); time.sleep(4); photo('8-farben-vorher'); old = shade(); check('Vorher zeigen', max(old) - min(old) > 8); tap('Vorher zeigen')
 tap('Zurücksetzen'); time.sleep(3); shell('input', 'swipe', '900', '1850', '900', '2250', '300'); time.sleep(1); check('Zurueckgesetzt', shows('Sättigung: 0')); lower()
 tap('Automatisch'); time.sleep(3); shell('input', 'swipe', '900', '1850', '900', '2150', '300'); time.sleep(1); check('Automatik', shows('Dynamik: +10') or shows('Dynamik: +12')); photo('8-farben-auto'); lower(); tap('Zurücksetzen'); time.sleep(2)
 for _ in range(4): shell('input', 'swipe', '900', '1850', '900', '2280', '200')
