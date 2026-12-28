@@ -25,4 +25,4 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     here, there = kick(sound(f'ton{nr}.mp4', 0, 5)), kick(sound('ci/' + name, start, 5))
     info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,start_time,initial_padding', '-of', 'compact', f'ton{nr}.mp4'], capture_output=True, text=True).stdout.split()
     print(f'   {name} ab {start} s: im Film {shift:.0f} ms zu spaet, Kicks im Film bei {here} ms, im Lied {there} ms neben dem Schnitt', info)
-    check('Im Takt ' + name, abs(here) <= 45)
+    check('Im Takt ' + name, abs(here) <= 30)

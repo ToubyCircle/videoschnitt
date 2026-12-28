@@ -123,9 +123,22 @@ final class Media {
 
     private static final class StalledException extends IOException { StalledException() { super("Der Decoder reagiert nicht"); } }
 
+    /** Lieder, von denen fuer einen genauen Einsatz noch eine unkomprimierte Fassung fehlt. */
+    static boolean unready(Context c, String uri) {
+        if (Pcm.get(uri) != null) return false;
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            ex.setDataSource(c, Uri.parse(uri), null);
+            for (int i = 0; i < ex.getTrackCount(); i++) if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME))) return true;
+        } catch (IOException | IllegalArgumentException e) { android.util.Log.w("videoschnitt", "Lied", e); }
+        finally { ex.release(); }
+        return false;
+    }
+
     private static Beats decode(Context c, String uri, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec codec = null;
+        Pcm pcm = null;
         try {
             ex.setDataSource(c, Uri.parse(uri), null);
             MediaFormat format = null;
@@ -140,9 +153,10 @@ final class Media {
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
             codec.configure(format, null, null, 0);
             codec.start();
+            if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(format.getString(MediaFormat.KEY_MIME))) pcm = new Pcm(uri);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             Beats.Analyzer analyzer = null;
-            int channels = 1;
+            int channels = 1, rate = 0;
             boolean isFloat = false, inputDone = false;
             long alive = android.os.SystemClock.elapsedRealtime();
             while (!cancelled.getAsBoolean()) {
@@ -170,11 +184,22 @@ final class Media {
                         MediaFormat f = codec.getOutputFormat(out);
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
                         isFloat = f.containsKey(MediaFormat.KEY_PCM_ENCODING) && f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT;
-                        analyzer = new Beats.Analyzer(f.getInteger(MediaFormat.KEY_SAMPLE_RATE));
+                        rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        analyzer = new Beats.Analyzer(rate);
                     }
                     ByteBuffer b = codec.getOutputBuffer(out).order(ByteOrder.nativeOrder());
                     b.position(info.offset).limit(info.offset + info.size);
                     int bytes = channels * (isFloat ? 4 : 2);
+                    if (pcm != null) {
+                        ByteBuffer raw = b.duplicate().order(ByteOrder.nativeOrder());
+                        if (isFloat) {
+                            ByteBuffer small = ByteBuffer.allocate(raw.remaining() / 2).order(ByteOrder.LITTLE_ENDIAN);
+                            while (raw.remaining() >= 4) small.putShort((short) Math.max(-32768, Math.min(32767, Math.round(raw.getFloat() * 32767))));
+                            small.flip();
+                            raw = small;
+                        }
+                        pcm.write(raw, channels, rate);
+                    }
                     while (b.remaining() >= bytes) {
                         float sum = 0;
                         for (int k = 0; k < channels; k++) sum += isFloat ? b.getFloat() : b.getShort() / 32768f;
@@ -186,11 +211,13 @@ final class Media {
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
             }
             if (analyzer == null) throw new IOException("Kein Ton");
+            if (pcm != null) pcm.close(!cancelled.getAsBoolean());
             Tracks own = Tracks.of(uri);
             return own != null ? analyzer.finish().onGrid(own.bpm) : analyzer.finish();
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw new IOException("Musik nicht lesbar", e);
         } finally {
+            if (pcm != null) pcm.close(false);
             if (codec != null) codec.release();
             ex.release();
         }

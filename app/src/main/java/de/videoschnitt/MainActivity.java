@@ -149,6 +149,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Pcm.init(this);
         bind(Project.load(this));
         restoreStep();
         saved = project.write();
@@ -2240,6 +2241,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Project.Clip> source = new ArrayList<>();
         for (Project.Clip c : material) source.add(c.copy());
         work("Szenen werden gesucht", (percent, stop) -> {
+            if (Media.unready(this, music.uri)) Media.beats(this, music.uri, p -> { }, stop::get);
             for (int i = 0; i < source.size() && !stop.get(); i++) {
                 Project.Clip c = source.get(i);
                 int done = i;

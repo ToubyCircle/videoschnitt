@@ -59,6 +59,7 @@ public class ExportService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        Pcm.init(this);
         if (STOP.equals(intent.getAction())) {
             state = IDLE;
             stopSelf();

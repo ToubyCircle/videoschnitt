@@ -75,6 +75,9 @@ final class Film {
         return new Composition.Builder(tracks).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build();
     }
 
+    /** Verzoegerung durch den AAC-Encoder in ms, gemessen am fertigen Film. */
+    private static final long ENCODER = 33;
+
     /** Verteilt die Toene auf moeglichst wenige Spuren, in denen sich nichts ueberschneidet; Luecken bleiben still. */
     private static void addSounds(List<EditedMediaItemSequence> tracks, List<Project.Sound> sounds, long filmMs, boolean export) {
         sounds.sort((x, y) -> Long.compare(x.atMs, y.atMs));
@@ -87,14 +90,19 @@ final class Film {
             while (row < rows.size() && ends.get(row) > s.atMs) row++;
             if (row == rows.size()) { rows.add(new EditedMediaItemSequence.Builder(Collections.singleton(C.TRACK_TYPE_AUDIO))); ends.add(0L); }
             EditedMediaItemSequence.Builder b = rows.get(row);
-            long gap = s.atMs - ends.get(row), done = 0, start = Math.max(0, Math.min(s.startMs, s.sourceMs - 200));
+            long gap = s.atMs - ends.get(row), done = 0;
+            java.io.File exact = Pcm.get(s.uri);
+            String uri = exact == null ? s.uri : Uri.fromFile(exact).toString();
+            long source = exact == null ? s.sourceMs : Pcm.durationMs(exact);
+            // Der Encoder schiebt den Ton im fertigen Film etwas nach hinten; ein Lied setzt deshalb entsprechend spaeter ein
+            long start = Math.max(0, Math.min(s.startMs + (export && s.beats != null && s.startMs > 0 ? ENCODER : 0), source - 200));
             if (gap > 0) b.addGap(gap * 1000);
             while (done < length) {
                 // Ist das Original zu kurz, beginnt es wieder von vorn
-                long part = Math.min(length - done, (long) ((s.sourceMs - start) / s.speed));
+                long part = Math.min(length - done, (long) ((source - start) / s.speed));
                 if (part < 1) break;
                 List<AudioProcessor> audio = new ArrayList<>();
-                EditedMediaItem.Builder e = new EditedMediaItem.Builder(item(s.uri, start, Math.min(s.sourceMs, start + Math.round(part * (double) s.speed)))).setRemoveVideo(true).setDurationUs(s.sourceMs * 1000);
+                EditedMediaItem.Builder e = new EditedMediaItem.Builder(item(uri, start, Math.min(source, start + Math.round(part * (double) s.speed)))).setRemoveVideo(true).setDurationUs(source * 1000);
                 if (s.speed != 1) {
                     if (export) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(s.speed); audio.add(sonic); } else e.setSpeed(new Speed(s.speed));
                 }
