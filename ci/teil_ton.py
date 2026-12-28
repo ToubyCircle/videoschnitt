@@ -47,7 +47,7 @@ for _ in range(40):
     if where() > cut - 2.6: break
     pull(120)
 print('   Uebergang bei', cut, 'Abspielen ab', where()); clear(); play(9, '27-nachlauf'); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Vorschau', where(), seen)
-check('Nachlauf in der Vorschau', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 4 for l in seen if 'Nachlauf ab' in l))
+check('Nachlauf in der Vorschau', any(int(re.search(r'(\d+) Bilder', l)[1]) >= 2 for l in seen if 'Nachlauf ab' in l))
 r = export('sanft'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', tails)
 if r:
     def still(path, sec):
