@@ -33,7 +33,6 @@ final class TransitionEffect implements GlEffect {
         private EGLContext context;
         /** Was im Original nach dem Clip kommt, oder null. */
         Tail tail;
-        private Tail.Run run;
     }
 
     private static final String VERTEX = "#version 300 es\nout vec2 pos;\n"
@@ -232,6 +231,7 @@ final class TransitionEffect implements GlEffect {
     private final class Program extends BaseGlShaderProgram {
         private final int program;
         private final Context context;
+        private Tail.Run run;
         private int width = 1, height = 1;
         Program(Context context, boolean hdr) throws VideoFrameProcessingException { super(hdr, 1); this.context = context; program = program(); }
 
@@ -240,11 +240,6 @@ final class TransitionEffect implements GlEffect {
         @Override public void drawFrame(int film, long t) throws VideoFrameProcessingException {
             float aspect = width / (float) height;
             EGLContext here = EGL14.eglGetCurrentContext();
-            if (leave != null && leave.tail != null && t > endUs - 1_300_000) {
-                // Rechtzeitig vorbereiten
-                if (leave.run != null && !leave.run.fresh()) { leave.run.close(); leave.run = null; }
-                if (leave.run == null) leave.run = leave.tail.start(context);
-            }
             if (leave != null && t > endUs - 400_000) {
                 // Unveraendertes Bild zeichnen und fuer den naechsten Clip aufheben
                 draw(program, film, 0, aspect, 0, -9_000_000, 9_000_000, Project.CUT, Project.CUT);
@@ -260,9 +255,12 @@ final class TransitionEffect implements GlEffect {
                 leave.ready = true;
             }
             int old = enter != null && enter.ready && here.equals(enter.context) ? enter.texture : 0;
-            if (enter != null && enter.run != null) {
-                if (old != 0 && mixes(in) && t < startUs + BOTH_US) { int moving = enter.run.at(t - startUs); if (moving != 0) old = moving; }
-                else { enter.run.close(); enter.run = null; }
+            if (mixes(in) && enter != null && enter.tail != null) {
+                if (t < startUs + BOTH_US) {
+                    if (run == null) run = enter.tail.start(context);
+                    int moving = run.at(t - startUs);
+                    if (moving != 0) old = moving;
+                } else if (run != null) { run.close(); run = null; }
             }
             draw(program, film, old, aspect, t, startUs, endUs, in, out);
             try { GlUtil.checkGlError(); } catch (GlUtil.GlException e) { throw new VideoFrameProcessingException(e, t); }
@@ -271,7 +269,7 @@ final class TransitionEffect implements GlEffect {
         @Override public void release() throws VideoFrameProcessingException {
             super.release();
             GLES30.glDeleteProgram(program);
-            if (enter != null && enter.run != null) { enter.run.close(); enter.run = null; }
+            if (run != null) { run.close(); run = null; }
             if (enter != null && enter.texture != 0 && EGL14.eglGetCurrentContext().equals(enter.context)) {
                 GLES30.glDeleteTextures(1, new int[] {enter.texture}, 0);
                 enter.texture = 0;

@@ -150,6 +150,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Pcm.init(this);
+        if (state == null) Tail.clear(this, false);
         bind(Project.load(this));
         restoreStep();
         saved = project.write();
@@ -739,7 +740,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         CompositionPlayer old = player;
         player = null;
         if (old != null) try { old.release(); } catch (RuntimeException e) { Log.w("videoschnitt", "Freigeben", e); }
-        Tail.abandon(false);
         play.setImageResource(R.drawable.i_play);
         play.setContentDescription("Abspielen");
     }
@@ -772,6 +772,23 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             worker.execute(() -> {
                 problem[0] = Steadies.prepare(this, now, p -> { }, this::isDestroyed);
                 runOnUiThread(() -> { preparing = false; if (!isDestroyed()) done.run(); });
+            });
+            return;
+        }
+        List<Tail> tails = Film.tails(shown, 720, false);
+        int missing = Tail.missing(tails);
+        if (missing > 0) {
+            if (preparing) return;
+            // Wenige gehen schnell nebenbei, viele zeigen ihren Fortschritt
+            if (missing > 3 && panelScroll.getVisibility() != View.VISIBLE) {
+                work(PASSING, (percent, stop) -> Tail.prepare(this, tails, percent, stop::get), this::load);
+                return;
+            }
+            preparing = true;
+            pause();
+            worker.execute(() -> {
+                Tail.prepare(this, tails, p -> { }, this::isDestroyed);
+                runOnUiThread(() -> { preparing = false; if (!isDestroyed()) load(); });
             });
             return;
         }
@@ -1000,6 +1017,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private interface Job { void run(IntConsumer percent, AtomicBoolean stop) throws IOException; }
 
+    private static final String PASSING = "Übergänge werden vorbereitet";
+
     private void work(String title, Job job, Runnable done) {
         pause();
         // Die Vorschau gibt ihre Decoder frei, sie kommen sonst der Analyse in die Quere
@@ -1012,6 +1031,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             // Falls die Arbeit festhaengt, machen neue Auftraege auf einem frischen Faden weiter
             worker.shutdownNow();
             worker = Executors.newSingleThreadExecutor();
+            if (title.equals(PASSING)) Tail.skip(Film.tails(shown, 720, false));
             if (!Steadies.missing(shown)) load();
         }).show();
         worker.execute(() -> {
