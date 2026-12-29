@@ -112,7 +112,11 @@ check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach
 tap('Gestalten'); time.sleep(2)
 for _ in range(4): pull(-900)
 tap_tool('Text'); shell('input', 'text', 'Hallo%sdu'); time.sleep(1); tap('Übernehmen'); clear(); tap_start('Bewegung'); tap('Schreibmaschine')
-check('Schreibmaschine einstellbar', shows('Tipptempo: 9 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %') and shows('Maschine: Büromaschine')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6); tap('Fertig')
+check('Schreibmaschine einstellbar', shows('Tipptempo: 9 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6)
+for _ in range(4):
+    if 'Maschine: Büromaschine' in text(): break
+    shell('input', 'swipe', '900', '2170', '900', '1970', '500'); time.sleep(1)
+check('Maschine waehlbar', 'Maschine: Büromaschine' in text()); photo('32-maschine'); tap('Fertig')
 r = export('tippen')
 if r:
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'tippen.mp4', '-vf', 'fps=30,scale=640:360', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
