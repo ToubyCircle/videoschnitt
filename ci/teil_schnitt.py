@@ -140,10 +140,13 @@ total = re.search(r'/ (\d+):(\d\d),(\d)', text())
 seconds = int(total[1]) * 60 + int(total[2]) + int(total[3]) / 10 if total else 0
 print('   Filmlaenge', seconds)
 tap('Export'); [pull(-900) for _ in range(4)]; fullscreen('30-voll-quer', True); tap('Vollbild beenden'); time.sleep(3); check('Vollbild beendet', shows('Film erstellen') and shows('Zeitleiste')); photo('30-danach')
-clear(); ends = [] # kurz vor Schluss losspielen: der Film muss jedes Mal das Ende erreichen
-for part in (0.80, 0.82, 0.84, 0.86, 0.88, 0.81, 0.83, 0.85):
-    b = [b for t, b in screen() if t.split(' / ')[-1] == 'Vor- und zurückspulen'][0]; shell('input', 'tap', str(int(b[0] + (b[2] - b[0]) * part)), str((b[1] + b[3]) // 2)); time.sleep(2)
-    at = where(); tap('Abspielen'); time.sleep(5); ends.append((at, where()))
+clear(); ends = [] # kurz vor Schluss losspielen, auch gleich nach einem Neuaufbau der Vorschau: der Film muss jedes Mal das Ende erreichen
+for k, part in enumerate((0.80, 0.82, 0.84, 0.79, 0.81, 0.83, 0.80, 0.82, 0.78, 0.81)):
+    for _ in range(3): # ein Tippen geht auf dem langsamen Rechner auch einmal verloren
+        b = [b for t, b in screen() if t.split(' / ')[-1] == 'Vor- und zurückspulen'][0]; shell('input', 'tap', str(int(b[0] + (b[2] - b[0]) * part)), str((b[1] + b[3]) // 2)); time.sleep(2)
+        if where() < seconds - 0.3: break
+    if k > 1: tap_tool('Format'); tap(['Quer 16:9', 'Hoch 9:16'][k % 2]); tap('Übernehmen'); time.sleep(4)
+    at = where(); tap('Abspielen'); time.sleep(6); ends.append((at, where()))
 print('   Kurz vor Schluss', ends, 'von', seconds, [l.split('videoschnitt: ')[1] for l in log() if 'haengt' in l]); check('Spielt immer bis zum Ende', all(e >= seconds - 0.15 for a, e in ends))
 tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(3); photo('12-hoch')
 fullscreen('30-voll-hoch', False); shell('input', 'keyevent', '4'); time.sleep(3); check('Zurueck beendet das Vollbild', shows('Film erstellen'))
