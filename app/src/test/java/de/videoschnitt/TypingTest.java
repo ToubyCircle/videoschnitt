@@ -8,14 +8,14 @@ public class TypingTest {
     private static final String TEXT = "Wir fliegen heute, bei Sonne,\nüber die Berge. Komm mit!";
 
     @Test public void unregelmaessigUndNichtZuSchnell() {
-        for (int pace : new int[] {2, 5, 8, 12}) {
+        for (int pace : new int[] {2, 5, 9, 14, 20}) {
             Typing t = new Typing(TEXT, pace, Typing.needed(TEXT, pace));
             double sum = 0, squares = 0, shortest = 1e9;
             int n = t.times.length - 1;
             for (int i = 1; i <= n; i++) { double d = t.times[i] - t.times[i - 1]; sum += d; squares += d * d; shortest = Math.min(shortest, d); }
             double mean = sum / n, spread = Math.sqrt(squares / n - mean * mean) / mean;
             System.out.printf("Tempo %d: %.0f ms je Anschlag, Streuung %.2f, kuerzester %.0f, Dauer %d%n", pace, mean, spread, shortest, Typing.needed(TEXT, pace));
-            assertTrue(mean > 950.0 / pace && mean < 2100.0 / pace && spread > 0.3 && shortest >= 50);
+            assertTrue(mean > 950.0 / pace && mean < 1500.0 / pace + 25 && spread > 0.3 && shortest >= 34);
             assertTrue(Typing.needed(TEXT, pace) - t.times[n] >= Typing.REST - 1);
         }
         assertArrayEquals(new Typing(TEXT, 5, 60000).times, new Typing(TEXT, 5, 60000).times, 0);

@@ -14,9 +14,9 @@ import java.util.Random;
 /** Rhythmus und Klang einer Schreibmaschine. Bild und Ton nehmen dieselben Zeiten, gleicher Text tippt sich immer gleich. */
 final class Typing {
     /** Anschlaege je Sekunde. */
-    static final int SLOWEST = 2, FASTEST = 12, USUAL = 5;
+    static final int SLOWEST = 2, FASTEST = 20, USUAL = 9;
     /** So lange bleibt der fertige Text mindestens stehen, wenn die App die Dauer waehlt. */
-    static final int REST = 1500;
+    static final int REST = 1200;
     /** Stille am Anfang der Tondatei. */
     static final int LEAD = 100;
     private static final int RATE = 48000, FIRST = 250;
@@ -55,8 +55,8 @@ final class Typing {
                 if (".!?…".indexOf(before) >= 0 && c != before) gap += 1.6;
                 if (r.nextInt(16) == 0) gap += 0.8 + 1.2 * r.nextDouble(); // kurz ueberlegt
                 double ms = gap * base;
-                if (before == '\n') ms = Math.max(ms, 750 + 250 * r.nextDouble()); // der Wagen faehrt zurueck
-                at += Math.max(55, ms);
+                if (before == '\n') ms = Math.max(ms, 400 + 200 * r.nextDouble() + 2 * base); // der Wagen faehrt zurueck
+                at += Math.max(35, ms);
             }
             out[i] = at;
         }

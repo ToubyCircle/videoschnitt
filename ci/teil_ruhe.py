@@ -112,7 +112,7 @@ check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach
 tap('Gestalten'); time.sleep(2)
 for _ in range(4): pull(-900)
 tap_tool('Text'); shell('input', 'text', 'Hallo%sdu'); time.sleep(1); tap('Übernehmen'); clear(); tap_start('Bewegung'); tap('Schreibmaschine')
-check('Schreibmaschine einstellbar', shows('Tipptempo: 5 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6); tap('Fertig')
+check('Schreibmaschine einstellbar', shows('Tipptempo: 9 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6); tap('Fertig')
 r = export('tippen')
 if r:
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'tippen.mp4', '-vf', 'fps=30,scale=640:360', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
@@ -120,7 +120,7 @@ if r:
     tone = np.abs(np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', 'tippen.mp4', '-vn', '-ac', '1', '-ar', '48000', '-af', 'highpass=f=1500', '-f', 's16le', '-'], capture_output=True).stdout, '<i2').astype(float))
     level = tone[:len(tone) // 240 * 240].reshape(-1, 240).max(1) # je 5 ms
     full = white.max() - white.min(); steps = [i / 30 for i in range(1, len(white)) if white[i] - white[i - 1] > full / 7 / 4 and i < white.argmax() + 2]
-    hits = [i / 200 for i in range(1, len(level)) if level[i] > 0.3 * level.max() and level[max(0, i - 12):i].max() < 0.6 * level[i]]
+    hits = [i / 200 for i in range(1, len(level)) if level[i] > 0.3 * level.max() and level[max(0, i - 6):i].max() < 0.6 * level[i]]
     apart = [min((s - h for h in hits), key=abs) for s in steps] if hits else []
     print('   Buchstaben bei', [round(s, 2) for s in steps], 'Anschlaege bei', [round(h, 2) for h in hits], 'Abstand', [round(a, 3) for a in apart], 'weiss', white[::6])
     gaps = np.diff(steps); check('Buchstaben einzeln', 5 <= len(steps) <= 8 and steps[0] > 0.1); check('Unregelmaessig', len(gaps) > 3 and gaps.max() > 1.5 * gaps.min())
