@@ -47,6 +47,7 @@ final class TextEffect implements GlEffect {
             + "  }\n"
             + "  vec4 t = at(m);\n"
             + "  float shown = look.z >= 1.0 ? 1.0 : clamp((look.z - t.g) * 12.0 + 1.0, 0.0, 1.0) * step(0.001, t.g);\n"
+            + "  if (look.w < 0.0) shown = step(t.g, look.z) * step(0.001, t.g);\n"
             + "  colour.rgb = mix(colour.rgb, vec3(0.0), t.b * 0.65 * look.y * shown);\n"
             + "  colour.rgb = mix(colour.rgb, paint.rgb, t.r * look.y * shown);\n"
             + "}\n";
@@ -55,11 +56,14 @@ final class TextEffect implements GlEffect {
     private final Lettering ink;
     private final long[] beats;
     private final int width, height;
+    /** Zeiten der Anschlaege, nur fuer die Schreibmaschine. */
+    private final double[] keys;
 
     /** beats: Schlaege der Musik in Filmzeit (Millisekunden) oder leer. */
     TextEffect(Project.Text text, long[] beats, int width, int height) {
         this.text = text; this.beats = beats; this.width = width; this.height = height;
         ink = Lettering.of(text, width, height);
+        keys = text.effect == Project.Text.TYPE ? new Typing(text.text, text.pace, text.durationMs).letters() : null;
     }
 
     @Override public BaseGlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException { return new Program(useHdr); }
@@ -74,7 +78,14 @@ final class TextEffect implements GlEffect {
         float in = Math.min(450, all / 3), out = Math.min(350, all / 4), show = ease(t / in), hide = ease(left / out);
         switch (text.effect) {
             case Project.Text.FADE: p[5] = Math.min(show, hide); break;
-            case Project.Text.TYPE: p[6] = Math.min(1, t / Math.min(all * 0.6f, 90f * ink.letters)) ; p[5] = hide; break;
+            case Project.Text.TYPE: {
+                int typed = 0;
+                while (keys != null && typed < keys.length && keys[typed] <= t) typed++;
+                p[6] = typed >= ink.letters ? 1.1f : (typed + 0.5f) / ink.letters;
+                p[7] = -1; // jeder Buchstabe steht auf einen Schlag da
+                p[5] = hide;
+                break;
+            }
             case Project.Text.POP: {
                 float x = Math.min(1, t / in);
                 p[4] = Math.max(0.01f, 1 + 2.7f * (x - 1) * (x - 1) * (x - 1) + 1.7f * (x - 1) * (x - 1)) * (0.6f + 0.4f * hide); // schwingt leicht ueber

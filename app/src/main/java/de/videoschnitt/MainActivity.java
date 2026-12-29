@@ -164,6 +164,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Pcm.init(this);
+        Lettering.init(this);
         if (state == null) Tail.clear(this, false);
         bind(Project.load(this));
         restoreStep();
@@ -1631,7 +1632,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (picked instanceof Project.Text) {
             Project.Text t = (Project.Text) picked;
             kit().edit().putInt("text.theme", t.themed ? 1 : 0).putInt("text.bewegung", t.effect).putInt("text.schrift", t.font).putInt("text.farbe", t.colour)
-                    .putInt("text.groesse", t.size).putInt("text.platz", t.place).putInt("text.dauer", (int) t.durationMs).apply();
+                    .putInt("text.groesse", t.size).putInt("text.platz", t.place).putInt("text.tempo", t.pace).putInt("text.klang", t.clatter)
+                    .putInt("text.dauer", t.effect == Project.Text.TYPE ? kept("text.dauer", 3000) : (int) t.durationMs).apply();
         } else if (picked instanceof Project.Sound && picked != project.music) {
             Project.Sound x = (Project.Sound) picked;
             kit().edit().putInt("ton.laut", x.volume).putInt("ton.ein", x.fadeIn).putInt("ton.aus", x.fadeOut).apply();
@@ -1733,6 +1735,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             t.size = kept("text.groesse", 100);
             t.place = kept("text.platz", t.place);
             t.durationMs = Math.min(kept("text.dauer", 3000), project.durationMs() - t.atMs);
+            t.pace = kept("text.tempo", t.pace);
+            t.clatter = kept("text.klang", t.clatter);
+            t.fit(project.durationMs() - t.atMs);
             project.texts.add(t);
             picked = t;
             selected = -1;
@@ -1770,19 +1775,24 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (!(picked instanceof Project.Text)) return;
         Project.Text t = (Project.Text) picked;
         head("Text");
-        Button words = button("„" + t.text.replace('\n', ' ') + "“ ändern", v -> writeText(t.text, x -> { t.text = x; settle(); }));
+        Button words = button("„" + t.text.replace('\n', ' ') + "“ ändern", v -> writeText(t.text, x -> { t.text = x; if (t.effect == Project.Text.TYPE) { t.fit(shown.durationMs() - t.atMs); replay(t); } settle(); }));
         words.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         words.setPadding(0, 0, 0, 0);
         panel.addView(words);
-        toggle("Zum Theme „" + project.theme.title + "“ passend", t.themed, on -> { t.themed = on; if (on) { project.theme.style(t); replay(t); } settle(); });
+        toggle("Zum Theme „" + project.theme.title + "“ passend", t.themed, on -> { t.themed = on; if (on) { project.theme.style(t); t.fit(shown.durationMs() - t.atMs); replay(t); } settle(); });
         pickOne("Bewegung", Project.Text.EFFECTS, t.effect, i -> {
             boolean was = t.cutout();
             t.effect = i;
             t.themed = false;
+            if (i == Project.Text.TYPE) { t.font = Project.Text.TYPEWRITER; t.fit(shown.durationMs() - t.atMs); }
             if (t.cutout() && !was) { t.place = 1; t.colour = 1; }
             if (!t.cutout() && was && t.colour == 1) t.colour = 0;
             replay(t);
         });
+        if (t.effect == Project.Text.TYPE) {
+            dial("Tipptempo", Typing.SLOWEST, Typing.FASTEST, 1, t.pace, v -> v + " Anschläge pro Sekunde", v -> { t.pace = v; t.fit(shown.durationMs() - t.atMs); replay(t); });
+            dial("Tippgeräusch", 0, 100, 10, t.clatter, v -> v == 0 ? "aus" : v + " %", v -> { t.clatter = v; replay(t); });
+        }
         if (t.effect == Project.Text.ZOOM_IN || t.effect == Project.Text.ZOOM_OUT) {
             List<String> letters = new ArrayList<>();
             for (char x : t.text.toCharArray()) if (!Character.isWhitespace(x)) letters.add(letters.size() + 1 + ". " + x);
@@ -1792,7 +1802,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         pickOne(t.cutout() ? "Farbe um den Text" : "Farbe", Project.Text.COLOUR_NAMES, t.colour, i -> { t.colour = i; t.themed = false; });
         pickOne("Platz", Project.PLACES, t.place, i -> t.place = i);
         dial("Grösse", 30, 300, 10, t.size, v -> v + " %", v -> t.size = v);
-        dial("Dauer", 5, 150, 5, (int) Math.max(5, Math.min(150, t.durationMs / 100)), v -> String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f),
+        dial("Dauer", 5, 300, 5, (int) Math.max(5, Math.min(300, t.durationMs / 100)), v -> String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f),
                 v -> { t.durationMs = Math.min(shown.durationMs() - t.atMs, v * 100L); replay(t); });
     }
 
@@ -2749,6 +2759,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 project.texts.add(t);
             }
             useTheme(theme);
+            for (Project.Text t : project.texts) if (t.title) t.fit(shown.durationMs() - t.atMs);
             picked = null;
             markFrom = -1;
             selected = -1;

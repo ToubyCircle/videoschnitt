@@ -17,13 +17,16 @@ import java.util.UUID;
  */
 final class Pcm {
     private static final int HEAD = 44, KEEP = 6;
-    private static volatile File root;
+    private static volatile File root, keys;
 
     private final File file, temp;
     private RandomAccessFile out;
     private int channels, rate;
 
-    static void init(Context c) { File f = new File(c.getCacheDir(), "lieder"); f.mkdirs(); root = f; }
+    static void init(Context c) { File f = new File(c.getCacheDir(), "lieder"); f.mkdirs(); root = f; keys = new File(c.getCacheDir(), "tippen"); }
+
+    /** Tondatei zum Tippen dieses Textes oder null. */
+    static File typing(Project.Text t) { return keys == null ? null : Typing.file(keys, t.text, t.pace, t.durationMs); }
 
     private static File file(String uri) { return new File(root, UUID.nameUUIDFromBytes(uri.getBytes(StandardCharsets.UTF_8)) + ".wav"); }
 

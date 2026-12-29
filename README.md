@@ -9,7 +9,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Clips:** kürzen (Griffe an der Zeitleiste), teilen, kopieren, verschieben, löschen; jeder Schritt lässt sich rückgängig machen
 - **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend
 - **Spuren:** Text, Musik und weitere Töne liegen auf eigenen Spuren und lassen sich dort verschieben und kürzen. Der Originalton eines Clips lässt sich ablösen
-- **Texteffekte:** Schreibmaschine, Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
+- **Texteffekte:** Schreibmaschine mit unregelmässigem Anschlag und passendem Tippgeräusch (Tempo und Lautstärke einstellbar, mit Glocke und Wagenrücklauf bei neuer Zeile), Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
 - **Vier Schritte:** Aufnahmen, Schnitt, Gestalten und Export. Jeder zeigt nur, was dort gebraucht wird, und ein Knopf führt weiter. Jedes Projekt merkt sich Schritt, Stelle und die Einstellungen aller Werkzeuge
 - **Aufnahmen und Schnitt:** Unter „Aufnahmen“ wählst du Videos aus und markierst, was hineinmuss und was gesperrt ist. Die so getrennten Teile kommen als einzelne Clips in den „Schnitt“ und passen sich an, wenn sich Markierungen später ändern; ein Taktschnitt lässt sich mit einem Druck neu berechnen
 - **Filmende:** Bild und Ton klingen gemeinsam aus, zehn Arten von „Ins Schwarze“ bis „Röhrenfernseher aus“, 0,3 bis 5 Sekunden lang; ohne eigene Wahl passend zum Theme
@@ -63,4 +63,5 @@ Alle 31 Stücke sind eigens für diese App komponiert und werden vollständig vo
 
 - [telemetry-parser](https://github.com/AdrianEddy/telemetry-parser) von AdrianEddy (MIT oder Apache 2.0): Aufbau der Lagedaten von DJI und GoPro
 - [lens_profiles](https://github.com/gyroflow/lens_profiles) des Gyroflow-Projekts (CC0): Objektivprofile, zusammengefasst mit `tools/objektive.py`
+- [Special Elite](https://github.com/google/fonts/tree/main/apache/specialelite) von Brian J. Bonislawsky, Astigmatic (Apache 2.0): Schreibmaschinenschrift
 - [Media3](https://github.com/androidx/media) (Apache 2.0): Vorschau und Export

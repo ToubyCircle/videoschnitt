@@ -33,8 +33,8 @@ final class Theme {
             new Theme("Sonnenuntergang", "Warmes Licht und sanftes Verschwimmen", new int[] {Project.LIGHT}, new int[] {Project.LIGHT, Project.BLUR}, new int[] {Project.FADE, Project.LIGHT}, Project.Text.FADE, 3, 3, 0, EndingEffect.BLUR, 2500),
             new Theme("Eis", "Klare Kanten und kühle Unschärfe", new int[] {Project.FLASH, Project.BLUR}, new int[] {Project.DIAGONAL, Project.BLUR}, new int[] {Project.FADE, Project.DIAGONAL}, Project.Text.FADE, 2, 7, 0, EndingEffect.WHITE, 2000),
             new Theme("Natur", "Ruhige Blenden und runde Öffnungen", new int[] {Project.LIGHT, Project.CIRCLE}, new int[] {Project.CIRCLE, Project.FADE}, new int[] {Project.FADE, Project.CUT}, Project.Text.FADE, 3, 8, 0, EndingEffect.IRIS, 2000),
-            new Theme("Dokumentation", "Sachlich, nur Blenden an neuen Abschnitten", new int[] {Project.FADE}, new int[] {Project.BLACK, Project.FADE}, new int[] {Project.CUT}, Project.Text.TYPE, 0, 0, 0, EndingEffect.BLACK, 2000),
-            new Theme("Reisetagebuch", "Umblättern und Aufklappen wie im Album", new int[] {Project.DOORS, Project.PUSH}, new int[] {Project.PUSH, Project.TILES}, new int[] {Project.PUSH, Project.FADE}, Project.Text.TYPE, 5, 0, 0, EndingEffect.FADED, 2500),
+            new Theme("Dokumentation", "Sachlich, nur Blenden an neuen Abschnitten", new int[] {Project.FADE}, new int[] {Project.BLACK, Project.FADE}, new int[] {Project.CUT}, Project.Text.TYPE, 4, 0, 0, EndingEffect.BLACK, 2000),
+            new Theme("Reisetagebuch", "Umblättern und Aufklappen wie im Album", new int[] {Project.DOORS, Project.PUSH}, new int[] {Project.PUSH, Project.TILES}, new int[] {Project.PUSH, Project.FADE}, Project.Text.TYPE, 4, 0, 0, EndingEffect.FADED, 2500),
             new Theme("Geometrie", "Würfel, Kreise, Kacheln und Diagonalen", new int[] {Project.CUBE, Project.CIRCLE}, new int[] {Project.TILES, Project.DIAGONAL, Project.DOORS}, new int[] {Project.DIAGONAL, Project.CIRCLE, Project.STRIPES}, Project.Text.POP, 2, 7, 0, EndingEffect.IRIS, 1500),
             new Theme("Wirbelsturm", "Alles dreht sich", new int[] {Project.SWIRL, Project.SPIN_ZOOM}, new int[] {Project.SPIN, Project.ROLL, Project.TURN_IN}, new int[] {Project.SWIRL, Project.SPIN}, Project.Text.FLY, 1, 6, 0, EndingEffect.AWAY, 1500),
             new Theme("Albtraum", "Zerfliessen, Dunkelheit und Aussetzer", new int[] {Project.GLITCH, Project.BLACK}, new int[] {Project.MELT, Project.BLACK}, new int[] {Project.MELT, Project.GLITCH, Project.CUT}, Project.Text.GLITCH, 3, 4, 0, EndingEffect.GLITCH, 2000),
@@ -179,7 +179,11 @@ final class Theme {
             }
             at += clip.durationMs();
         }
-        for (Project.Text t : p.texts) if (t.themed) style(t);
+        for (Project.Text t : p.texts) if (t.themed) {
+            boolean typed = t.effect == Project.Text.TYPE;
+            style(t);
+            if (!typed) t.fit(p.durationMs() - t.atMs);
+        }
     }
 
 }

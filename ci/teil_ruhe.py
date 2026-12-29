@@ -107,3 +107,21 @@ tap_start(before_name); tap_start('Test'); check('Zweites Projekt wieder offen',
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
+
+# Schreibmaschine: die Buchstaben erscheinen nacheinander, und jeder ist im selben Moment zu hoeren (die Aufnahme selbst ist stumm)
+tap('Gestalten'); time.sleep(2); deselect()
+for _ in range(4): pull(-900)
+tap_tool('Text'); shell('input', 'text', 'Hallo%sdu'); time.sleep(1); tap('Übernehmen'); clear(); tap_start('Bewegung'); tap('Schreibmaschine')
+check('Schreibmaschine einstellbar', shows('Tipptempo: 5 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6); tap('Fertig')
+r = export('tippen')
+if r:
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', 'tippen.mp4', '-vf', 'fps=30,scale=640:360', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
+    white = (np.frombuffer(raw, np.uint8).reshape(-1, 360, 640, 3).min(3) > 235).sum((1, 2)).astype(float)
+    tone = np.abs(np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', 'tippen.mp4', '-vn', '-ac', '1', '-ar', '48000', '-af', 'highpass=f=1500', '-f', 's16le', '-'], capture_output=True).stdout, '<i2').astype(float))
+    level = tone[:len(tone) // 240 * 240].reshape(-1, 240).max(1) # je 5 ms
+    full = white.max() - white.min(); steps = [i / 30 for i in range(1, len(white)) if white[i] - white[i - 1] > full / 7 / 4 and i < white.argmax() + 2]
+    hits = [i / 200 for i in range(1, len(level)) if level[i] > 0.3 * level.max() and level[max(0, i - 12):i].max() < 0.6 * level[i]]
+    apart = [min((s - h for h in hits), key=abs) for s in steps] if hits else []
+    print('   Buchstaben bei', [round(s, 2) for s in steps], 'Anschlaege bei', [round(h, 2) for h in hits], 'Abstand', [round(a, 3) for a in apart], 'weiss', white[::6])
+    gaps = np.diff(steps); check('Buchstaben einzeln', 5 <= len(steps) <= 8 and steps[0] > 0.1); check('Unregelmaessig', len(gaps) > 3 and gaps.max() > 1.5 * gaps.min())
+    check('Anschlag zu jedem Buchstaben', len(apart) > 4 and max(abs(a) for a in apart) < 0.08); check('Tippen laut genug', r[3] > -45)

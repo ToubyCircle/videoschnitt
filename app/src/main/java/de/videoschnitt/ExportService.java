@@ -60,6 +60,7 @@ public class ExportService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         Pcm.init(this);
+        Lettering.init(this);
         if (STOP.equals(intent.getAction())) {
             state = IDLE;
             stopSelf();

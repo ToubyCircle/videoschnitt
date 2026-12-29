@@ -126,7 +126,8 @@ final class Project {
         static final String[] EFFECTS = {"Ohne", "Einblenden", "Schreibmaschine", "Aufspringen", "Durchfliegen", "Im Takt pulsieren", "Störbild",
             "Video im Text", "In den Buchstaben zoomen", "Aus dem Buchstaben zoomen"};
         static final int PLAIN = 0, FADE = 1, TYPE = 2, POP = 3, FLY = 4, PULSE = 5, GLITCH = 6, CUTOUT = 7, ZOOM_IN = 8, ZOOM_OUT = 9;
-        static final String[] FONTS = {"Normal", "Fett", "Schmal", "Mit Serifen", "Schreibmaschine", "Handschrift"};
+        static final String[] FONTS = {"Normal", "Fett", "Schmal", "Mit Serifen", "Schreibmaschine", "Handschrift", "Computer"};
+        static final int TYPEWRITER = 4;
         static final String[] COLOUR_NAMES = {"Weiss", "Schwarz", "Gelb", "Orange", "Rot", "Pink", "Blau", "Türkis", "Grün"};
         static final int[] COLOURS = {0xFFFFFF, 0x000000, 0xFFD23F, 0xFF8A1F, 0xE5322D, 0xFF4FA3, 0x2F6BFF, 0x35D0C0, 0x4CC552};
         String text = "";
@@ -135,12 +136,18 @@ final class Project {
         boolean themed = true, title;
         int effect = FADE, place, font, colour, size = 100, letter;
 
+        /** Schreibmaschine: Anschlaege je Sekunde und Lautstaerke des Tippens in Prozent. */
+        int pace = Typing.USUAL, clatter = 80;
+
+        /** Gibt der Schreibmaschine genug Zeit; most: so lang darf der Text hoechstens werden. */
+        void fit(long most) { if (effect == TYPE) durationMs = Math.max(300, Math.min(most, Math.max(2000, Typing.needed(text, pace)))); }
+
         /** Das Video ist nur in den Buchstaben zu sehen, die Farbe fuellt den Rest. */
         boolean cutout() { return effect >= CUTOUT; }
 
         JSONObject write() throws JSONException {
             return new JSONObject().put("text", text).put("at", atMs).put("length", durationMs).put("effect", effect).put("place", place)
-                    .put("font", font).put("colour", colour).put("size", size).put("letter", letter).put("themed", themed).put("title", title);
+                    .put("font", font).put("colour", colour).put("size", size).put("letter", letter).put("themed", themed).put("title", title).put("pace", pace).put("clatter", clatter);
         }
 
         static Text read(JSONObject o) throws JSONException {
@@ -149,6 +156,7 @@ final class Project {
             t.effect = o.optInt("effect"); t.place = o.optInt("place"); t.font = o.optInt("font");
             t.colour = Math.max(0, Math.min(COLOURS.length - 1, o.optInt("colour"))); t.size = o.optInt("size", 100); t.letter = o.optInt("letter");
             t.themed = o.optBoolean("themed"); t.title = o.optBoolean("title");
+            t.pace = o.optInt("pace", Typing.USUAL); t.clatter = o.optInt("clatter", 80);
             return t;
         }
     }
@@ -322,7 +330,15 @@ final class Project {
         JSONArray k = o.optJSONArray("marks");
         if (k != null) for (int i = 0; i < k.length(); i++) { JSONObject x = k.getJSONObject(i); p.marks.add(new Mark(x.getString("uri"), x.getLong("from"), x.getLong("to"), x.getBoolean("wanted"))); }
         JSONArray t = o.optJSONArray("texts"), n = o.optJSONArray("sounds");
-        if (t != null) for (int i = 0; i < t.length(); i++) p.texts.add(Text.read(t.getJSONObject(i)));
+        if (t != null) for (int i = 0; i < t.length(); i++) {
+            Text x = Text.read(t.getJSONObject(i));
+            // Bis Version 1.67 tippte die Schreibmaschine zu schnell und in beliebiger Schrift
+            if (x.effect == Text.TYPE && !t.getJSONObject(i).has("pace")) {
+                if (x.themed || x.font == 0) x.font = Text.TYPEWRITER;
+                x.fit(Math.max(x.durationMs, p.durationMs() - x.atMs));
+            }
+            p.texts.add(x);
+        }
         if (n != null) for (int i = 0; i < n.length(); i++) p.sounds.add(Sound.read(n.getJSONObject(i)));
         // Bis Version 1.5 gehoerte der Text zum Clip
         if (t == null) for (int i = 0; i < p.clips.size(); i++) {
