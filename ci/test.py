@@ -75,6 +75,8 @@ def clear():
 
 def choose(name):
     """Datei in der Android-Dateiauswahl antippen, notfalls ueber den Ordner Downloads."""
+    time.sleep(1)
+    if name.endswith('.mp4') and 'Galerie' in text(): tap('Dateien')
     time.sleep(4)
     if name not in text():
         photo('auswahl')

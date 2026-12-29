@@ -464,7 +464,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     /** Der grosse Knopf unten fuehrt immer zum naechsten sinnvollen Handgriff. */
     private void forward() {
-        if (project.material.isEmpty() && project.clips.isEmpty()) { goTo(TAKES); pick(PICK_VIDEO); }
+        if (project.material.isEmpty() && project.clips.isEmpty()) { goTo(TAKES); chooseVideos(); }
         else if (step == TAKES) goTo(CUT);
         else if (project.clips.isEmpty()) goTo(CUT);
         else if (step == EXPORT) askExport();
@@ -613,7 +613,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 move();
                 tool("Entfernen", R.drawable.i_trash, this::removeRecording);
             } else if (some) {
-                tool("Video dazu", R.drawable.i_video, () -> pick(PICK_VIDEO));
+                tool("Video dazu", R.drawable.i_video, () -> chooseVideos());
                 tool("Markieren", R.drawable.i_mark, () -> { markFrom = position; refresh(); });
                 tool("Format", R.drawable.i_format, this::askFormat);
             }
@@ -1071,6 +1071,30 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Dateien ----------
 
+    /** Galerie mit Vorschau oder Dateien, etwa von der Speicherkarte. */
+    private void chooseVideos() {
+        pause();
+        LinearLayout box = column();
+        box.setPadding(dp(14), dp(8), dp(14), 0);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Videos auswählen").setView(box).setNegativeButton("Abbrechen", null).create();
+        String[][] ways = {{"Galerie", "Mit Vorschau. Tippe alle gewünschten Videos an, langes Drücken spielt eines ab."}, {"Dateien", "Zum Beispiel von der SD-Karte. Für mehrere Videos das erste lange drücken."}};
+        for (int i = 0; i < ways.length; i++) {
+            boolean gallery = i == 0;
+            Button b = button("", v -> { d.dismiss(); if (gallery) gallery(); else pick(PICK_VIDEO); });
+            b.setText(twoLines(ways[i][0], ways[i][1]));
+            b.setContentDescription(ways[i][0]);
+            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            box.addView(b);
+        }
+        d.show();
+    }
+
+    /** Die Bildauswahl von Android; wo es sie nicht gibt, die Dateiauswahl. Mehr als 100 auf einmal erlaubt Android nicht. */
+    private void gallery() {
+        Intent i = new Intent("android.provider.action.PICK_IMAGES").setType("video/*").putExtra("android.provider.extra.PICK_IMAGES_MAX", 100);
+        try { startActivityForResult(i, PICK_VIDEO); } catch (ActivityNotFoundException | SecurityException e) { pick(PICK_VIDEO); }
+    }
+
     private void pick(int what) {
         pause();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what == PICK_VIDEO ? "video/*" : "audio/*")
@@ -1107,6 +1131,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }, () -> {
             if (bad[0] > 0) toast(bad[0] == 1 ? "Eine Datei konnte nicht gelesen werden" : bad[0] + " Dateien konnten nicht gelesen werden");
             if (added.isEmpty()) return;
+            Log.i("videoschnitt", "Aufnahmen gelesen: " + added.size());
             int steady = 0;
             markFrom = -1;
             for (Project.Clip c : added) {

@@ -7,6 +7,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 ## Was die App kann
 
 - **Clips:** kürzen (Griffe an der Zeitleiste), teilen, kopieren, verschieben, löschen; jeder Schritt lässt sich rückgängig machen
+- **Aufnahmen holen:** mehrere Videos auf einmal aus der Galerie mit Vorschau oder aus Dateien, etwa von der SD-Karte
 - **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend. Von jedem Projekt lassen sich Versionen anlegen und wechseln, und es lässt sich mit allen Versionen, Aufnahmen und Liedern in eine einzige Datei (`.gyrocut`) speichern und auf einem anderen Gerät öffnen
 - **Spuren:** Text, Musik und weitere Töne liegen auf eigenen Spuren und lassen sich dort verschieben und kürzen. Der Originalton eines Clips lässt sich ablösen
 - **Texteffekte:** Schreibmaschine mit unregelmässigem Anschlag und passendem Tippgeräusch (Tempo und Lautstärke einstellbar, mit Glocke und Wagenrücklauf bei neuer Zeile), Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
