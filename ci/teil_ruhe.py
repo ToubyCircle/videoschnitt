@@ -129,7 +129,7 @@ tap('Schnitt'); check('Schnitt aus der Datei', shows('/ 0:05,0', 30)); check('Vo
 tap_start('Test'); tap('Versionen'); tap_start('Version 1'); check('Version 1 aus der Datei', shows('/ 0:04,5', 30)); time.sleep(4)
 
 # Galerie: mehrere Videos auf einmal, mit Vorschaubildern
-pull(-500); time.sleep(1); place = where(); print('   Stelle', place)
+pull(500); time.sleep(1); place = where(); print('   Stelle', place)
 tap_start('Test'); tap('Neues Projekt'); tap('Übernehmen'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(4)
 tap('Videos auswählen'); photo('35-wege'); layout(); tap('Galerie'); time.sleep(8); photo('35-galerie'); layout()
 found = [b for t, b in screen() if re.search(r'(?i)video|media', t) and 150 < b[2] - b[0] < 700 and b[3] - b[1] > 150][:2]; print('   Kacheln', found)
