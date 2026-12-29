@@ -23,10 +23,14 @@ final class Pcm {
     private RandomAccessFile out;
     private int channels, rate;
 
-    static void init(Context c) { File f = new File(c.getCacheDir(), "lieder"); f.mkdirs(); root = f; keys = new File(c.getCacheDir(), "tippen"); }
+    static void init(Context c) { File f = new File(c.getCacheDir(), "lieder"); f.mkdirs(); root = f; keys = new File(c.getCacheDir(), "tippen");
+        if (Typing.loaded()) return;
+        try (java.io.InputStream in = c.getAssets().open("tippen.pcm")) { Typing.load(in); }
+        catch (java.io.IOException e) { android.util.Log.w("videoschnitt", "Tippgeraeusche", e); }
+    }
 
     /** Tondatei zum Tippen dieses Textes oder null. */
-    static File typing(Project.Text t) { return keys == null ? null : Typing.file(keys, t.text, t.pace, t.durationMs); }
+    static File typing(Project.Text t) { return keys == null ? null : Typing.file(keys, t.text, t.pace, t.durationMs, t.machine); }
 
     private static File file(String uri) { return new File(root, UUID.nameUUIDFromBytes(uri.getBytes(StandardCharsets.UTF_8)) + ".wav"); }
 

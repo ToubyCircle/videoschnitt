@@ -63,5 +63,6 @@ Alle 31 Stücke sind eigens für diese App komponiert und werden vollständig vo
 
 - [telemetry-parser](https://github.com/AdrianEddy/telemetry-parser) von AdrianEddy (MIT oder Apache 2.0): Aufbau der Lagedaten von DJI und GoPro
 - [lens_profiles](https://github.com/gyroflow/lens_profiles) des Gyroflow-Projekts (CC0): Objektivprofile, zusammengefasst mit `tools/objektive.py`
+- Tippgeräusche, alle CC0, in Einzelanschläge zerlegt von [SoundType](https://github.com/M3RCU3Y/SoundType): [Leipziger Schreibmaschine](https://freesound.org/people/Garuda1982/sounds/608136/) von Garuda1982, [Royal Quiet De Luxe](https://freesound.org/people/videog/sounds/240839/) von videog, [Hermes Precisa 305](https://bigsoundbank.com/typewriter-5-s2838.html) von Joseph Sardin
 - [Special Elite](https://github.com/google/fonts/tree/main/apache/specialelite) von Brian J. Bonislawsky, Astigmatic (Apache 2.0): Schreibmaschinenschrift
 - [Media3](https://github.com/androidx/media) (Apache 2.0): Vorschau und Export

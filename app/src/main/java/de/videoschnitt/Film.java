@@ -73,7 +73,7 @@ final class Film {
         List<EditedMediaItemSequence> tracks = new ArrayList<>();
         List<Project.Sound> heard = new ArrayList<>(p.sounds);
         if (p.music != null) heard.add(p.music);
-        if (!whole) heard.addAll(typing(p, false));
+        if (!whole) heard.addAll(typing(p));
         // Der Export rechnet den Ton getrennt, siehe audio()
         tracks.add(new EditedMediaItemSequence.Builder(export ? Collections.singleton(C.TRACK_TYPE_VIDEO) : new HashSet<>(Arrays.asList(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))).addItems(videos).build());
         if (!export) addSounds(tracks, heard, at, fade, false);
@@ -107,13 +107,13 @@ final class Film {
         if (any) { if (gap > 0) own.addGap(gap * 1000); tracks.add(own.build()); }
         List<Project.Sound> heard = new ArrayList<>(p.sounds);
         if (p.music != null) heard.add(p.music);
-        heard.addAll(typing(p, true));
+        heard.addAll(typing(p));
         addSounds(tracks, heard, film, fade, true);
         return tracks.isEmpty() ? null : new Composition.Builder(tracks).build();
     }
 
     /** Das Tippen zu allen Texten mit Schreibmaschine. */
-    private static List<Project.Sound> typing(Project p, boolean export) {
+    private static List<Project.Sound> typing(Project p) {
         List<Project.Sound> out = new ArrayList<>();
         for (Project.Text t : p.texts) {
             if (t.effect != Project.Text.TYPE || t.clatter <= 0 || t.text.trim().isEmpty()) continue;
@@ -123,8 +123,7 @@ final class Film {
             s.uri = Uri.fromFile(f).toString();
             s.name = "Tippen";
             s.sourceMs = Typing.lengthMs(f);
-            // Die Stille am Anfang gleicht aus, was der Encoder nach hinten schiebt
-            s.startMs = Typing.LEAD + (export ? ENCODER : 0);
+            s.startMs = Typing.LEAD;
             s.atMs = t.atMs;
             s.durationMs = Math.min(t.durationMs, s.sourceMs - s.startMs);
             s.volume = t.clatter;

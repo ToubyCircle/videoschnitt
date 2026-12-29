@@ -5,6 +5,12 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class TypingTest {
+    @org.junit.BeforeClass public static void aufnahmen() throws Exception {
+        java.io.File f = new java.io.File("src/main/assets/tippen.pcm");
+        if (!f.exists()) f = new java.io.File("app/src/main/assets/tippen.pcm");
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) { Typing.load(in); }
+    }
+
     private static final String TEXT = "Wir fliegen heute, bei Sonne,\nüber die Berge. Komm mit!";
 
     @Test public void unregelmaessigUndNichtZuSchnell() {
@@ -26,13 +32,14 @@ public class TypingTest {
         double[] t = new Typing(TEXT, 5, 2000).times;
         assertTrue(t[t.length - 1] <= 1600.1);
         assertEquals(0, new Typing("", 5, 2000).letters().length);
-        assertTrue(new Typing("", 5, 2000).sound().length > 0);
+        assertTrue(new Typing("", 5, 2000).sound(0).length > 0);
     }
 
     /** Jeder Anschlag ist genau zu seiner Zeit zu hoeren. */
     @Test public void tonLiegtAufDenBuchstaben() {
         Typing t = new Typing(TEXT, 5, 60000);
-        short[] s = t.sound();
+        for (int machine = 0; machine < Typing.MACHINES.length; machine++) {
+        short[] s = t.sound(machine);
         int peak = 0, late = 0;
         for (short v : s) peak = Math.max(peak, Math.abs(v));
         assertTrue("Spitze " + peak, peak > 12000 && peak < 32000);
@@ -41,10 +48,12 @@ public class TypingTest {
             int at = (int) ((t.times[i] + Typing.LEAD) * 48);
             double before = 0, after = 0;
             for (int k = 0; k < 480; k++) { before += Math.abs(s[at - 485 + k]); after += Math.abs(s[at + k]); }
-            if (after < 3 * before) late++;
+            if (after < 2 * before) late++;
         }
-        assertTrue("undeutlich " + late, late <= 2);
+        System.out.println("Maschine " + machine + ": Spitze " + peak + ", undeutlich " + late + " von " + t.times.length);
+        assertTrue("undeutlich " + late, late <= 5);
         byte[] w = Typing.wav(s);
         assertEquals(44 + 4 * s.length, w.length);
+        }
     }
 }

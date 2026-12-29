@@ -4,6 +4,7 @@ import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -73,84 +74,87 @@ final class Typing {
 
     // ---------- Klang ----------
 
-    /** Ein abklingender Ton; weit weg vom reinen Sinus, weil viele davon zusammen das Blech ergeben. */
-    private static void ring(float[] mix, double atMs, double hz, double decayMs, double gain, Random r) {
-        int from = (int) (atMs * RATE / 1000), n = (int) (decayMs * 7 * RATE / 1000);
-        double phase = r.nextDouble() * 2 * Math.PI, step = 2 * Math.PI * hz / RATE, fall = Math.exp(-1000 / (decayMs * RATE)), level = gain;
-        for (int i = 0; i < n && from + i < mix.length; i++) {
-            if (from + i >= 0) mix[from + i] += (float) (level * Math.min(1, i / 24.0) * Math.sin(phase + step * i));
-            level *= fall;
+    /** Echte Maschinen: Leipziger Buero-, Royal Reise- und Hermes Schreibmaschine. */
+    static final String[] MACHINES = {"Büromaschine", "Reisemaschine", "Leichter Anschlag"};
+    // Aufnahmen: je Maschine 16 Anschlaege, dann Leertaste und Glocke der Hermes; der Schlag liegt jeweils ONSET ms nach dem Anfang
+    private static final int KEYS = 16, KEY = 190, BAR = MACHINES.length * KEYS * KEY, SPACE = 300, BELL = 1130, ONSET = 10;
+    private static volatile float[] tape;
+
+    /** Liest die Aufnahmen: 16 Bit, ein Kanal, 48 kHz, alle hintereinander. */
+    static void load(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+        byte[] part = new byte[65536];
+        for (int n; (n = in.read(part)) > 0; ) all.write(part, 0, n);
+        ByteBuffer b = ByteBuffer.wrap(all.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
+        float[] out = new float[b.remaining() / 2];
+        if (out.length != (BAR + SPACE + BELL) * RATE / 1000) throw new IOException("Tippgeraeusche unvollstaendig");
+        for (int i = 0; i < out.length; i++) out[i] = b.getShort() / 32768f;
+        tape = out;
+    }
+
+    static boolean loaded() { return tape != null; }
+
+    /**
+     * Mischt ein Stueck der Aufnahme dazu, sein Schlag trifft atMs.
+     * @param firstMs Beginn auf dem Band, @param ms Laenge, @param speed ueber 1 hoeher und kuerzer, @param dull 0 hell bis 1 dumpf
+     */
+    private static void play(float[] mix, double atMs, int firstMs, int ms, double speed, double gain, double dull) {
+        float[] from = tape;
+        int first = firstMs * RATE / 1000, n = (int) (ms * RATE / 1000 / speed), start = (int) Math.round((atMs - ONSET / speed) * RATE / 1000), fade = Math.min(n / 3, 240);
+        double low = 0, a = 1 - 0.82 * dull;
+        for (int i = 0; i < n; i++) {
+            double x = i * speed;
+            int k = first + (int) x;
+            if (k + 1 >= from.length) break;
+            double v = from[k] + (from[k + 1] - from[k]) * (x - (int) x);
+            low += a * (v - low);
+            int to = start + i;
+            if (to >= 0 && to < mix.length) mix[to] += (float) (gain * low * Math.min(1, (n - i) / (double) fade));
         }
     }
 
-    /** Ein Rauschstoss, nach unten und oben begrenzt. */
-    private static void burst(float[] mix, double atMs, double low, double high, double decayMs, double gain, Random r) {
-        int from = (int) (atMs * RATE / 1000), n = (int) (decayMs * 7 * RATE / 1000);
-        double a = 1 - Math.exp(-2 * Math.PI * high / RATE), b = 1 - Math.exp(-2 * Math.PI * low / RATE), fall = Math.exp(-1000 / (decayMs * RATE)), level = gain, x = 0, y = 0, z = 0;
-        for (int i = 0; i < n && from + i < mix.length; i++) {
-            x += a * (2 * r.nextDouble() - 1 - x);
-            y += a * (x - y);
-            z += b * (y - z);
-            if (from + i >= 0) mix[from + i] += (float) (level * Math.min(1, i / 12.0) * (y - z));
-            level *= fall;
-        }
-    }
-
-    /** Taste, Typenhebel auf Papier und Walze, danach faellt der Hebel zurueck und der Wagen rueckt weiter. */
-    private static void strike(float[] mix, double at, boolean space, Random r) {
-        double pitch = 0.92 + 0.16 * r.nextDouble(), hard = (space ? 0.62 : 0.8) + 0.3 * r.nextDouble();
-        burst(mix, at - 16 - 6 * r.nextDouble(), 900, 5000, 3, 0.22 * hard, r); // Finger auf der Taste
-        if (space) {
-            burst(mix, at, 150, 1400, 9, 1.5 * hard, r);
-            ring(mix, at, 145 * pitch, 26, 0.4 * hard, r);
-            ring(mix, at, 310 * pitch, 14, 0.2 * hard, r);
-        } else {
-            burst(mix, at, 1500, 9000, 3.4, 2.7 * hard, r);
-            burst(mix, at + 0.6, 350, 2600, 9, 1.5 * hard, r);
-            ring(mix, at, 175 * pitch, 18, 0.36 * hard, r);
-            ring(mix, at, 415 * pitch, 13, 0.24 * hard, r);
-            double[] steel = {1240, 2130, 3370, 4710, 6050};
-            for (int k = 0; k < steel.length; k++) ring(mix, at + 0.3, steel[k] * pitch * (0.98 + 0.04 * r.nextDouble()), 11 - k, 0.17 * hard / (1 + 0.35 * k), r);
-        }
-        double back = at + 42 + 26 * r.nextDouble();
-        burst(mix, back, 1100, 6000, 4, 0.5 * hard, r);
-        ring(mix, back, 890 * pitch, 8, 0.07 * hard, r);
-        burst(mix, back + 11 + 5 * r.nextDouble(), 700, 3500, 3, 0.28 * hard, r);
-    }
-
-    /** Glocke, dann ratscht der Wagen zurueck und schlaegt an. */
-    private static void wind(float[] mix, double at, double untilMs, Random r) {
-        double[][] bell = {{2093, 330, 0.17}, {4220, 210, 0.075}, {6310, 120, 0.04}, {2101, 300, 0.08}};
-        for (double[] b : bell) ring(mix, at, b[0], b[1], b[2], r);
-        double from = at + 0.22 * untilMs, to = at + 0.78 * untilMs;
+    /** Glocke, dann ratscht der Wagen zurueck und schlaegt an; das Ratschen sind die Rastklicke der echten Maschine. */
+    private static void wind(float[] mix, double at, double untilMs, int machine, Random r) {
+        play(mix, at, BAR + SPACE, BELL, 1, 0.75, 0);
+        double from = at + 0.24 * untilMs, to = at + 0.8 * untilMs;
         for (double t = from; t < to; ) {
             double x = (t - from) / Math.max(1, to - from);
-            burst(mix, t, 1300, 6500, 2.6, 0.42 + 0.25 * x, r);
-            t += (17 - 7 * Math.sin(Math.PI * x)) * (0.93 + 0.14 * r.nextDouble());
+            play(mix, t, (machine * KEYS + r.nextInt(KEYS)) * KEY, 26, 1.15 + 0.25 * r.nextDouble(), (0.13 + 0.1 * x) * (0.75 + 0.5 * r.nextDouble()), 0.45);
+            t += (21 - 8 * Math.sin(Math.PI * x)) * (0.85 + 0.3 * r.nextDouble());
         }
-        burst(mix, to, 120, 1800, 14, 1.9, r);
-        ring(mix, to, 128, 34, 0.5, r);
-        ring(mix, to, 760, 18, 0.12, r);
+        play(mix, to, BAR, SPACE, 0.72, 1.1, 0.35);
     }
 
     /** Der Ton zum ganzen Text, beide Kanaele gleich, 16 Bit; beginnt mit LEAD ms Stille. */
-    short[] sound() {
+    short[] sound(int machine) {
         double last = times.length == 0 ? 0 : times[times.length - 1];
-        float[] mix = new float[(int) ((LEAD + last + 900) * RATE / 1000)];
+        float[] mix = new float[(int) ((LEAD + last + 1300) * RATE / 1000)];
         Random r = new Random(text.hashCode());
+        int before = -1, earlier = -1;
         for (int i = 0; i < times.length; i++) {
             char c = text.charAt(i);
-            double at = LEAD + times[i];
-            if (c == '\n') wind(mix, at, i + 1 < times.length ? times[i + 1] - times[i] : 700, r);
-            else strike(mix, at, Character.isWhitespace(c), r);
+            double at = LEAD + times[i], gap = i == 0 ? 400 : times[i] - times[i - 1];
+            // Nach einer Pause faellt der Finger kraeftiger, im schnellen Lauf leichter
+            double hard = Math.min(1, 0.62 + gap / 900) * (0.8 + 0.4 * r.nextDouble()), speed = 0.97 + 0.06 * r.nextDouble();
+            if (c == '\n') wind(mix, at, i + 1 < times.length ? times[i + 1] - times[i] : 700, machine, r);
+            else if (Character.isWhitespace(c)) play(mix, at, BAR, SPACE, speed, 0.85 * hard, 0.1);
+            else {
+                int key;
+                do key = r.nextInt(KEYS); while (key == before || key == earlier);
+                earlier = before;
+                before = key;
+                play(mix, at, (machine * KEYS + key) * KEY, KEY, speed, hard, 0.55 * (1 - hard) + 0.1);
+                // Walze und Gehaeuse: der dumpfe Teil, der den Einzelaufnahmen fehlt
+                play(mix, at, BAR, 120, 1.12 * speed, 0.5 * hard, 0.85);
+            }
         }
-        // Ein wenig Raum, damit es nicht trocken klebt
-        int[] walls = {(int) (0.011 * RATE), (int) (0.0187 * RATE), (int) (0.0293 * RATE)};
+        // Ein Hauch Raum
+        int[] walls = {(int) (0.0071 * RATE), (int) (0.0163 * RATE), (int) (0.0277 * RATE)};
         float[] wet = mix.clone();
-        for (int w = 0; w < walls.length; w++) for (int i = walls[w]; i < mix.length; i++) wet[i] += mix[i - walls[w]] * (0.13f - 0.035f * w);
+        for (int w = 0; w < walls.length; w++) for (int i = walls[w]; i < mix.length; i++) wet[i] += mix[i - walls[w]] * (0.07f - 0.018f * w);
         short[] out = new short[wet.length];
         // Spitzen weich begrenzen
-        for (int i = 0; i < out.length; i++) out[i] = (short) Math.round(30000 * Math.tanh(1.1 * wet[i]));
+        for (int i = 0; i < out.length; i++) out[i] = (short) Math.round(31000 * Math.tanh(1.35 * wet[i]));
         return out;
     }
 
@@ -166,12 +170,13 @@ final class Typing {
     }
 
     /** Legt den Ton ab, falls es ihn noch nicht gibt; null, wenn das nicht geht. */
-    static synchronized File file(File folder, String text, int pace, long durationMs) {
+    static synchronized File file(File folder, String text, int pace, long durationMs, int machine) {
+        if (!loaded()) return null;
         folder.mkdirs();
-        File out = new File(folder, java.util.UUID.nameUUIDFromBytes(("1|" + pace + "|" + durationMs + "|" + text).getBytes(StandardCharsets.UTF_8)) + ".wav");
+        File out = new File(folder, java.util.UUID.nameUUIDFromBytes(("3|" + machine + "|" + pace + "|" + durationMs + "|" + text).getBytes(StandardCharsets.UTF_8)) + ".wav");
         if (out.length() > 44) { out.setLastModified(System.currentTimeMillis()); return out; }
         File part = new File(out.getPath() + ".neu");
-        try (OutputStream o = new BufferedOutputStream(new FileOutputStream(part))) { o.write(wav(new Typing(text, pace, durationMs).sound())); }
+        try (OutputStream o = new BufferedOutputStream(new FileOutputStream(part))) { o.write(wav(new Typing(text, pace, durationMs).sound(machine))); }
         catch (IOException e) { part.delete(); return null; }
         if (!part.renameTo(out)) return null;
         // Beim Ausprobieren entstehen viele, die aeltesten gehen wieder

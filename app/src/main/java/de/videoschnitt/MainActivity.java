@@ -1632,7 +1632,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (picked instanceof Project.Text) {
             Project.Text t = (Project.Text) picked;
             kit().edit().putInt("text.theme", t.themed ? 1 : 0).putInt("text.bewegung", t.effect).putInt("text.schrift", t.font).putInt("text.farbe", t.colour)
-                    .putInt("text.groesse", t.size).putInt("text.platz", t.place).putInt("text.tempo", t.pace).putInt("text.klang", t.clatter)
+                    .putInt("text.groesse", t.size).putInt("text.platz", t.place).putInt("text.tempo", t.pace).putInt("text.klang", t.clatter).putInt("text.maschine", t.machine)
                     .putInt("text.dauer", t.effect == Project.Text.TYPE ? kept("text.dauer", 3000) : (int) t.durationMs).apply();
         } else if (picked instanceof Project.Sound && picked != project.music) {
             Project.Sound x = (Project.Sound) picked;
@@ -1737,6 +1737,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             t.durationMs = Math.min(kept("text.dauer", 3000), project.durationMs() - t.atMs);
             t.pace = kept("text.tempo", t.pace);
             t.clatter = kept("text.klang", t.clatter);
+            t.machine = Math.max(0, Math.min(Typing.MACHINES.length - 1, kept("text.maschine", 0)));
             t.fit(project.durationMs() - t.atMs);
             project.texts.add(t);
             picked = t;
@@ -1792,6 +1793,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (t.effect == Project.Text.TYPE) {
             dial("Tipptempo", Typing.SLOWEST, Typing.FASTEST, 1, t.pace, v -> v + " Anschläge pro Sekunde", v -> { t.pace = v; t.fit(shown.durationMs() - t.atMs); replay(t); });
             dial("Tippgeräusch", 0, 100, 10, t.clatter, v -> v == 0 ? "aus" : v + " %", v -> { t.clatter = v; replay(t); });
+            if (t.clatter > 0) pickOne("Maschine", Typing.MACHINES, t.machine, i -> { t.machine = i; replay(t); });
         }
         if (t.effect == Project.Text.ZOOM_IN || t.effect == Project.Text.ZOOM_OUT) {
             List<String> letters = new ArrayList<>();

@@ -137,7 +137,7 @@ final class Project {
         int effect = FADE, place, font, colour, size = 100, letter;
 
         /** Schreibmaschine: Anschlaege je Sekunde und Lautstaerke des Tippens in Prozent. */
-        int pace = Typing.USUAL, clatter = 80;
+        int pace = Typing.USUAL, clatter = 80, machine;
 
         /** Gibt der Schreibmaschine genug Zeit; most: so lang darf der Text hoechstens werden. */
         void fit(long most) { if (effect == TYPE) durationMs = Math.max(300, Math.min(most, Math.max(2000, Typing.needed(text, pace)))); }
@@ -147,7 +147,7 @@ final class Project {
 
         JSONObject write() throws JSONException {
             return new JSONObject().put("text", text).put("at", atMs).put("length", durationMs).put("effect", effect).put("place", place)
-                    .put("font", font).put("colour", colour).put("size", size).put("letter", letter).put("themed", themed).put("title", title).put("pace", pace).put("clatter", clatter);
+                    .put("font", font).put("colour", colour).put("size", size).put("letter", letter).put("themed", themed).put("title", title).put("pace", pace).put("clatter", clatter).put("machine", machine);
         }
 
         static Text read(JSONObject o) throws JSONException {
@@ -157,6 +157,7 @@ final class Project {
             t.colour = Math.max(0, Math.min(COLOURS.length - 1, o.optInt("colour"))); t.size = o.optInt("size", 100); t.letter = o.optInt("letter");
             t.themed = o.optBoolean("themed"); t.title = o.optBoolean("title");
             t.pace = o.optInt("pace", Typing.USUAL); t.clatter = o.optInt("clatter", 80);
+            t.machine = Math.max(0, Math.min(Typing.MACHINES.length - 1, o.optInt("machine", 0)));
             return t;
         }
     }
