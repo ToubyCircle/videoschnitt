@@ -252,6 +252,7 @@ def export(name, fps='60 fps', nachweis=None):
     if not ok or any('Versuch' in n for n in notes): print('   Export stockte:'); [print('     ', n[:300]) for n in notes[:90]]
     check(name + ': Export fertig', ok)
     time.sleep(2); photo(name + '-fertig')
+    check(name + ': Nur einmal fertig', not ok or sum('Export fertig' in l for l in log()) == 1)
     check(name + ': Meldung', shows('Dein Film ist fertig'))
     if nachweis: check('Musiknachweis', shows(nachweis) and shows('Musiknachweis kopieren')); layout(); tap('Musiknachweis kopieren')
     tap('Schliessen')
@@ -260,6 +261,8 @@ def export(name, fps='60 fps', nachweis=None):
     adb('pull', '/sdcard/Movies/Gyrocut/' + file, name + '.mp4', timeout=120)
     info = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', name + '.mp4'], capture_output=True, text=True).stdout)
     video = [s for s in info['streams'] if s['codec_type'] == 'video'][0]
+    broken = [l for l in subprocess.run(['ffmpeg', '-v', 'error', '-i', name + '.mp4', '-f', 'null', '-'], capture_output=True, text=True).stderr.split('\n') if re.search('Invalid|corrupt|exceeds|Error', l)]
+    check(name + ': Datei unbeschaedigt', not broken); print(*broken[:3], sep='\n') if broken else None
     vol = subprocess.run(['ffmpeg', '-i', name + '.mp4', '-af', 'volumedetect', '-vn', '-f', 'null', '-'], capture_output=True, text=True).stderr
     vol = float((re.search(r'mean_volume: (-?[\d.]+)', vol) or [0, '-99'])[1])
     # Breite und Hoehe, wie der Film zu sehen ist

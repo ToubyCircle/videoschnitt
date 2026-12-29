@@ -114,7 +114,13 @@ public class ExportService extends Service {
         else step(new Transformer.Builder(this).setAudioMimeType(MimeTypes.AUDIO_AAC), () -> Film.audio(p, loud), sound, 0, 4, film);
     }
 
-    private int from, to;
+    private int from, to, turn;
+
+    /** Nur im automatischen Test: Der erste Durchgang gilt dann als gescheitert. Setzen laesst es sich nur ueber adb. */
+    private static boolean stumble() {
+        try (java.util.Scanner s = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.gyrocut.stolpern"}).getInputStream(), "UTF-8")) { return s.hasNext(); }
+        catch (IOException e) { return false; }
+    }
 
     /** Ein Durchgang des Transformers; low bis high ist sein Anteil am Fortschritt. */
     private void step(Transformer.Builder builder, java.util.function.Supplier<Composition> film, File target, int low, int high, Runnable done) {
@@ -123,19 +129,28 @@ public class ExportService extends Service {
                 new androidx.media3.transformer.DefaultDecoderFactory.Builder(this).build(), androidx.media3.common.util.Clock.DEFAULT,
                 Film.sources(this), new androidx.media3.datasource.DataSourceBitmapLoader(this)));
         transformer = builder.build();
+        // Der Builder gibt seine Zuhoerer an jeden weiteren Transformer weiter. Ohne diese Nummer meldete sich nach einem zweiten
+        // Versuch auch der erste fertig, und zwei Vorgaenge schrieben zugleich in dieselbe Datei
+        int mine = ++turn;
         transformer.addListener(new Transformer.Listener() {
             @Override public void onCompleted(Composition composition, ExportResult r) {
-                if (gone || state != RUNNING) return;
+                if (gone || state != RUNNING || mine != turn) return;
+                if (tries == 0 && stumble()) { again("Test"); return; }
+                turn++;
                 handler.removeCallbacksAndMessages(null);
                 done.run();
             }
             @Override public void onError(Composition composition, ExportResult r, ExportException e) {
                 // Decoder und Encoder fallen gelegentlich aus, ohne dass am Film etwas falsch waere
-                if (gone || state != RUNNING) return;
+                if (gone || state != RUNNING || mine != turn) return;
                 int code = e.errorCode;
                 boolean codec = code == ExportException.ERROR_CODE_MUXING_TIMEOUT || code >= 3000 && code < 5000;
-                if (!codec || ++tries > 2) { fail(e); return; }
-                Log.w("videoschnitt", "Neuer Versuch " + tries + " nach " + e.getErrorCodeName());
+                if (!codec || tries >= 2) { fail(e); return; }
+                again(e.getErrorCodeName());
+            }
+            private void again(String why) {
+                turn++;
+                Log.w("videoschnitt", "Neuer Versuch " + ++tries + " nach " + why);
                 handler.removeCallbacksAndMessages(null);
                 handler.postDelayed(() -> {
                     if (gone || state != RUNNING) return;

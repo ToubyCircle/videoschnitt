@@ -23,7 +23,10 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     b = [b for t, b in screen() if t == 'Schnitttempo'][0]; y = str((b[1] + b[3]) // 2); shell('input', 'tap', str(b[0] + 50 + (b[2] - b[0] - 100) // 3), y); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith(('Länge', 'Schnitte'))]); tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
     stellen = [(p.split('@')[0], *[int(v) / 1000 for v in p.split('@')[1].split('-')]) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
     start = [int(re.search(r'uebersprungen (\d+)', l)[1]) for l in log() if 'Ton ab' in l][-1] / 1000
+    # Beim ersten Film scheitert ein Durchgang mit Absicht: Der zweite Versuch muss denselben sauberen Film ergeben
+    if not nr: shell('setprop', 'debug.gyrocut.stolpern', '1')
     r = export('ton' + str(nr))
+    if not nr: check('Zweiter Versuch', any('Neuer Versuch 1 nach Test' in l for l in log())); shell('setprop', 'debug.gyrocut.stolpern', '""')
     if not r: continue
     film, song = sound(f'ton{nr}.mp4', 0.5, 4), sound('ci/' + name, start, 5)
     fit = np.correlate(song, film, 'valid'); best = int(fit.argmax()); shift = 500 - best * 1000 / RATE
