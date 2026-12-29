@@ -97,7 +97,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private boolean thenBeat;
     private final Button[] steps = new Button[4];
     private TextView hint;
-    /** Vorschau auf dem ganzen Bildschirm, nur im Reiter Export. */
+    /** Vorschau auf dem ganzen Bildschirm. */
     private boolean full;
     private LinearLayout head, fullBar;
     private TextView fullTime;
@@ -667,7 +667,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool("Format", R.drawable.i_format, this::askFormat);
             if (credited()) tool("Musiknachweis", R.drawable.i_credit, this::showCredit);
         }
-        grow.setVisibility(step == EXPORT && some ? View.VISIBLE : View.GONE);
+        grow.setVisibility(some ? View.VISIBLE : View.GONE);
         toolScroll.setVisibility(settings || tools.getChildCount() == 0 ? View.GONE : View.VISIBLE);
     }
 

@@ -30,7 +30,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 - **Kameradaten:** Erkennt bei DJI und GoPro, ob die Kamera schon stabilisiert hat, bei GoPro auch den entzerrten Linear-Modus
 - **Ganzes Kamerabild:** Bei den Aufnahmen ist immer auch der Rand zu sehen, der im Film wegfällt
 - **Punkt festhalten (Point of Interest):** An beliebig vielen Stellen im Bild antippen, was ruhig stehen soll. Die App verfolgt den Punkt mit Bild und Bewegungsdaten und hält ihn am Ort oder in der Bildmitte. Für jeden Punkt lässt sich einstellen, wie sanft oder abrupt das Bild dorthin schwenkt und wie lange er gilt; loslassen geht auch an jeder späteren Stelle
-- **Formate**, schon bei den Aufnahmen gewählt, damit die Stabilisierung das grösste Bild nutzt: 16:9, 9:16, 1:1, 4:3, 4:5 und 21:9; Export von 720p bis 4K mit 30 oder 60 fps nach `Movies/Gyrocut`. Vorher lässt sich der Film im Vollbild ansehen
+- **Formate**, schon bei den Aufnahmen gewählt, damit die Stabilisierung das grösste Bild nutzt: 16:9, 9:16, 1:1, 4:3, 4:5 und 21:9; Export von 720p bis 4K mit 30 oder 60 fps nach `Movies/Gyrocut`. Die Vorschau lässt sich in jedem Schritt auf den ganzen Bildschirm vergrössern
 
 ## Grenzen
 

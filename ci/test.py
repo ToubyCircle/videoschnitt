@@ -205,6 +205,14 @@ def winding(name):
         seen.append(where())
     print('   Spulen', b, seen); check('Spulen ' + name, bool(b) and seen[0] > seen[1] > 0); photo('34-spulen')
 
+def enlarge(name, stays):
+    """Vollbild und zurueck; stays: Text, der danach wieder da sein muss."""
+    tap('Vollbild'); time.sleep(3)
+    if 'Got it' in text(): tap('Got it'); time.sleep(1)
+    seen = screen(); box = [b for t, b in seen if t == 'Bild']; small = min(int(v) for v in shell('wm', 'size').split()[-1].split('x')); photo('36-' + name)
+    big = bool(box) and min(box[0][2] - box[0][0], box[0][3] - box[0][1]) > 0.9 * small
+    tap('Vollbild beenden'); time.sleep(3); back = shows(stays); print('   Gross', name, box, back); check('Vollbild ' + name, big and back)
+
 def fullscreen(name, wide):
     """Vollbild im Reiter Export: gross, abspielbar, und zurueck."""
     tap('Vollbild'); time.sleep(3)

@@ -28,7 +28,7 @@ check('Aufnahme da', shows('Video dazu', 60)); clip_tap(); photo('14-herkunft');
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
 tap_tool('Stabilisieren'); time.sleep(2); photo('15-stabil'); layout(); check('Einstellungen', shows('DJI O4, Bewegungsdaten gefunden'))
-winding('bei offenen Einstellungen')
+winding('bei offenen Einstellungen'); enlarge('Einstellungen', 'DJI O4, Bewegungsdaten gefunden')
 plain = frame_line()
 clear(); tap('Abgeschnittenen Rand zeigen'); check('Uebersicht geladen', logged('Vorschau bereit', 60)); time.sleep(2); photo('15-uebersicht')
 check('Bildausschnitt eingezeichnet', frame_line() > plain + 200)
@@ -62,7 +62,7 @@ tap_tool('Format'); tap('Quer 16:9'); tap('Übernehmen'); time.sleep(4)
 # Zwei Punkte an verschiedenen Stellen festhalten
 tap('Gestalten'); time.sleep(2)
 for _ in range(6): pull(-900)
-clip_tap(); tap_tool('Punkt festhalten'); time.sleep(1); photo('20-punkt'); layout(); check('Punktmodus', shows('tippe im Bild auf den Punkt') and shows('Beenden'))
+clip_tap(); tap_tool('Punkt festhalten'); time.sleep(1); photo('20-punkt'); layout(); check('Punktmodus', shows('tippe im Bild auf den Punkt') and shows('Beenden')); enlarge('Punkte', 'Beenden')
 one, first = point(0.62, 0.4); photo('20-punkt-eins'); layout(); check('Erster Punkt verfolgt', one)
 clear(); tap_tool('Zur Bildmitte'); check('In die Mitte', shows('Am Ort halten', 30)); time.sleep(3); photo('20-punkt-mitte')
 pull(500); two, second = point(0.36, 0.58); photo('20-punkt-zwei'); layout(); check('Zweiter Punkt verfolgt', two and second[0] > first[0] + 300)
@@ -111,7 +111,7 @@ check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach
 
 # Versionen: anlegen, aendern, zurueck
 tap_start('Test'); tap('Neue Version'); time.sleep(1); tap('Übernehmen'); check('Neue Version', shows('Test · Version 2 ▾'))
-tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Kopieren'); check('Version 2 geaendert', shows('/ 0:05,0', 30)); time.sleep(3)
+tap('Aufnahmen'); time.sleep(4); enlarge('Aufnahmen', 'Zeitleiste'); tap('Gestalten'); time.sleep(2); enlarge('Gestalten', 'Zeitleiste'); tap('Schnitt'); time.sleep(2); enlarge('Schnitt', 'Zeitleiste'); clip_tap(); tap_tool('Kopieren'); check('Version 2 geaendert', shows('/ 0:05,0', 30)); time.sleep(3)
 tap_start('Test'); photo('33-projekt'); layout(); tap('Versionen'); photo('33-versionen'); layout(); tap_start('Version 1'); check('Version 1 unveraendert', shows('/ 0:04,5', 30) and shows('Test ▾'))
 tap_start('Test'); tap('Versionen'); tap_start('Version 2'); check('Version 2 wieder da', shows('/ 0:05,0', 30) and shows('Version 2 ▾'))
 # Als Datei speichern, App und Original loeschen, wieder oeffnen
