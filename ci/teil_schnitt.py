@@ -179,3 +179,12 @@ slide('Schnitttempo', 0.01); slide('Mindestlänge', 0.25)
 least = [t for t, b in screen() if t.startswith('Mindestlänge je Clip')]; often = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', least, often); layout(); photo('24-mindest')
 number = float(re.search(r'([\d,]+) Sekunden', least[0])[1].replace(',', '.')); check('Mindestlaenge waehlbar', 1 <= number <= 9 and least[0].split(': ')[1] in often[0])
 clear(); tap('Schneiden'); check('Schnitt mit Mindestlaenge', logged('Laengen', 120)); cuts = [int(x) for x in [l for l in log() if 'Laengen' in l][-1].split('Laengen ')[1].split()]; print('  ', cuts); check('Kein Clip unter der Mindestlaenge', bool(cuts) and min(cuts) >= number * 1000 - 5)
+# Beginn im Lied und hoechstes Tempo selbst waehlen
+time.sleep(4); tap_tool('Zum Takt schneiden'); slide('Mindestlänge', 0)
+for _ in range(2): shell('input', 'swipe', '540', '1500', '540', '700', '400'); time.sleep(1)
+tap('Mit der stärksten Stelle des Liedes beginnen'); shell('input', 'swipe', '540', '1500', '540', '700', '400'); time.sleep(1); slide('Beginn im Lied', 0.5); slide('Höchste Geschwindigkeit', 0); photo('31-liedbeginn'); layout()
+said = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', said); check('Beginn im Lied waehlbar', bool(said)); check('Tempo begrenzbar', shows('Höchstens 2-fache Geschwindigkeit'))
+clear(); tap('Anhören'); check('Beginn anhoeren', logged('Liedbeginn angehoert', 20) and shows('Stopp')); tap('Stopp')
+tap('Schneiden'); check('Schnitt ab gewaehlter Stelle', logged('Taktschnitt', 120)); got = [l for l in log() if ', Tempo bis' in l][-1]; print('  ', got)
+m = re.search(r'bei (\d+):(\d\d),(\d)', said[0]) if said else None; asked_at = int(m[1]) * 60 + int(m[2]) + int(m[3]) / 10 if m else -9
+check('Lied setzt dort ein', asked_at > 1 and abs(int(re.search(r'Liedbeginn (\d+)', got)[1]) / 1000 - asked_at) < 0.12); check('Hoechstens doppelt so schnell', float(got.split('Tempo bis ')[1]) <= 2)

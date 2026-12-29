@@ -99,9 +99,9 @@ final class AutoCut {
      * @param lengthMs gewuenschte Laenge; gewuenschte Bereiche duerfen sie ueberschreiten
      * @param pace Schlaege je Einstellung (2 bis 128); bis 4 folgt die Laenge zusaetzlich der Lautstaerke, ab 8 bleibt es durchgehend ruhig
      * @param leastMs so lang ist jede Einstellung mindestens, 0: egal. Kuerzer bleibt nur, was zwischen Videoenden und Sperren nicht mehr Platz hat
-     * @param ramps einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte
+     * @param fastest bis zu diesem Tempo einzelne Teile beschleunigen: auf einen Hoehepunkt zu und zu Beginn neuer Abschnitte; 1: gar nicht
      */
-    static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, boolean ramps, List<Source> sources) {
+    static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, int fastest, List<Source> sources) {
         List<Region> regions = regions(sources);
         long free = 0, wanted = 0, all = 0;
         for (Region r : regions) { all += r.length(); if (r.wanted) wanted += r.shown(leastMs, beats); else free += r.length(); }
@@ -110,7 +110,7 @@ final class AutoCut {
         double share = 1;
         // Kurze Reststuecke lassen sich nicht immer fuellen; dann bekommen die uebrigen im naechsten Anlauf mehr
         for (int attempt = 0; attempt < 6; attempt++) {
-            Result r = new Walk(beats, startBeat, goal, pace, leastMs, ramps && free > 1.4 * Math.max(0, goal - wanted), sources, regions, free, wanted, share).run();
+            Result r = new Walk(beats, startBeat, goal, pace, leastMs, free > 1.4 * Math.max(0, goal - wanted) ? fastest : 1, sources, regions, free, wanted, share).run();
             if (best == null || r.missed < best.missed || r.missed == best.missed && r.durationMs > best.durationMs) best = r;
             if (r.durationMs >= goal * 0.93 || r.durationMs == 0 && attempt > 2) break;
             share *= Math.min(3, Math.max(1.15, goal / (double) Math.max(1, r.durationMs)));
@@ -120,18 +120,17 @@ final class AutoCut {
 
     private static final class Walk {
         private final Beats beats;
-        private final int start, pace;
+        private final int start, pace, fastest;
         private final long goal, free, least;
         private long wantedLeft;
-        private final boolean ramps;
         private final List<Source> sources;
         private final List<Region> regions;
         private final double freeGoal;
         private final Result out = new Result();
         private int beat;
 
-        Walk(Beats beats, int start, long goal, int pace, long least, boolean ramps, List<Source> sources, List<Region> regions, long free, long wanted, double share) {
-            this.beats = beats; this.least = least; this.start = beat = start; this.goal = goal; this.pace = pace; this.ramps = ramps; this.sources = sources; this.regions = regions; this.free = free;
+        Walk(Beats beats, int start, long goal, int pace, long least, int fastest, List<Source> sources, List<Region> regions, long free, long wanted, double share) {
+            this.beats = beats; this.least = least; this.start = beat = start; this.goal = goal; this.pace = pace; this.fastest = fastest; this.sources = sources; this.regions = regions; this.free = free;
             wantedLeft = wanted;
             freeGoal = Math.max(0, goal - wanted) * share;
         }
@@ -206,20 +205,21 @@ final class AutoCut {
         }
 
         /** Teilstuecke einer Einstellung aus Laenge im Film und Tempo, alle Grenzen auf Schlaegen. */
-        private long[][] parts(int a, int b) {
+        private long[][] parts(int a, int b, int fastest) {
+            boolean ramps = fastest > 1;
             int count = b - a, mid;
             if (pace >= CALM) {
                 // Nur auf einen Hoehepunkt zu ein kurzer Anlauf im letzten Takt
-                if (ramps && accent(b) == STRONG && count >= 8) return new long[][] {{span(a, b - 4), 1}, {span(b - 4, b), 2}};
+                if (ramps && accent(b) == STRONG && count >= 8) return new long[][] {{span(a, b - 4), 1}, {span(b - 4, b), Math.max(2, fastest / 2)}};
                 return new long[][] {{span(a, b), 1}};
             }
             if (ramps && accent(b) == STRONG && count >= 2) {
                 mid = a + count / 2;
-                return new long[][] {{span(a, mid), 2}, {span(mid, b), 4}};
+                return new long[][] {{span(a, mid), (fastest + 1) / 2}, {span(mid, b), fastest}};
             }
             if (ramps && accent(a) == SOFT && count >= 4) {
                 mid = a + count / 4;
-                return new long[][] {{span(a, mid), 3}, {span(mid, b), 1}};
+                return new long[][] {{span(a, mid), (fastest + 2) / 2}, {span(mid, b), 1}};
             }
             return new long[][] {{span(a, b), 1}};
         }
@@ -251,8 +251,9 @@ final class AutoCut {
                     if (least > 0 && (next < 0 || next >= beats.times.length || span(beat, next) > Math.min(room, left) || span(beat, next) < least)) next = squeeze(r, room, left, slots.isEmpty());
                     if (next < 0) break;
                     if (next >= beats.times.length || span(start, next) + wantedLeft > goal + 40) break;
-                    long[][] p = parts(beat, next);
-                    if (need(p) > r.to - from - need) p = new long[][] {{span(beat, next), 1}};
+                    // Reicht das Video dafuer nicht, wird weniger beschleunigt
+                    long[][] p = parts(beat, next, fastest);
+                    for (int f = fastest - 1; f > 0 && need(p) > r.to - from - need; f--) p = parts(beat, next, f);
                     long film = span(beat, next);
                     if (need(p) > r.to - from - need || i != lastFree && done + film / 2.0 >= target) break;
                     marks.add(beat);

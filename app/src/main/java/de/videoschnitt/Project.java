@@ -167,11 +167,15 @@ final class Project {
         long lengthMs, leastMs;
         int pace;
         boolean strong, mute, ramps;
+        /** So viel schneller duerfen einzelne Teile hoechstens laufen. */
+        int fastest = 4;
+        /** Gewaehlter Beginn im Lied, gilt nur fuer den naechsten Schnitt; danach zaehlt music.startMs. */
+        long fromMs = -1;
         String title = "";
-        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("title", title); }
+        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("fastest", fastest).put("title", title); }
         static CutPlan read(JSONObject o) throws JSONException {
             CutPlan p = new CutPlan();
-            p.lengthMs = o.getLong("length"); p.pace = o.getInt("pace"); p.leastMs = o.optLong("least"); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.title = o.getString("title");
+            p.lengthMs = o.getLong("length"); p.pace = o.getInt("pace"); p.leastMs = o.optLong("least"); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.fastest = o.optInt("fastest", 4); p.title = o.getString("title");
             return p;
         }
     }

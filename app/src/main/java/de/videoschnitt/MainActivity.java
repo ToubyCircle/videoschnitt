@@ -2517,7 +2517,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
-        SeekBar length = slider(box, most - 1, Math.min(most, kept("takt.laenge", 12)) - 1, i -> "Länge höchstens " + clock((i + 1) * 5000L).replaceAll(",.*", ""));
+        Runnable[] longer = {null};
+        SeekBar length = slider(box, most - 1, Math.min(most, kept("takt.laenge", 12)) - 1, i -> { if (longer[0] != null) longer[0].run(); return "Länge höchstens " + clock((i + 1) * 5000L).replaceAll(",.*", ""); });
         EditText title = new EditText(this);
         title.setHint("Titel am Anfang (freiwillig)");
         title.setSingleLine();
@@ -2550,10 +2551,23 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             return "Mindestlänge je Clip: " + (i == 0 ? "aus" : seconds(i / 2.0));
         });
         shortest.setContentDescription("Mindestlänge");
-        CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen"), mute = check(box, "Originalton stummschalten"), ramps = check(box, "Einzelne Teile passend zur Musik beschleunigen");
+        CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen");
         strong.setChecked(kept("takt.stark", 1) == 1);
-        mute.setChecked(kept("takt.stumm", 1) == 1);
+        SongStart start = new SongStart(project.music, () -> (length.getProgress() + 1) * 5000L);
+        longer[0] = start::tell;
+        box.addView(start);
+        start.setVisibility(strong.isChecked() ? View.GONE : View.VISIBLE);
+        strong.setOnCheckedChangeListener((v, on) -> { start.setVisibility(on ? View.GONE : View.VISIBLE); if (on) start.stop(); });
+        CheckBox ramps = check(box, "Einzelne Teile passend zur Musik beschleunigen");
         ramps.setChecked(kept("takt.rampen", 1) == 1);
+        LinearLayout fast = column();
+        SeekBar fastest = slider(fast, FASTEST.length - 1, kept("takt.schnellstens", 2), i -> "Höchstens " + FASTEST[i] + "-fache Geschwindigkeit");
+        fastest.setContentDescription("Höchste Geschwindigkeit");
+        box.addView(fast);
+        fast.setVisibility(ramps.isChecked() ? View.VISIBLE : View.GONE);
+        ramps.setOnCheckedChangeListener((v, on) -> fast.setVisibility(on ? View.VISIBLE : View.GONE));
+        CheckBox mute = check(box, "Originalton stummschalten");
+        mute.setChecked(kept("takt.stumm", 1) == 1);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         new AlertDialog.Builder(this).setTitle("Zum Takt schneiden").setView(scroll).setNegativeButton("Abbrechen", null)
@@ -2564,12 +2578,97 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     plan.pace = 2 << pace.getProgress();
                     plan.leastMs = shortest.getProgress() * 500L;
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
+                    plan.fastest = FASTEST[fastest.getProgress()];
+                    if (!plan.strong) plan.fromMs = start.ms();
                     plan.title = title.getText().toString().trim();
                     project.theme = theme[0];
                     cut(plan);
-                }).setOnDismissListener(d -> kit().edit().putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
+                }).setOnDismissListener(d -> { silence(); kit().edit().putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
                         .putInt("takt.stark", strong.isChecked() ? 1 : 0).putInt("takt.stumm", mute.isChecked() ? 1 : 0).putInt("takt.rampen", ramps.isChecked() ? 1 : 0)
-                        .putString("takt.titel", title.getText().toString().trim()).apply()).show();
+                        .putString("takt.titel", title.getText().toString().trim()).apply(); }).show();
+    }
+
+    private static final int[] FASTEST = {2, 3, 4, 6, 8};
+
+    /** Auswahl der Stelle, an der das Lied einsetzt: Lautstaerke als Bild, Regler von Takt zu Takt und Anhoeren. */
+    private final class SongStart extends LinearLayout {
+        private final Project.Sound music;
+        private final Beats beats;
+        private final java.util.function.LongSupplier film;
+        private final SeekBar bar;
+        private final TextView text;
+        private final Button hear;
+        private final View picture;
+
+        SongStart(Project.Sound music, java.util.function.LongSupplier film) {
+            super(MainActivity.this);
+            this.music = music; this.film = film; beats = music.beats;
+            setOrientation(VERTICAL);
+            text = label("", 15);
+            text.setPadding(0, dp(4), 0, dp(4));
+            addView(text);
+            float loudest = 0.1f;
+            for (float e : beats.energy) loudest = Math.max(loudest, e);
+            float full = loudest;
+            picture = new View(MainActivity.this) {
+                private final android.graphics.Paint pen = new android.graphics.Paint();
+                @Override protected void onDraw(android.graphics.Canvas c) {
+                    int n = beats.times.length;
+                    float left = dp(16), wide = (getWidth() - 2 * left) / n;
+                    long from = ms(), to = from + SongStart.this.film.getAsLong();
+                    for (int i = 0; i < n; i++) {
+                        pen.setColor(getColor(beats.times[i] >= from && beats.times[i] < to ? R.color.accent : R.color.muted));
+                        float high = Math.max(dp(2), getHeight() * beats.energy[i] / full);
+                        c.drawRect(left + i * wide, getHeight() - high, left + (i + 0.8f) * wide, getHeight(), pen);
+                    }
+                }
+            };
+            addView(picture, new LayoutParams(-1, dp(44)));
+            // Nicht ganz bis zum Ende: etwas Lied muss fuer den Film uebrig bleiben
+            int most = Math.max(0, (beats.times.length - 1 - beats.firstDownbeat) / 4 - 2);
+            bar = new SeekBar(MainActivity.this);
+            bar.setContentDescription("Beginn im Lied");
+            bar.setMax(most);
+            bar.setPadding(dp(16), dp(8), dp(16), dp(8));
+            bar.setProgress(Math.max(0, Math.min(most, Math.round((beats.nearest(music.startMs) - beats.firstDownbeat) / 4f))));
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar b, int p, boolean user) { tell(); if (!user && sample != null) play(); }
+                @Override public void onStartTrackingTouch(SeekBar b) { }
+                @Override public void onStopTrackingTouch(SeekBar b) { if (sample != null) play(); }
+            });
+            addView(bar);
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.addView(button("Takt früher", v -> bar.setProgress(bar.getProgress() - 1)), new LayoutParams(0, -2, 1));
+            hear = button("Anhören", v -> { if (sample == null) play(); else stop(); });
+            hear.setTextColor(getColor(R.color.accent));
+            row.addView(hear, new LayoutParams(0, -2, 1));
+            row.addView(button("Takt später", v -> bar.setProgress(bar.getProgress() + 1)), new LayoutParams(0, -2, 1));
+            addView(row);
+            tell();
+        }
+
+        long ms() { return beats.times[Math.min(beats.times.length - 1, beats.firstDownbeat + 4 * bar.getProgress())]; }
+
+        /** Auch nach einer neuen Filmlaenge aufrufen. */
+        void tell() {
+            long rest = beats.times[beats.times.length - 1] - ms();
+            text.setText("Das Lied beginnt bei " + clock(ms()) + (rest < film.getAsLong() - 1000 ? ", danach bleiben nur " + clock(rest).replaceAll(",.*", "") : ""));
+            picture.invalidate();
+        }
+
+        private void play() {
+            silence();
+            java.io.File exact = Pcm.get(music.uri); // darin stimmt die Stelle auch bei MP3 genau
+            android.media.MediaPlayer m = sample = android.media.MediaPlayer.create(MainActivity.this, exact == null ? Uri.parse(music.uri) : Uri.fromFile(exact));
+            if (m == null) { toast("Das Lied lässt sich nicht abspielen"); return; }
+            m.setOnCompletionListener(x -> { if (sample == m) stop(); });
+            m.seekTo(ms(), android.media.MediaPlayer.SEEK_CLOSEST);
+            m.start();
+            hear.setText("Stopp");
+            Log.i("videoschnitt", "Liedbeginn angehoert " + ms());
+        }
+
+        void stop() { silence(); hear.setText("Anhören"); }
     }
 
     private CheckBox check(LinearLayout box, String text) {
@@ -2585,7 +2684,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         long length = plan.lengthMs;
         int pace = plan.pace;
         Theme theme = project.theme;
-        boolean strong = plan.strong, mute = plan.mute, ramps = plan.ramps;
+        boolean strong = plan.strong, mute = plan.mute;
         String title = plan.title;
         List<Project.Clip> material = project.material;
         if (project.music.beats == null || !project.music.beats.found()) { toast("In diesem Stück ist kein Takt zu erkennen. Nimm ein anderes Lied."); return; }
@@ -2604,7 +2703,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             }
         }, () -> {
             Beats beats = music.beats;
-            int first = strong ? beats.strongestStart(length) : beats.nearest(music.startMs);
+            int first = strong ? beats.strongestStart(length) : beats.nearest(plan.fromMs >= 0 ? plan.fromMs : music.startMs);
+            plan.fromMs = -1;
             while (first < beats.times.length - 1 && !beats.isDownbeat(first)) first++;
             List<AutoCut.Source> sources = new ArrayList<>();
             for (Project.Clip c : source) {
@@ -2616,7 +2716,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 for (Project.Clip o : source) { if (o == c) break; if (Project.sameRecording(o, c)) from.banned.add(new long[] {(long) (o.startMs / c.speed), (long) Math.ceil(o.endMs / c.speed)}); }
                 sources.add(from);
             }
-            AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, ramps, sources);
+            AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, plan.ramps ? plan.fastest : 1, sources);
             List<AutoCut.Piece> pieces = result.pieces;
             if (pieces.isEmpty()) { toast("Das freie Material oder das Lied ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
@@ -2654,6 +2754,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             selected = -1;
             position = 0;
             changed();
+            float top = 1;
+            for (Project.Clip c : made) top = Math.max(top, c.speed);
+            Log.i("videoschnitt", "Liedbeginn " + music.startMs + ", Tempo bis " + top);
             Log.i("videoschnitt", "Taktschnitt " + made.size());
             StringBuilder lengths = new StringBuilder();
             for (Project.Clip c : made) lengths.append(' ').append(c.durationMs());
