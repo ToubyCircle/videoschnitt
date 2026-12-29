@@ -110,7 +110,7 @@ shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
 
 # Versionen: anlegen, aendern, zurueck
-tap_start('Test'); tap('Neue Version'); time.sleep(1); shell('input', 'keyevent', '4'); tap('Übernehmen'); check('Neue Version', shows('Test · Version 2 ▾'))
+tap_start('Test'); tap('Neue Version'); time.sleep(1); tap('Übernehmen'); check('Neue Version', shows('Test · Version 2 ▾'))
 tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Kopieren'); check('Version 2 geaendert', shows('/ 0:09,0', 30)); time.sleep(3)
 tap_start('Test'); photo('33-projekt'); layout(); tap('Versionen'); photo('33-versionen'); layout(); tap_start('Version 1'); check('Version 1 unveraendert', shows('/ 0:04,5', 30) and shows('Test ▾'))
 tap_start('Test'); tap('Versionen'); tap_start('Version 2'); check('Version 2 wieder da', shows('/ 0:09,0', 30) and shows('Version 2 ▾'))
