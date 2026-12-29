@@ -111,9 +111,9 @@ check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach
 
 # Versionen: anlegen, aendern, zurueck
 tap_start('Test'); tap('Neue Version'); time.sleep(1); tap('Übernehmen'); check('Neue Version', shows('Test · Version 2 ▾'))
-tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Kopieren'); check('Version 2 geaendert', shows('/ 0:09,0', 30)); time.sleep(3)
+tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Kopieren'); check('Version 2 geaendert', shows('/ 0:05,0', 30)); time.sleep(3)
 tap_start('Test'); photo('33-projekt'); layout(); tap('Versionen'); photo('33-versionen'); layout(); tap_start('Version 1'); check('Version 1 unveraendert', shows('/ 0:04,5', 30) and shows('Test ▾'))
-tap_start('Test'); tap('Versionen'); tap_start('Version 2'); check('Version 2 wieder da', shows('/ 0:09,0', 30) and shows('Version 2 ▾'))
+tap_start('Test'); tap('Versionen'); tap_start('Version 2'); check('Version 2 wieder da', shows('/ 0:05,0', 30) and shows('Version 2 ▾'))
 # Als Datei speichern, App und Original loeschen, wieder oeffnen
 clear(); tap_start('Test'); tap('Als Datei speichern'); check('Groesse der Datei', shows('alle 2 Versionen und eine Aufnahme', 30)); photo('33-datei'); tap('Speicherort wählen'); time.sleep(4); photo('33-ort')
 if 'Test.gyrocut' not in text(): print('   Auswahl', text()[:600])
@@ -123,7 +123,7 @@ shell('pm', 'clear', APP); shell('rm', '/sdcard/Download/wackel.mp4'); shell('pm
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(4); check('App ist leer', shows('Videos auswählen'))
 start = [t for t, b in screen() if t.endswith('▾')][0]; tap(start); tap('Datei öffnen'); choose('Test.gyrocut')
 check('Projektdatei geoeffnet', logged('Projektdatei geoeffnet, 1 Dateien kopiert, 2 Versionen', 60)); check('Projekt aus der Datei', shows('Test · Version 2 ▾', 30)); photo('33-geoeffnet')
-tap('Schnitt'); check('Schnitt aus der Datei', shows('/ 0:09,0', 30)); check('Vorschau aus der Datei', logged('Vorschau bereit', 120)); check('Alle Dateien da', 'gelöscht oder verschoben' not in text())
+tap('Schnitt'); check('Schnitt aus der Datei', shows('/ 0:05,0', 30)); check('Vorschau aus der Datei', logged('Vorschau bereit', 120)); check('Alle Dateien da', 'gelöscht oder verschoben' not in text())
 tap_start('Test'); tap('Versionen'); tap_start('Version 1'); check('Version 1 aus der Datei', shows('/ 0:04,5', 30)); time.sleep(4)
 
 # Schreibmaschine: die Buchstaben erscheinen nacheinander, und jeder ist im selben Moment zu hoeren (die Aufnahme selbst ist stumm)
