@@ -7,7 +7,7 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 ## Was die App kann
 
 - **Clips:** kürzen (Griffe an der Zeitleiste), teilen, kopieren, verschieben, löschen; jeder Schritt lässt sich rückgängig machen
-- **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend
+- **Projekte:** beliebig viele anlegen, später weiterbearbeiten, umbenennen und duplizieren; gespeichert wird laufend. Von jedem Projekt lassen sich Versionen anlegen und wechseln, und es lässt sich mit allen Versionen, Aufnahmen und Liedern in eine einzige Datei (`.gyrocut`) speichern und auf einem anderen Gerät öffnen
 - **Spuren:** Text, Musik und weitere Töne liegen auf eigenen Spuren und lassen sich dort verschieben und kürzen. Der Originalton eines Clips lässt sich ablösen
 - **Texteffekte:** Schreibmaschine mit unregelmässigem Anschlag und passendem Tippgeräusch (Tempo und Lautstärke einstellbar, mit Glocke und Wagenrücklauf bei neuer Zeile), Aufspringen, Durchfliegen, Pulsieren im Takt, Störbild, Video im Text und Zoom in einen Buchstaben hinein oder heraus
 - **Vier Schritte:** Aufnahmen, Schnitt, Gestalten und Export. Jeder zeigt nur, was dort gebraucht wird, und ein Knopf führt weiter. Jedes Projekt merkt sich Schritt, Stelle und die Einstellungen aller Werkzeuge
@@ -43,7 +43,8 @@ Schlichte Android-App (ab Android 10) zum Schneiden von Videos, auch automatisch
 ## Aufbau
 
 - `Beats.java`, `Scenes.java`, `AutoCut.java`: Takt, Szenen und automatischer Schnitt (reines Java mit Tests)
-- `Project.java`, `Projects.java`: der Film, sein Speicherformat und die Projektliste
+- `Project.java`, `Projects.java`: der Film, sein Speicherformat, die Projektliste und Versionen
+- `ProjectFile.java`, `Pack.java`: das Projekt als einzelne Datei
 - `Parts.java`: Teile zwischen Markierungen und ihre Verbindung zum Schnitt
 - `Theme.java`, `TransitionEffect.java`: Themes und Übergänge; `Tail.java` lässt die alte Aufnahme im Übergang weiterlaufen
 - `Lettering.java`, `Shape.java`, `TextEffect.java`: Texte und ihre Bewegungen

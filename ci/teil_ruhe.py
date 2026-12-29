@@ -28,6 +28,7 @@ check('Aufnahme da', shows('Video dazu', 60)); clip_tap(); photo('14-herkunft');
 line = [b for t, b in screen() if t == 'Zeitleiste'][0]
 shell('input', 'tap', str((line[0] + line[2]) // 2 + 60), str(line[1] + (line[3] - line[1]) * 45 // 112)); time.sleep(2)
 tap_tool('Stabilisieren'); time.sleep(2); photo('15-stabil'); layout(); check('Einstellungen', shows('DJI O4, Bewegungsdaten gefunden'))
+winding('bei offenen Einstellungen')
 plain = frame_line()
 clear(); tap('Abgeschnittenen Rand zeigen'); check('Uebersicht geladen', logged('Vorschau bereit', 60)); time.sleep(2); photo('15-uebersicht')
 check('Bildausschnitt eingezeichnet', frame_line() > plain + 200)
@@ -107,6 +108,23 @@ tap_start(before_name); tap_start('Test'); check('Zweites Projekt wieder offen',
 shell('am', 'force-stop', APP); clear()
 shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
+
+# Versionen: anlegen, aendern, zurueck
+tap_start('Test'); tap('Neue Version'); time.sleep(1); shell('input', 'keyevent', '4'); tap('Übernehmen'); check('Neue Version', shows('Test · Version 2 ▾'))
+tap('Schnitt'); time.sleep(2); clip_tap(); tap_tool('Kopieren'); check('Version 2 geaendert', shows('/ 0:09,0', 30)); time.sleep(3)
+tap_start('Test'); photo('33-projekt'); layout(); tap('Versionen'); photo('33-versionen'); layout(); tap_start('Version 1'); check('Version 1 unveraendert', shows('/ 0:04,5', 30) and shows('Test ▾'))
+tap_start('Test'); tap('Versionen'); tap_start('Version 2'); check('Version 2 wieder da', shows('/ 0:09,0', 30) and shows('Version 2 ▾'))
+# Als Datei speichern, App und Original loeschen, wieder oeffnen
+clear(); tap_start('Test'); tap('Als Datei speichern'); check('Groesse der Datei', shows('alle 2 Versionen und eine Aufnahme', 30)); photo('33-datei'); tap('Speicherort wählen'); time.sleep(4); photo('33-ort')
+if 'Test.gyrocut' not in text(): print('   Auswahl', text()[:600])
+tap('Save'); check('Projektdatei geschrieben', logged('Projektdatei geschrieben', 60)); print('  ', [l for l in log() if 'Projektdatei' in l])
+print(shell('find', '/sdcard', '-name', '*.gyrocut', '-size', '+100k'), shell('ls', '-l', '/sdcard/Download'))
+shell('pm', 'clear', APP); shell('rm', '/sdcard/Download/wackel.mp4'); shell('pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS'); clear()
+shell('am', 'start', '-W', '-n', APP + '/.MainActivity'); time.sleep(4); check('App ist leer', shows('Videos auswählen'))
+start = [t for t, b in screen() if t.endswith('▾')][0]; tap(start); tap('Datei öffnen'); choose('Test.gyrocut')
+check('Projektdatei geoeffnet', logged('Projektdatei geoeffnet, 1 Dateien kopiert, 2 Versionen', 60)); check('Projekt aus der Datei', shows('Test · Version 2 ▾', 30)); photo('33-geoeffnet')
+tap('Schnitt'); check('Schnitt aus der Datei', shows('/ 0:09,0', 30)); check('Vorschau aus der Datei', logged('Vorschau bereit', 120)); check('Alle Dateien da', 'gelöscht oder verschoben' not in text())
+tap_start('Test'); tap('Versionen'); tap_start('Version 1'); check('Version 1 aus der Datei', shows('/ 0:04,5', 30)); time.sleep(4)
 
 # Schreibmaschine: die Buchstaben erscheinen nacheinander, und jeder ist im selben Moment zu hoeren (die Aufnahme selbst ist stumm)
 tap('Gestalten'); time.sleep(2)

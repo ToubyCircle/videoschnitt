@@ -24,6 +24,8 @@ final class Luts {
 
     private static File folder(Context c) { File f = new File(c.getFilesDir(), "luts"); f.mkdirs(); return f; }
 
+    static File file(Context c, String name) { return new File(folder(c), name.replaceAll("[/\\\\]", "_") + ".cube"); }
+
     static String[] names(Context c) {
         String[] n = folder(c).list((d, s) -> s.endsWith(".cube"));
         if (n == null) return new String[0];
@@ -42,6 +44,21 @@ final class Luts {
             READY.put(name, l);
             return l;
         } catch (IOException e) { Log.w("videoschnitt", "LUT", e); return null; }
+    }
+
+    /** Uebernimmt eine LUT aus einer Projektdatei; gibt es unter dem Namen schon eine andere, bekommt sie einen neuen. Liefert ihren Namen. */
+    static String adopt(Context c, String wanted, byte[] data) throws IOException {
+        String base = wanted.replaceAll("[^\\p{L}\\p{N} ._()-]", "_").trim(), name;
+        if (base.isEmpty() || base.startsWith(".")) base = "LUT " + base;
+        name = base;
+        for (int n = 2; file(c, name).exists(); n++) {
+            if (Arrays.equals(java.nio.file.Files.readAllBytes(file(c, name).toPath()), data)) return name;
+            name = base + " " + n;
+        }
+        Grade.Lut l = Grade.Lut.read(new StringReader(new String(data, StandardCharsets.UTF_8)));
+        try (FileOutputStream out = new FileOutputStream(file(c, name))) { out.write(data); }
+        READY.put(name, l);
+        return name;
     }
 
     static String add(Context c, Uri uri) throws IOException {

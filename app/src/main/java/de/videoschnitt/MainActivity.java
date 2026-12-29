@@ -50,7 +50,9 @@ import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
 public class MainActivity extends Activity implements TimelineView.Listener {
-    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2, PICK_SOUND = 3, PICK_LUT = 4;
+    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2, PICK_SOUND = 3, PICK_LUT = 4, PICK_PROJECT = 5, SAVE_PROJECT = 6;
+    /** Projekt, fuer das gerade ein Speicherort gewaehlt wird. */
+    private String saving;
     private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 3, 4, 8};
     private static final int[] SIDES = {720, 1080, 1440, 2160};
 
@@ -98,7 +100,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private boolean full;
     private LinearLayout head, fullBar;
     private TextView fullTime;
-    private SeekBar fullSeek;
+    private SeekBar fullSeek, wind;
     private android.widget.ImageButton fullPlay, grow;
     private LinearLayout cards;
     private Button renew, next, projectButton, undoButton;
@@ -222,12 +224,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         play = icon(R.drawable.i_play, "Abspielen", this::toggle);
-        controls.addView(play, new LinearLayout.LayoutParams(dp(64), dp(48)));
+        controls.addView(play, new LinearLayout.LayoutParams(dp(56), dp(48)));
         time = label("", 14);
         time.setTextColor(getColor(R.color.muted));
         time.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        time.setPadding(0, 0, dp(18), 0);
-        controls.addView(time, new LinearLayout.LayoutParams(0, dp(48), 1));
+        time.setPadding(0, 0, dp(14), 0);
+        // Auch dann da, wenn Einstellungen die Zeitleiste verdecken
+        wind = winder("Vor- und zurückspulen");
+        controls.addView(wind, new LinearLayout.LayoutParams(0, dp(48), 1));
+        controls.addView(time, new LinearLayout.LayoutParams(-2, dp(48)));
         grow = icon(R.drawable.i_full, "Vollbild", () -> showFull(true));
         controls.addView(grow, new LinearLayout.LayoutParams(dp(64), dp(48)));
         edit.addView(controls);
@@ -281,13 +286,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         fullBar.setPadding(dp(8), dp(4), dp(8), dp(4));
         fullPlay = icon(R.drawable.i_play, "Abspielen", () -> { toggle(); showBar(); });
         fullBar.addView(fullPlay, new LinearLayout.LayoutParams(dp(56), dp(52)));
-        fullSeek = new SeekBar(this);
-        fullSeek.setContentDescription("Stelle im Film");
-        fullSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean byUser) { if (byUser) { onScrub(value); showBar(); } }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
+        fullSeek = winder("Stelle im Film");
         fullBar.addView(fullSeek, new LinearLayout.LayoutParams(0, dp(48), 1));
         fullTime = label("", 13);
         fullBar.addView(fullTime);
@@ -307,6 +306,22 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         b.setImageResource(image);
         b.setContentDescription(name);
         b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    /** Leiste zum Spulen durch den ganzen Film. */
+    private SeekBar winder(String name) {
+        SeekBar b = new SeekBar(this);
+        b.setContentDescription(name);
+        b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean byUser) {
+                if (!byUser) return;
+                go(value);
+                if (full) showBar();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
         return b;
     }
 
@@ -409,7 +424,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     }
 
     /** Einstellungen der Werkzeuge, fuer jedes Projekt getrennt. */
-    private android.content.SharedPreferences kit() { return getSharedPreferences("werkzeuge_" + Projects.current(this), MODE_PRIVATE); }
+    private android.content.SharedPreferences kit() { return Projects.kit(this, Projects.current(this)); }
     private void keep(String key, int value) { kit().edit().putInt(key, value).apply(); }
     private int kept(String key, int otherwise) { return kit().getInt(key, otherwise); }
 
@@ -523,7 +538,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void undo() {
         if (undo.isEmpty()) return;
         saved = undo.pop();
-        try { bind(Project.read(saved)); } catch (org.json.JSONException e) { Log.w("videoschnitt", "Rueckgaengig", e); }
+        try {
+            Project back = Project.read(saved);
+            // Rueckgaengig gilt dem Inhalt, nicht der Version
+            back.version = project.version;
+            back.versionName = project.versionName;
+            saved = back.write();
+            bind(back);
+        } catch (org.json.JSONException e) { Log.w("videoschnitt", "Rueckgaengig", e); }
         Project.save(this, saved);
         selected = -1;
         picked = null;
@@ -536,7 +558,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void refresh() {
         boolean some = !shown.clips.isEmpty();
-        projectButton.setText(Projects.name(this, Projects.current(this)) + " ▾");
+        projectButton.setText(Projects.name(this, Projects.current(this)) + (project.version > 1 || !project.versionName.isEmpty() ? " · " + project.versionTitle() : "") + " ▾");
         if (selected >= shown.clips.size()) selected = -1;
         if (aiming && !shown.clips.isEmpty()) { selected = Math.max(0, shown.clipAt(position)); picked = null; } else aiming = false;
         if (picked != null && picked != project.music && !project.texts.contains(picked) && !project.sounds.contains(picked) && !project.marks.contains(picked)) picked = null;
@@ -549,6 +571,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         guide(settings);
         play.setEnabled(some);
         play.setAlpha(some ? 1 : 0.4f);
+        wind.setEnabled(some);
         undoButton.setEnabled(!undo.isEmpty());
         undoButton.setAlpha(undo.isEmpty() ? 0.4f : 1);
         timeline.show(shown, selected, picked, markFrom, raw);
@@ -801,6 +824,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void showTime() {
         String text = clock(position) + " / " + clock(shown.durationMs());
         time.setText(text);
+        wind.setMax((int) shown.durationMs());
+        wind.setProgress((int) position);
         if (!full) return;
         fullTime.setText(text);
         fullSeek.setMax((int) shown.durationMs());
@@ -1022,7 +1047,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what == PICK_VIDEO ? "video/*" : "audio/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, what == PICK_VIDEO);
         if (what == PICK_SOUND) i.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/*"});
-        if (what == PICK_LUT) i.setType("*/*");
+        if (what == PICK_LUT || what == PICK_PROJECT) i.setType("*/*");
         try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("Keine Dateiauswahl gefunden"); }
     }
 
@@ -1031,7 +1056,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
         if (request == PICK_LUT) { addLut(uris.get(0)); return; }
+        if (request == PICK_PROJECT) { openFile(uris.get(0)); return; }
+        if (request == SAVE_PROJECT) { writeFile(uris.get(0)); return; }
         for (Uri u : uris) {
             try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException e) { Log.w("videoschnitt", "Berechtigung nicht dauerhaft", e); }
@@ -1134,6 +1162,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (title.equals(PASSING)) Tail.skip(Film.tails(shown, 720, false));
             if (!Steadies.missing(shown)) load();
         }).show();
+        if (d.getWindow() != null) d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         worker.execute(() -> {
             Exception failed = null;
             try { job.run(p -> bar.post(() -> bar.setProgress(p)), stop); } catch (IOException | RuntimeException e) { failed = e; Log.w("videoschnitt", title, e); }
@@ -2218,14 +2247,24 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.setPadding(dp(14), dp(8), dp(6), 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Deine Projekte").setView(scroll).setNegativeButton("Schliessen", null).setPositiveButton("Neues Projekt", (x, w) -> newProject()).create();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Deine Projekte").setView(scroll).setNegativeButton("Schliessen", null).setPositiveButton("Neues Projekt", (x, w) -> newProject())
+                .setNeutralButton("Datei öffnen", (x, w) -> pick(PICK_PROJECT)).create();
+        box.addView(label("Geöffnet: " + Projects.name(this, now) + ", " + project.versionTitle(), 14));
+        LinearLayout first = new LinearLayout(this);
+        first.addView(button("Neue Version", v -> { d.dismiss(); newVersion(); }), new LinearLayout.LayoutParams(0, -2, 1));
+        first.addView(button("Versionen", v -> { d.dismiss(); showVersions(); }), new LinearLayout.LayoutParams(0, -2, 1));
+        box.addView(first);
+        box.addView(button("Als Datei speichern", v -> { d.dismiss(); askFile(now); }));
+        TextView others = label("Alle Projekte", 14);
+        others.setPadding(0, dp(14), 0, dp(2));
+        box.addView(others);
         java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, Locale.GERMAN);
         for (Projects.Entry e : Projects.list(this)) {
             Project p = e.id.equals(now) ? project : Projects.read(this, e.id);
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             Button open = button("", v -> { d.dismiss(); if (!e.id.equals(now)) switchTo(e.id); });
-            open.setText(twoLines(e.name + (e.id.equals(now) ? "  (offen)" : ""), (p.clips.isEmpty() ? p.material.isEmpty() ? "leer" : "noch kein Schnitt" : p.clips.size() + (p.clips.size() == 1 ? " Clip, " : " Clips, ") + clock(p.durationMs()).replaceAll(",.*", "") + " min") + ", " + date.format(new java.util.Date(e.changed))));
+            open.setText(twoLines(e.name + (e.id.equals(now) ? "  (offen)" : ""), about(p) + ", " + date.format(new java.util.Date(e.changed))));
             open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             row.addView(open, new LinearLayout.LayoutParams(0, -2, 1));
             Button more = button("⋮", null);
@@ -2235,6 +2274,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 android.widget.PopupMenu m = new android.widget.PopupMenu(this, more);
                 m.getMenu().add("Umbenennen").setOnMenuItemClickListener(i -> { d.dismiss(); askName("Projekt umbenennen", e.name, n -> { Projects.rename(this, e.id, n); refresh(); }); return true; });
                 m.getMenu().add("Duplizieren").setOnMenuItemClickListener(i -> { d.dismiss(); switchTo(Projects.copy(this, e.id)); return true; });
+                m.getMenu().add("Als Datei speichern").setOnMenuItemClickListener(i -> { d.dismiss(); askFile(e.id); return true; });
                 m.getMenu().add("Löschen").setOnMenuItemClickListener(i -> { d.dismiss(); askDelete(e); return true; });
                 m.show();
             });
@@ -2242,6 +2282,106 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             box.addView(row);
         }
         d.show();
+    }
+
+    // ---------- Versionen ----------
+
+    private void newVersion() {
+        String id = Projects.current(this);
+        askName("Neue Version", "Version " + Projects.nextVersion(this, id), n -> {
+            closePanel();
+            String before = project.versionTitle();
+            try { Projects.newVersion(this, id, n); } catch (IOException e) { toast(e.getMessage()); return; }
+            Project p = Projects.read(this, id);
+            project.version = p.version;
+            project.versionName = p.versionName;
+            saved = project.write();
+            refresh();
+            toast("Du arbeitest jetzt in „" + n + "“. „" + before + "“ bleibt, wie sie ist.");
+        });
+    }
+
+    private void showVersions() {
+        pause();
+        String id = Projects.current(this);
+        LinearLayout box = column();
+        box.setPadding(dp(14), dp(8), dp(6), 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Versionen von „" + Projects.name(this, id) + "“").setView(scroll).setNegativeButton("Schliessen", null).setPositiveButton("Neue Version", (x, w) -> newVersion()).create();
+        java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, Locale.GERMAN);
+        for (Projects.Version e : Projects.versions(this, id)) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            Button open = button("", v -> { d.dismiss(); if (!e.open) openVersion(e); });
+            open.setText(twoLines(e.name + (e.open ? "  (offen)" : ""), about(e.project) + ", " + date.format(new java.util.Date(e.changed))));
+            open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.addView(open, new LinearLayout.LayoutParams(0, -2, 1));
+            Button more = button("⋮", null);
+            more.setTextSize(20);
+            more.setContentDescription("Mehr zu " + e.name);
+            more.setOnClickListener(v -> {
+                android.widget.PopupMenu m = new android.widget.PopupMenu(this, more);
+                m.getMenu().add("Umbenennen").setOnMenuItemClickListener(i -> {
+                    d.dismiss();
+                    askName("Version umbenennen", e.name, n -> {
+                        Projects.renameVersion(this, id, e.number, n);
+                        if (e.open) { project.versionName = n; saved = project.write(); refresh(); }
+                    });
+                    return true;
+                });
+                if (!e.open) m.getMenu().add("Löschen").setOnMenuItemClickListener(i -> {
+                    d.dismiss();
+                    new AlertDialog.Builder(this).setTitle("„" + e.name + "“ löschen?").setMessage("Diese Version lässt sich nicht wiederherstellen.").setNegativeButton("Abbrechen", null)
+                            .setPositiveButton("Version löschen", (x, w) -> { Projects.deleteVersion(this, id, e.number); toast("Version gelöscht"); }).show();
+                    return true;
+                });
+                m.show();
+            });
+            row.addView(more);
+            box.addView(row);
+        }
+        d.show();
+    }
+
+    private void openVersion(Projects.Version e) {
+        closePanel();
+        String id = Projects.current(this);
+        try { Projects.openVersion(this, id, e.number); } catch (IOException x) { toast(x.getMessage()); return; }
+        switchTo(id);
+        Log.i("videoschnitt", "Version " + project.version + " offen");
+    }
+
+    private static String about(Project p) {
+        return p.clips.isEmpty() ? p.material.isEmpty() ? "leer" : "noch kein Schnitt" : p.clips.size() + (p.clips.size() == 1 ? " Clip, " : " Clips, ") + clock(p.durationMs()).replaceAll(",.*", "") + " min";
+    }
+
+    // ---------- Projektdatei ----------
+
+    private void askFile(String id) {
+        ProjectFile.Contents[] all = {null};
+        work("Projekt wird zusammengestellt", (percent, stop) -> all[0] = new ProjectFile.Contents(this, id), () -> {
+            ProjectFile.Contents a = all[0];
+            StringBuilder text = new StringBuilder("Die Datei enthält alles: ").append(a.versions.size() == 1 ? "das Projekt" : "alle " + a.versions.size() + " Versionen").append(" und ")
+                    .append(a.media.size() == 1 ? "eine Aufnahme" : a.media.size() + " Aufnahmen und Lieder").append(" in voller Qualität.\n\nGrösse: etwa ").append(ProjectFile.bytes(a.bytes));
+            if (!a.missing.isEmpty()) text.append("\n\nNicht mehr vorhanden und deshalb nicht dabei: ").append(String.join(", ", a.missing));
+            new AlertDialog.Builder(this).setTitle("Als Datei speichern").setMessage(text).setNegativeButton("Abbrechen", null).setPositiveButton("Speicherort wählen", (d, w) -> {
+                saving = id;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE, Projects.name(this, id).replaceAll("[^\\p{L}\\p{N} ._()-]", "_") + ProjectFile.END);
+                try { startActivityForResult(i, SAVE_PROJECT); } catch (ActivityNotFoundException e) { toast("Keine Dateiauswahl gefunden"); }
+            }).show();
+        });
+    }
+
+    private void writeFile(Uri target) {
+        String id = saving != null ? saving : Projects.current(this);
+        work("Projekt wird gespeichert", (percent, stop) -> ProjectFile.save(this, new ProjectFile.Contents(this, id), target, percent, stop::get), () -> toast("Projektdatei gespeichert"));
+    }
+
+    private void openFile(Uri from) {
+        String[] id = {null};
+        work("Projektdatei wird geöffnet", (percent, stop) -> id[0] = ProjectFile.load(this, from, percent, stop::get), () -> { switchTo(id[0]); toast("„" + Projects.name(this, id[0]) + "“ ist geöffnet"); });
     }
 
     private void newProject() { askName("Neues Projekt", Projects.suggestion(), n -> switchTo(Projects.create(this, n))); }
@@ -2260,7 +2400,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     }
 
     private void askDelete(Projects.Entry e) {
-        new AlertDialog.Builder(this).setTitle("„" + e.name + "“ löschen?").setMessage("Der Schnitt lässt sich nicht wiederherstellen. Deine Videos und fertigen Filme bleiben erhalten.")
+        new AlertDialog.Builder(this).setTitle("„" + e.name + "“ löschen?").setMessage("Der Schnitt mit allen Versionen lässt sich nicht wiederherstellen. Deine Videos und fertigen Filme bleiben erhalten.")
                 .setNegativeButton("Abbrechen", null).setPositiveButton("Projekt löschen", (d, w) -> {
                     boolean open = e.id.equals(Projects.current(this));
                     Projects.delete(this, e.id);

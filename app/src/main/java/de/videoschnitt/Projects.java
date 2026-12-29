@@ -67,11 +67,112 @@ final class Projects {
 
     static void rename(Context c, String id, String name) { prefs(c).edit().putString("name " + id, name).apply(); }
 
+    static SharedPreferences kit(Context c, String id) { return c.getSharedPreferences("werkzeuge_" + id, Context.MODE_PRIVATE); }
+
+    // ---------- Versionen ----------
+    // Die geoeffnete Version steht in der Datei des Projekts, die uebrigen liegen unter ihrer Nummer im Ordner daneben.
+
+    static final class Version {
+        final int number;
+        final String name;
+        final long changed;
+        final boolean open;
+        final Project project;
+        Version(Project p, long changed, boolean open) { number = p.version; name = p.versionTitle(); this.changed = changed; this.open = open; project = p; }
+    }
+
+    private static File slots(Context c, String id) { return new File(folder(c), id + ".versionen"); }
+    private static File slot(Context c, String id, int number) { return new File(slots(c, id), number + ".json"); }
+
+    static int active(Context c, String id) { return read(c, id).version; }
+
+    /** Neueste Nummer zuerst. */
+    static List<Version> versions(Context c, String id) {
+        List<Version> out = new ArrayList<>();
+        Project now = read(c, id);
+        out.add(new Version(now, file(c, id).lastModified(), true));
+        File[] files = slots(c, id).listFiles((d, n) -> n.endsWith(".json"));
+        if (files != null) for (File f : files) {
+            try {
+                Project p = Project.read(text(f));
+                if (p.version != now.version) out.add(new Version(p, f.lastModified(), false));
+            } catch (org.json.JSONException e) { Log.w("videoschnitt", "Version", e); }
+        }
+        out.sort((a, b) -> b.number - a.number);
+        return out;
+    }
+
+    /** Nummer und Inhalt aller Versionen. */
+    static java.util.TreeMap<Integer, String> texts(Context c, String id) {
+        java.util.TreeMap<Integer, String> out = new java.util.TreeMap<>();
+        for (Version v : versions(c, id)) out.put(v.number, v.project.write());
+        return out;
+    }
+
+    /** Haelt den jetzigen Stand fest und arbeitet in einer Kopie mit der naechsten Nummer weiter. */
+    static void newVersion(Context c, String id, String name) throws IOException {
+        int most = 0;
+        for (Version v : versions(c, id)) most = Math.max(most, v.number);
+        put(c, id);
+        Project p = read(c, id);
+        p.version = most + 1;
+        p.versionName = name;
+        write(c, id, p.write());
+    }
+
+    static int nextVersion(Context c, String id) { return versions(c, id).get(0).number + 1; }
+
+    /** Oeffnet eine andere Version; die bisherige bleibt, wie sie ist. */
+    static void openVersion(Context c, String id, int number) throws IOException {
+        if (number == active(c, id)) return;
+        File from = slot(c, id, number);
+        String json = text(from);
+        try { Project.read(json); } catch (org.json.JSONException e) { throw new IOException("Diese Version ist nicht lesbar.", e); }
+        put(c, id);
+        write(c, id, json);
+        if (active(c, id) == number && !from.delete()) Log.w("videoschnitt", "Version doppelt");
+    }
+
+    /** Legt die geoeffnete Version zu den uebrigen. */
+    private static void put(Context c, String id) throws IOException {
+        slots(c, id).mkdirs();
+        long changed = file(c, id).lastModified();
+        File to = slot(c, id, active(c, id));
+        if (!write(to, text(c, id))) throw new IOException("Kein Platz zum Speichern.");
+        to.setLastModified(changed);
+    }
+
+    static void deleteVersion(Context c, String id, int number) { if (number != active(c, id) && !slot(c, id, number).delete()) Log.w("videoschnitt", "Version nicht geloescht"); }
+
+    static void renameVersion(Context c, String id, int number, String name) {
+        boolean open = number == active(c, id);
+        File f = open ? file(c, id) : slot(c, id, number);
+        long changed = f.lastModified();
+        try { Project p = Project.read(text(f)); p.versionName = name; write(f, p.write()); f.setLastModified(changed); }
+        catch (org.json.JSONException e) { Log.w("videoschnitt", "Version", e); }
+    }
+
+    /** Projekt aus einer Datei. */
+    static String adopt(Context c, String name, java.util.TreeMap<Integer, String> versions, int active) throws IOException {
+        List<String> have = new ArrayList<>();
+        for (Entry e : list(c)) have.add(e.name);
+        String unique = name;
+        for (int n = 2; have.contains(unique); n++) unique = name + " (" + n + ")";
+        String id = create(c, unique);
+        slots(c, id).mkdirs();
+        for (java.util.Map.Entry<Integer, String> v : versions.entrySet()) if (!write(v.getKey() == active ? file(c, id) : slot(c, id, v.getKey()), v.getValue())) { delete(c, id); throw new IOException("Kein Platz zum Speichern."); }
+        return id;
+    }
+
+    /** Aufnahmen und Lieder aus geoeffneten Projektdateien. */
+    static File media(Context c) { return new File(c.getFilesDir(), "projektmedien"); }
+
     static String copy(Context c, String id) {
         String made = create(c, name(c, id) + " (Kopie)");
         write(c, made, read(c, id).write());
-        SharedPreferences.Editor e = c.getSharedPreferences("werkzeuge_" + made, Context.MODE_PRIVATE).edit();
-        for (java.util.Map.Entry<String, ?> x : c.getSharedPreferences("werkzeuge_" + id, Context.MODE_PRIVATE).getAll().entrySet()) {
+        for (Version v : versions(c, id)) if (!v.open) { slots(c, made).mkdirs(); write(slot(c, made, v.number), v.project.write()); }
+        SharedPreferences.Editor e = kit(c, made).edit();
+        for (java.util.Map.Entry<String, ?> x : kit(c, id).getAll().entrySet()) {
             if (x.getValue() instanceof Integer) e.putInt(x.getKey(), (Integer) x.getValue());
             else if (x.getValue() instanceof Float) e.putFloat(x.getKey(), (Float) x.getValue());
             else e.putString(x.getKey(), String.valueOf(x.getValue()));
@@ -82,11 +183,20 @@ final class Projects {
 
     static void delete(Context c, String id) {
         if (!file(c, id).delete()) Log.w("videoschnitt", "Projekt nicht geloescht");
+        File[] old = slots(c, id).listFiles();
+        if (old != null) for (File f : old) f.delete();
+        slots(c, id).delete();
         prefs(c).edit().remove("name " + id).apply();
         c.deleteSharedPreferences("werkzeuge_" + id);
         // Zugriff auf Dateien zurueckgeben, die kein Projekt mehr braucht; Android erlaubt nur eine begrenzte Zahl
         StringBuilder rest = new StringBuilder();
-        for (Entry e : list(c)) rest.append(text(c, e.id).replace("\\/", "/"));
+        for (Entry e : list(c)) for (String s : texts(c, e.id).values()) rest.append(s.replace("\\/", "/"));
+        File[] sets = media(c).listFiles();
+        if (sets != null) for (File d : sets) {
+            File[] in = d.listFiles();
+            if (in != null) for (File f : in) if (rest.indexOf(android.net.Uri.fromFile(f).toString()) < 0) f.delete();
+            d.delete(); // gelingt nur, wenn er leer ist
+        }
         for (UriPermission p : c.getContentResolver().getPersistedUriPermissions())
             if (rest.indexOf(p.getUri().toString()) < 0) c.getContentResolver().releasePersistableUriPermission(p.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
     }
@@ -100,15 +210,21 @@ final class Projects {
         return out;
     }
 
-    static void write(Context c, String id, String json) {
-        File part = new File(folder(c), id + ".neu");
+    static void write(Context c, String id, String json) { write(file(c, id), json); }
+
+    private static boolean write(File to, String json) {
+        File part = new File(to.getPath() + ".neu");
         try (FileOutputStream out = new FileOutputStream(part)) { out.write(json.getBytes(StandardCharsets.UTF_8)); }
-        catch (IOException e) { Log.w("videoschnitt", "Speichern", e); return; }
-        if (!part.renameTo(file(c, id))) Log.w("videoschnitt", "Speichern: Umbenennen fehlgeschlagen");
+        catch (IOException e) { Log.w("videoschnitt", "Speichern", e); part.delete(); return false; }
+        if (part.renameTo(to)) return true;
+        Log.w("videoschnitt", "Speichern: Umbenennen fehlgeschlagen");
+        return false;
     }
 
-    private static String text(Context c, String id) {
-        try { return new String(Files.readAllBytes(file(c, id).toPath()), StandardCharsets.UTF_8); }
+    private static String text(Context c, String id) { return text(file(c, id)); }
+
+    private static String text(File f) {
+        try { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); }
         catch (IOException e) { Log.w("videoschnitt", "Laden", e); return ""; }
     }
 

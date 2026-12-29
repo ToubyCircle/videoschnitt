@@ -195,6 +195,14 @@ def play(seconds, name):
         time.sleep(wait)
         if wait == seconds: photo(name)
 
+def winding(name):
+    """Spult ueber die Leiste neben der Zeit nach hinten und wieder nach vorn."""
+    b = [b for t, b in screen() if t.split(' / ')[-1] == 'Vor- und zurückspulen']; seen = []
+    for part in (0.75, 0.3):
+        if b: shell('input', 'tap', str(int(b[0][0] + (b[0][2] - b[0][0]) * part)), str((b[0][1] + b[0][3]) // 2)); time.sleep(3)
+        seen.append(where())
+    print('   Spulen', b, seen); check('Spulen ' + name, bool(b) and seen[0] > seen[1] > 0); photo('34-spulen')
+
 def fullscreen(name, wide):
     """Vollbild im Reiter Export: gross, abspielbar, und zurueck."""
     tap('Vollbild'); time.sleep(3)

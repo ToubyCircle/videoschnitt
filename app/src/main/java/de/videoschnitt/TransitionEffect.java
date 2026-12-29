@@ -60,11 +60,11 @@ final class TransitionEffect implements GlEffect {
             + "    float u = clamp(t / 0.85, 0.0, 1.0), rest = pow(1.0 - u, 3.0), spin = kind == 26 ? 1.3 : 0.0;\n"
             + "    vec2 b = turn(pos, exp(-1.15 * rest), -spin * rest);\n"
             + "    float seen = max(inside(b, 0.02 + 0.45 * rest), smoothstep(0.75, 1.0, u)) * smoothstep(0.0, 0.16, t);\n"
-            + "    return mix(A(turn(pos, 2.4 * exp(5.25 * min(t, 0.4)), spin * (1.0 + 4.0 * min(t, 0.4)))), B(b), seen);\n"
+            + "    return mix(A(turn(pos, 2.4 * exp(3.2 * min(t, 0.4)), spin * (1.0 + 4.0 * min(t, 0.4)))), B(b), seen);\n"
             + "  }\n"
             + "  if (kind == 14) {\n" // das neue Bild ist zuerst ganz nah und faellt zurueck
             + "    float rest = pow(1.0 - clamp(t / 0.9, 0.0, 1.0), 3.0);\n"
-            + "    return mix(A(turn(pos, exp(-0.5 * t), 0.0)), B(turn(pos, exp(1.25 * rest), 0.0)), smoothstep(0.0, 0.22, t));\n"
+            + "    return mix(A(turn(pos, exp(-0.5 * t), 0.0)), B(turn(pos, exp(0.75 * rest), 0.0)), smoothstep(0.0, 0.22, t));\n"
             + "  }\n"
             + "  if (kind == 11) return mix(A(pos), B(pos), smoothstep(0.0, 1.0, t));\n"
             + "  if (kind == 12) {\n" // Hineindrehen
@@ -128,8 +128,15 @@ final class TransitionEffect implements GlEffect {
             + "    vec2 split = vec2(torn.z, 0.0);\n"
             + "    sum += torn.z > 0.0 ? vec3(B(q + split).r, B(q).g, B(q - split).b) : B(q);\n"
             + "  }\n"
-            + "  float glow = light.a * (light.r > light.b + 0.1 ? 0.6 + 0.4 * pos.x : 1.0);\n" // warmes Licht kommt von der Seite
-            + "  colour = vec4(mix(sum / float(n), light.rgb, clamp(glow, 0.0, 1.0)), 1.0);\n"
+            + "  vec3 seen = sum / float(n);\n"
+            + "  if (light.g > 0.5 && light.g < 0.9) {\n" // warmes Licht: ein schraeger Schein zieht durchs Bild, das darunter sichtbar bleibt
+            + "    float d = pos.x + 0.35 * pos.y + sign(light.r) * 1.7 * (1.0 - light.a), wave = 0.12 * sin(pos.y * 2.3 + 1.0);\n"
+            + "    float wide = exp(-pow((d + wave) / 0.62, 2.0)), core = exp(-pow((d - wave) / 0.2, 2.0)), a = smoothstep(0.0, 0.35, light.a);\n"
+            + "    vec3 shine = a * (vec3(0.62, 0.24, 0.05) * wide + vec3(0.3, 0.3, 0.17) * core) + light.b * vec3(0.4, 0.27, 0.14);\n"
+            + "    colour = vec4(1.0 - (1.0 - seen) * (1.0 - min(shine, 1.0)), 1.0);\n"
+            + "    return;\n"
+            + "  }\n"
+            + "  colour = vec4(mix(seen, light.rgb, clamp(light.a, 0.0, 1.0)), 1.0);\n"
             + "}\n";
 
     private final long startUs, endUs;
@@ -155,18 +162,18 @@ final class TransitionEffect implements GlEffect {
         float[] v = new float[13];
         v[SCALE] = 1;
         switch (type) {
-            case Project.FLASH: v[SCALE] = 1 + 0.08f * k; light(v, 1, 1, 1, 0.95f * soft); break;
-            case Project.BLACK: light(v, 0, 0, 0, soft); break;
-            case Project.LIGHT: v[SCALE] = 1 + 0.1f * k; v[BLUR] = 0.06f * soft; light(v, 1, 0.7f, 0.36f, 1.35f * soft); break;
+            case Project.FLASH: v[SCALE] = 1 + 0.08f * k; light(v, 1, 1, 1, 0.85f * (float) Math.pow(x, 6)); break; // ein Aufleuchten, keine weisse Flaeche
+            case Project.BLACK: light(v, 0, 0, 0, (float) Math.pow(x, 3.5)); break; // ganz schwarz nur am Schnitt selbst
+            case Project.LIGHT: v[SCALE] = 1 + 0.1f * k; v[BLUR] = 0.02f * k; light(v, side, 0.7f, (float) Math.pow(x, 6), soft); break; // Seite, Kennzahl fuer warm, Aufleuchten am Schnitt, Weg
             case Project.ZOOM: v[SCALE] = (float) Math.pow(2.4, k); break; // danach uebernimmt der Teil mit beiden Bildern
-            case Project.SPIN: v[ANGLE] = -side * 1.5708f * k; v[SCALE] = 1 + 0.5f * soft; break;
-            case Project.ROLL: v[ANGLE] = -side * 3.14159f * k; v[SCALE] = 1 + 0.35f * soft; break;
+            case Project.SPIN: v[ANGLE] = -side * 1.5708f * k; v[SCALE] = 1 + 0.2f * soft; break;
+            case Project.ROLL: v[ANGLE] = -side * 3.14159f * k; v[SCALE] = 1 + 0.15f * soft; break;
             case Project.SPIN_ZOOM: v[ANGLE] = 1.3f * k; v[SCALE] = (float) Math.pow(2.4, k); break;
             case Project.WHIP: v[X] = -side * 2.2f * k; break;
-            case Project.WHIP_UP: v[Y] = side * 2.2f * k; break;
+            case Project.WHIP_UP: v[Y] = side * 1.5f * k * x; break;
             case Project.SWIRL: v[SWIRL] = -side * 5.5f * k; v[SCALE] = 1 + 0.3f * soft; break;
-            case Project.PIXELS: v[PIXEL] = x <= 0.02f ? 0 : 0.012f * (float) Math.pow(2, Math.floor(5.2 * x)); break;
-            case Project.BLUR: v[BLUR] = 0.2f * soft; v[SCALE] = 1 + 0.12f * soft; light(v, 1, 1, 1, 0.18f * soft); break;
+            case Project.PIXELS: v[PIXEL] = x <= 0.02f ? 0 : 0.012f * (float) Math.pow(2, Math.floor(4.4 * x)); break;
+            case Project.BLUR: v[BLUR] = 0.1f * k; v[SCALE] = 1 + 0.08f * soft; break;
             case Project.SHAKE: v[SCALE] = 1 + 0.14f * soft; v[X] = 0.13f * soft * (float) Math.sin(t / 13_000.0); v[Y] = 0.11f * soft * (float) Math.cos(t / 10_000.0); v[ANGLE] = 0.05f * soft * (float) Math.sin(t / 17_000.0); break;
             case Project.GLITCH: v[TORN] = 0.8f * soft; v[SPLIT] = 0.05f * soft; v[SCALE] = 1 + 0.06f * soft; break;
             default: break;

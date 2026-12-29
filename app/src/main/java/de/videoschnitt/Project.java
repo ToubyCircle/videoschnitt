@@ -266,6 +266,9 @@ final class Project {
     final List<Sound> sounds = new ArrayList<>();
     Sound music;
     int format;
+    /** Nummer und Name der Version, siehe Projects. */
+    int version = 1;
+    String versionName = "";
     /** true: Rand abschneiden, damit das Bild gefuellt ist; false: schwarze Balken. */
     boolean fill = true;
 
@@ -292,7 +295,7 @@ final class Project {
 
     String write() {
         try {
-            JSONObject o = new JSONObject().put("clips", list(clips)).put("material", list(material)).put("format", format).put("fill", fill);
+            JSONObject o = new JSONObject().put("clips", list(clips)).put("material", list(material)).put("format", format).put("fill", fill).put("version", version).put("versionName", versionName);
             JSONArray t = new JSONArray(), n = new JSONArray();
             for (Text x : texts) t.put(x.write());
             for (Sound x : sounds) n.put(x.write());
@@ -319,6 +322,8 @@ final class Project {
         for (int i = 0; i < o.getJSONArray("clips").length(); i++) p.clips.add(Clip.read(o.getJSONArray("clips").getJSONObject(i)));
         for (int i = 0; i < o.getJSONArray("material").length(); i++) p.material.add(Clip.read(o.getJSONArray("material").getJSONObject(i)));
         p.format = o.getInt("format");
+        p.version = Math.max(1, o.optInt("version", 1));
+        p.versionName = o.optString("versionName");
         p.fill = o.getBoolean("fill");
         JSONObject m = o.optJSONObject("music");
         if (m != null) p.music = Sound.read(m);
@@ -457,6 +462,8 @@ final class Project {
         for (long b : music.beats.times) if (b + shift >= music.atMs && b + shift < end) out.add(b + shift);
         return out.build().toArray();
     }
+
+    String versionTitle() { return versionName.isEmpty() ? "Version " + version : versionName; }
 
     static void save(Context c, String json) { Projects.write(c, Projects.current(c), json); }
 
