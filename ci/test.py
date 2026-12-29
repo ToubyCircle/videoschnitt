@@ -197,7 +197,9 @@ def play(seconds, name):
 
 def fullscreen(name, wide):
     """Vollbild im Reiter Export: gross, abspielbar, und zurueck."""
-    tap('Vollbild'); time.sleep(3); seen = screen(); names = [t for t, b in seen]; box = [b for t, b in seen if t == 'Bild']; photo(name)
+    tap('Vollbild'); time.sleep(3)
+    if 'Got it' in text(): tap('Got it') # Hinweis von Android beim ersten Mal
+    seen = screen(); names = [t for t, b in seen]; box = [b for t, b in seen if t == 'Bild']; photo(name)
     print('   Vollbild', box, names, shell('wm', 'size').split()[-1:])
     a, b = sorted(int(v) for v in shell('wm', 'size').split()[-1].split('x')); w, h = (box[0][2] - box[0][0], box[0][3] - box[0][1]) if box else (0, 0)
     check('Vollbild ' + name, (w > h) == wide and max(w, h) > 0.9 * b and min(w, h) > 0.9 * a and 'Film erstellen' not in names and 'Vollbild beenden' in names)
