@@ -10,8 +10,10 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import org.json.JSONArray;
@@ -39,27 +41,75 @@ final class Openverse {
 
     private Openverse() {}
 
-    /** test: Adresse eines nachgestellten Diensts oder leer. */
-    static Page search(String words, int page, String test) throws IOException {
+    /** Eine laufende Suche. Sie geht von der genauen Anfrage zu immer weiteren ueber, bis genug Lieder da sind. */
+    static final class Search {
+        private static final int ENOUGH = 40, CALLS = 5, DEEPEST = 12; // ohne Anmeldung gibt der Dienst hoechstens 240 Treffer je Anfrage und 20 je Abruf her
+        final List<String> queries;
+        private final Set<String> known = new HashSet<>();
+        private final String test;
+        private int phase, page;
+
+        Search(String typed, String test) { queries = SearchWords.plan(typed); this.test = test; }
+
+        /** Es gab zu wenig Genaues, jetzt kommt Aehnliches. */
+        boolean wider() { return phase > 0; }
+        boolean more() { return phase <= queries.size() && !queries.isEmpty(); }
+
+        /** Weitere Lieder; mehrere Abrufe, damit gleich eine ordentliche Liste dasteht. */
+        List<Song> next() throws IOException {
+            List<Song> out = new ArrayList<>();
+            for (int call = 0; call < CALLS && more() && out.size() < ENOUGH; call++) {
+                // Zuletzt auch Lieder, die beim Dienst nicht als Musik eingeordnet, aber so verschlagwortet sind
+                boolean loose = phase == queries.size();
+                Page p;
+                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, test); }
+                catch (IOException e) {
+                    if (out.isEmpty()) throw e;
+                    android.util.Log.w("videoschnitt", "Musiksuche nur teilweise", e);
+                    break; // lieber die schon gefundenen zeigen
+                }
+                for (Song s : p.songs) if (known.add(s.id)) out.add(s);
+                page++;
+                if (!p.more || page >= DEEPEST) { phase++; page = 0; }
+            }
+            return out;
+        }
+    }
+
+    /** loose: ohne Einordnung als Musik. test: Adresse eines nachgestellten Diensts oder leer. */
+    private static Page search(String words, int page, boolean loose, String test) throws IOException {
         // Nur Lizenzen, die auch veroeffentlichte und bearbeitete Verwendung erlauben: kein NC, kein ND, kein SA
-        String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + "&license=by,cc0,pdm&category=music&page_size=20&page=" + page;
+        String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + "&license=by,cc0,pdm" + (loose ? "&length=medium" : "&category=music") + "&page_size=20&page=" + page;
         HttpURLConnection c = open((test.isEmpty() ? BASE : test) + query, test);
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
             copy(in, all, 4_000_000, -1, p -> { }, () -> false);
-            return parse(new String(all.toByteArray(), StandardCharsets.UTF_8), !test.isEmpty());
+            return parse(new String(all.toByteArray(), StandardCharsets.UTF_8), loose, !test.isEmpty());
         } catch (JSONException e) { throw new IOException("Die Antwort der Musiksuche ist nicht lesbar", e); }
         finally { c.disconnect(); }
     }
 
-    static Page parse(String json, boolean test) throws JSONException {
+    /** Ist ein Fund ohne Einordnung trotzdem Musik? */
+    private static boolean musical(JSONObject r) {
+        String kind = text(r, "category");
+        if (kind.equals("music")) return true;
+        if (!kind.isEmpty()) return false;
+        JSONArray tags = r.optJSONArray("tags");
+        for (int i = 0; tags != null && i < tags.length(); i++) {
+            JSONObject t = tags.optJSONObject(i);
+            if (t != null && text(t, "name").toLowerCase(Locale.ROOT).matches(".*(music|song|melod|instrumental|soundtrack|beat|synth|techno|trance).*")) return true;
+        }
+        return false;
+    }
+
+    static Page parse(String json, boolean loose, boolean test) throws JSONException {
         JSONObject o = new JSONObject(json);
         Page out = new Page();
         out.more = o.optInt("page", 1) < o.optInt("page_count", 1);
         JSONArray list = o.getJSONArray("results");
         for (int i = 0; i < list.length(); i++) {
             JSONObject r = list.optJSONObject(i);
-            if (r == null) continue;
+            if (r == null || loose && !musical(r)) continue;
             Song s = new Song();
             String kind = text(r, "license").toLowerCase(Locale.ROOT), version = text(r, "license_version");
             if (kind.equals("by")) s.license = ("CC BY " + version).trim();

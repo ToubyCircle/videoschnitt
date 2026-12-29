@@ -13,17 +13,34 @@ class Service(http.server.BaseHTTPRequestHandler):
             if m: self.send_header('Content-Range', f'bytes {at}-{end - 1}/{len(body)}')
             self.send_header('Content-Type', 'audio/mp4'); self.send_header('Content-Length', str(end - at)); self.end_headers(); self.wfile.write(body[at:end]); return
         if q.get('q') == ['rock']: self.send_response(429); self.send_header('Content-Length', '0'); self.end_headers(); return
-        page = int(q['page'][0]); songs = [('Nachtlauf', 'by'), ('Verboten', 'by-nc'), ('Freiflug', 'cc0')] if page == 1 else [('Zugabe', 'cc0')]
-        out = {'result_count': 4, 'page_count': 2, 'page_size': 20, 'page': page, 'results': [{'id': f'lied-{page}-{i}', 'title': t, 'creator': 'Anna Beispiel', 'foreign_landing_url': 'https://example.org/lied', 'url': 'http://10.0.2.2:8765/lied', 'license': l,
+        page = int(q['page'][0]); word = q['q'][0]; pages = 1
+        if word == 'drum and bass' and 'category' in q: pages = 4; songs = [('Nachtlauf', 'by'), ('Verboten', 'by-nc'), ('Freiflug', 'cc0')] + [(f'Stueck {page}-{i}', 'cc0') for i in range(17)] if page == 1 else [(f'Stueck {page}-{i}', 'cc0') for i in range(20)]
+        elif word == 'calm drone' and 'category' in q: songs = [('Ruheflug', 'cc0')]
+        elif word == 'drone': songs = [('Ruheflug', 'cc0'), ('Propeller', 'by')]
+        else: songs = []
+        out = {'result_count': 4, 'page_count': pages, 'page_size': 20, 'page': page, 'results': [{'id': 'lied-' + re.sub('[^a-z0-9]', '-', t.lower()), 'title': t, 'creator': 'Anna Beispiel', 'foreign_landing_url': 'https://example.org/lied', 'url': 'http://10.0.2.2:8765/lied', 'license': l,
                'license_version': '4.0', 'license_url': 'https://creativecommons.org/licenses/by/4.0/', 'source': 'jamendo', 'duration': 60000, 'filetype': 'm4a', 'filesize': None} for i, (t, l) in enumerate(songs)]}
         body = json.dumps(out).encode(); self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
 threading.Thread(target=http.server.ThreadingHTTPServer(('0.0.0.0', 8765), Service).serve_forever, daemon=True).start()
 shell('setprop', 'debug.gyrocut.musik', 'http://10.0.2.2:8765')
 tap('Schnitt'); time.sleep(2); tap_tool('Musik'); tap('Freie Musik im Internet suchen'); time.sleep(2); photo('22-suche'); layout()
+# Eigene, deutsche Begriffe: einmal ueber den Knopf, einmal ueber die Tastatur
+tap('Stil, Stimmung oder Titel'); shell('input', 'text', 'ruhige%sdrohne'); time.sleep(1); clear(); tap('Suchen'); check('Eigene Begriffe', logged('Musiksuche 2', 60) and shows('Ruheflug') and shows('Propeller') and shows('Lieder zu „calm drone“ und Ähnlichem')); photo('22-eigene')
+print('  ', [urllib.parse.parse_qs(p.split('?')[1])['q'] for p in asked])
+shell('input', 'keycombination', '113', '29'); field = [b for t, b in screen() if t.casefold().startswith('ruhige drohne')]; print('   Feld', field)
+if field: shell('input', 'tap', str(field[0][2] - 20), str((field[0][1] + field[0][3]) // 2))
+for _ in range(20): shell('input', 'keyevent', '67')
+shell('input', 'text', 'drone'); clear(); shell('input', 'keyevent', '66'); check('Suche ueber die Tastatur', logged('Musiksuche 2', 60) and shows('Propeller')); photo('22-tastatur')
 tap('Rock'); check('Fehler wird erklaert', shows('Zu viele Suchanfragen', 30))
-clear(); tap('Drum and Bass'); check('Musiksuche', logged('Musiksuche 2', 60) and shows('Nachtlauf') and 'Verboten' not in text()); photo('22-treffer'); layout()
+clear(); tap('Drum and Bass'); check('Musiksuche', logged('Musiksuche 59', 60) and shows('Nachtlauf') and 'Verboten' not in text()); photo('22-treffer'); layout()
 check('Suche richtig gestellt', any('q=drum+and+bass' in p and 'license=by,cc0,pdm' in p and 'category=music' in p for p in asked)); print('  ', asked[:3])
-tap_start('Mehr anzeigen'); check('Mehr Lieder', logged('Musiksuche 3', 60) and shows('Zugabe'))
+many = [b for t, b in screen() if 'Beispiel' in t]; print('   Lieder zugleich zu sehen', len(many)); clear()
+for _ in range(12):
+    shell('input', 'swipe', '500', str(many[-1][1]), '500', str(many[0][1]), '250')
+    if any('Musiksuche 79' in l for l in log()): break
+check('Laedt beim Blaettern nach', logged('Musiksuche 79', 30)); photo('22-mehr')
+for _ in range(20): shell('input', 'swipe', '500', str(many[0][3]), '500', str(many[-1][3]), '150')
+time.sleep(1)
 clear(); tap_start('Nachtlauf'); check('Vorhoeren', logged('Vorhoeren laeuft', 60)); photo('22-hoeren')
 clear(); tap('Verwenden'); check('Lied geladen, Takt gefunden', logged('Takt 1', 120)); time.sleep(4)
 tap('Gestalten'); time.sleep(2); check('Nachweis nur im Export', 'Musiknachweis' not in text())

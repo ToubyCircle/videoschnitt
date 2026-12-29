@@ -14,7 +14,7 @@ public class OpenverseTest {
     @Test public void nimmtNurBrauchbares() throws JSONException {
         Openverse.Page p = Openverse.parse("{\"result_count\":7,\"page_count\":3,\"page_size\":20,\"page\":1,\"results\":[" + String.join(",",
             song("a-1", "by", "http://x.org/a.mp3", 90000), song("a-2", "by-nc", "https://x.org/a.mp3", 90000), song("a-3", "by-nd", "https://x.org/a.mp3", 90000), song("a-4", "by-sa", "https://x.org/a.mp3", 90000),
-            song("a-5", "cc0", "https://x.org/a.mp3", 5000), song("../a", "cc0", "https://x.org/b.mp3", 90000), song("a-7", "cc0", "ftp://x.org/b.mp3", 90000)) + "]}", false);
+            song("a-5", "cc0", "https://x.org/a.mp3", 5000), song("../a", "cc0", "https://x.org/b.mp3", 90000), song("a-7", "cc0", "ftp://x.org/b.mp3", 90000)) + "]}", false, false);
         assertTrue(p.more);
         assertEquals(2, p.songs.size());
         Openverse.Song s = p.songs.get(0);
@@ -23,7 +23,11 @@ public class OpenverseTest {
         assertEquals("a", p.songs.get(1).id);
         assertEquals("Wikimedia", s.source);
         assertEquals("Musik: „Night Run“ von Anna B, https://www.jamendo.com/track/1, Lizenz: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), für den Film angepasst", s.credit());
-        assertFalse(Openverse.parse("{\"results\":[]}", false).more);
-        try { Openverse.parse("{\"detail\":\"x\"}", false); fail(); } catch (JSONException expected) { assertNotNull(expected); }
+        assertFalse(Openverse.parse("{\"results\":[]}", false, false).more);
+        // Ohne Einordnung zaehlen nur Funde, die als Musik verschlagwortet sind
+        String a = song("b-1", "by", "https://x.org/a.mp3", 90000), b = song("b-2", "by", "https://x.org/a.mp3", 90000).replace("\"genres\":null", "\"category\":null,\"tags\":[{\"name\":\"Calm Music\"}]"), c = song("b-3", "by", "https://x.org/a.mp3", 90000).replace("\"genres\":null", "\"category\":\"podcast\",\"tags\":[{\"name\":\"music\"}]");
+        assertEquals("b-2", Openverse.parse("{\"results\":[" + a + "," + b + "," + c + "]}", true, false).songs.get(0).id);
+        assertEquals(1, Openverse.parse("{\"results\":[" + a + "," + b + "," + c + "]}", true, false).songs.size());
+        try { Openverse.parse("{\"detail\":\"x\"}", false, false); fail(); } catch (JSONException expected) { assertNotNull(expected); }
     }
 }

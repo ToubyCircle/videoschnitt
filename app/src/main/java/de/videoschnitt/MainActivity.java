@@ -2338,7 +2338,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
     }
 
-    private static final String[][] STYLES = {{"Drum and Bass", "drum and bass"}, {"Elektronisch", "electronic"}, {"Episch", "epic cinematic"}, {"Rock", "rock"}, {"Hip-Hop", "hip hop"}, {"Entspannt", "chill"}, {"Ambient", "ambient"}, {"Synthwave", "synthwave"}, {"Akustisch", "acoustic"}};
+    private static final String[][] STYLES = {{"Drum and Bass", "drum and bass"}, {"Elektronisch", "electronic"}, {"Episch", "epic cinematic"}, {"Rock", "rock"}, {"Hip-Hop", "hip hop"}, {"Entspannt", "chill"}, {"Ambient", "ambient"}, {"Synthwave", "synthwave"}, {"Akustisch", "acoustic"}, {"Filmmusik", "cinematic"}, {"Techno", "techno"}, {"House", "house"}, {"Dubstep", "dubstep"}, {"Trap", "trap"}, {"Lo-Fi", "lofi"}, {"Metal", "metal"}, {"Punk", "punk"}, {"Funk", "funk"}, {"Jazz", "jazz"}, {"Reggae", "reggae"}, {"Klavier", "piano"}, {"Orchester", "orchestral"}, {"Fröhlich", "happy"}, {"Motivierend", "motivational"}, {"Düster", "dark"}};
     /** Zaehlt Suchen und Vorhoeren, damit verspaetete Antworten nichts mehr aendern. */
     private int asked;
 
@@ -2355,7 +2355,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         LinearLayout line = new LinearLayout(this);
         line.setPadding(dp(18), 0, dp(10), 0);
         EditText words = new EditText(this);
-        words.setHint("Stil oder Stimmung, am besten englisch");
+        words.setHint("Stil, Stimmung oder Titel");
         words.setSingleLine();
         words.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2374,50 +2374,54 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Openverse.Song> songs = new ArrayList<>();
         android.widget.ArrayAdapter<CharSequence> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
         list.setAdapter(adapter);
-        box.addView(list, new LinearLayout.LayoutParams(-1, dp(300)));
-        TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du nach dem Export. " + Openverse.NOTE, 12);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - 400))));
+        TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. " + Openverse.NOTE, 12);
         note.setTextColor(getColor(R.color.muted));
         note.setPadding(dp(22), dp(6), dp(22), 0);
         box.addView(note);
         Openverse.Song[] pick = {null};
-        String[] query = {""};
-        int[] page = {0};
-        boolean[] more = {false};
+        Openverse.Search[] search = {null};
+        // laeuft gerade ein Abruf; darf beim Blaettern von selbst weitergeladen werden
+        boolean[] busy = {false}, flow = {false};
         AlertDialog d = new AlertDialog.Builder(this).setTitle("Freie Musik").setView(box).setPositiveButton("Verwenden", (x, w) -> fetch(pick[0]))
                 .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic()).setOnDismissListener(x -> { asked++; silence(); }).create();
         Runnable next = () -> {
-            int mine = ++asked, want = page[0] + 1;
-            String q = query[0];
-            state.setText("Suche läuft …");
+            if (busy[0]) return;
+            busy[0] = true;
+            int mine = ++asked;
+            Openverse.Search now = search[0];
+            if (songs.isEmpty()) state.setText("Suche läuft …");
             new Thread(() -> {
-                Openverse.Page got = null;
+                List<Openverse.Song> got = null;
                 String problem = null;
-                try { got = Openverse.search(q, want, testService()); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Musiksuche", e); problem = e.getMessage(); }
-                Openverse.Page result = got;
+                try { got = now.next(); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Musiksuche", e); problem = e.getMessage(); }
+                List<Openverse.Song> result = got;
                 String trouble = problem;
                 runOnUiThread(() -> {
                     if (mine != asked || isDestroyed()) return;
-                    if (result == null) { state.setText(trouble == null ? "Die Suche hat nicht geklappt" : trouble); return; }
-                    page[0] = want;
-                    more[0] = result.more;
+                    busy[0] = false;
+                    flow[0] = result != null && !result.isEmpty();
+                    if (result == null) { state.setText(trouble == null ? "Die Suche hat nicht geklappt" : trouble); }
                     if (adapter.getCount() > songs.size()) adapter.remove(adapter.getItem(songs.size()));
-                    for (Openverse.Song s : result.songs) {
+                    if (result != null) for (Openverse.Song s : result) {
                         songs.add(s);
                         adapter.add(twoLines(s.title, s.artist + ", " + s.durationMs / 60000 + String.format(Locale.ROOT, ":%02d", s.durationMs / 1000 % 60) + ", " + s.license + ", " + s.source));
                     }
-                    if (more[0]) adapter.add(twoLines("Mehr anzeigen", "Weitere Lieder laden"));
-                    state.setText(songs.isEmpty() ? more[0] ? "Hier ist nichts Passendes dabei. Lade weitere Lieder." : "Nichts gefunden. Versuche ein anderes, am besten englisches Wort." : "Zum Anhören antippen");
+                    if (now.more() || result == null) adapter.add(twoLines("Mehr anzeigen", "Weitere Lieder laden"));
+                    // Beim Vorhoeren bleibt der Name des Lieds stehen
+                    if (result != null && pick[0] == null) state.setText(songs.isEmpty() ? now.more() ? "Hier ist nichts Passendes dabei. Lade weitere Lieder." : "Nichts gefunden. Versuche ein anderes Wort."
+                            : songs.size() + (now.more() ? "+" : "") + (songs.size() == 1 && !now.more() ? " Lied zu „" : " Lieder zu „") + now.queries.get(0) + "“" + (now.wider() ? " und Ähnlichem" : "") + ", zum Anhören antippen");
                     Log.i("videoschnitt", "Musiksuche " + songs.size());
                 });
             }, "Musiksuche").start();
         };
         java.util.function.Consumer<String> start = q -> {
-            String clean = q.trim();
-            if (clean.isEmpty()) return;
+            Openverse.Search fresh = new Openverse.Search(q, testService());
+            if (!fresh.more()) return;
             ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(words.getWindowToken(), 0);
             silence();
-            query[0] = clean;
-            page[0] = 0;
+            search[0] = fresh;
+            busy[0] = flow[0] = false;
             pick[0] = null;
             songs.clear();
             adapter.clear();
@@ -2433,6 +2437,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             pick[0] = songs.get(i);
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             stream(pick[0], state);
+        });
+        // Kurz vor dem Ende der Liste gleich weiterladen
+        list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(android.widget.AbsListView view, int now) { }
+            @Override public void onScroll(android.widget.AbsListView view, int first, int seen, int all) {
+                if (first > 0 && flow[0] && !busy[0] && search[0].more() && first + seen >= all - 5) next.run();
+            }
         });
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
