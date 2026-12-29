@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
@@ -963,14 +964,42 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         playing(on);
         frame.setKeepScreenOn(on);
         handler.removeCallbacks(tick);
+        movedAt = SystemClock.uptimeMillis();
         if (on) handler.post(tick);
+    }
+
+    /** Wann und wo der Film zuletzt weiterlief, und wie oft er seither neu angestossen wurde. */
+    private long movedAt, movedTo;
+    private int pushed;
+
+    /** Der Player bleibt kurz vor dem Filmende manchmal stehen, obwohl er meldet, dass er spielt. Dann hilft ein Sprung an dieselbe Stelle, sonst ein neuer Anlauf. */
+    private boolean freed(long at) {
+        long now = SystemClock.uptimeMillis();
+        if (at != movedTo || !player.isPlaying()) {
+            if (at > movedTo) pushed = 0;
+            movedTo = at;
+            movedAt = now;
+            return false;
+        }
+        if (now - movedAt < 1200) return false;
+        Log.w("videoschnitt", "Wiedergabe haengt bei " + at + ", Anlauf " + (pushed + 1));
+        movedAt = now;
+        if (++pushed > 4) { pushed = 0; player.pause(); return true; }
+        if (pushed % 2 == 1) { player.seekTo(at); return false; }
+        position = Math.max(0, at - 250);
+        playNext = true;
+        drop();
+        load();
+        return true;
     }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (player == null) return;
             if (!scrubbing) {
-                position = Math.min(player.getCurrentPosition(), shown.durationMs());
+                long at = player.getCurrentPosition();
+                if (freed(at)) return;
+                position = Math.min(at, shown.durationMs());
                 timeline.setPosition(position);
                 showTime();
                 if (aiming) followAim();
