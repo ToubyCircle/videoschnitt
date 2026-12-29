@@ -203,9 +203,12 @@ def fullscreen(name, wide):
     print('   Vollbild', box, names, shell('wm', 'size').split()[-1:])
     a, b = sorted(int(v) for v in shell('wm', 'size').split()[-1].split('x')); w, h = (box[0][2] - box[0][0], box[0][3] - box[0][1]) if box else (0, 0)
     check('Vollbild ' + name, (w > h) == wide and max(w, h) > 0.9 * b and min(w, h) > 0.9 * a and 'Film erstellen' not in names and 'Vollbild beenden' in names)
-    at = where(); tap('Abspielen'); time.sleep(5); photo(name + '-spielt')
+    at = where(); print('   Abspielen um', shell('date', '+%T').strip()); tap('Abspielen'); time.sleep(5); photo(name + '-spielt')
     shell('input', 'tap', str(w // 2), str(h // 3)); time.sleep(1) # holt die Leiste zurueck
     p = [b for t, b in seen if t == 'Abspielen'][0]; shell('input', 'tap', str((p[0] + p[2]) // 2), str((p[1] + p[3]) // 2)); time.sleep(2)
+    print('   erster Versuch', at, where(), 'jetzt', shell('date', '+%T').strip())
+    for l in adb('logcat', '-d').splitlines()[-4000:]:
+        if re.search(r' videoschnitt: |CompositionPlayer|ExoPlayerImplInternal|MediaCodec.*(rror|xception)|AudioTrack.*(rror|stop|pause)|StuckPlayer', l): print('     ', l[6:200])
     if where() == at: tap('Abspielen'); time.sleep(12); shell('input', 'tap', str(w // 2), str(h // 3)); time.sleep(4) # langsamer Rechner: Vorschau war noch nicht bereit
     print('   Stelle', at, where()); check('Vollbild spielt ab', where() != at and shows('Vollbild beenden', 5)); photo(name + '-leiste')
 
