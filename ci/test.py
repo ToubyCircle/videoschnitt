@@ -206,6 +206,7 @@ def fullscreen(name, wide):
     at = where(); tap('Abspielen'); time.sleep(5); photo(name + '-spielt')
     shell('input', 'tap', str(w // 2), str(h // 3)); time.sleep(1) # holt die Leiste zurueck
     p = [b for t, b in seen if t == 'Abspielen'][0]; shell('input', 'tap', str((p[0] + p[2]) // 2), str((p[1] + p[3]) // 2)); time.sleep(2)
+    if where() == at: tap('Abspielen'); time.sleep(12); shell('input', 'tap', str(w // 2), str(h // 3)); time.sleep(4) # langsamer Rechner: Vorschau war noch nicht bereit
     print('   Stelle', at, where()); check('Vollbild spielt ab', where() != at and shows('Vollbild beenden', 5)); photo(name + '-leiste')
 
 def frames(path):
