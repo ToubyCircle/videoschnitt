@@ -141,7 +141,7 @@ final class Openverse {
     static File load(Song s, File folder, String test, IntConsumer percent, BooleanSupplier stop) throws IOException {
         folder.mkdirs();
         File out = new File(folder, s.id + "." + (s.type.isEmpty() ? "mp3" : s.type)), part = new File(folder, s.id + ".teil");
-        if (out.exists()) return out;
+        if (out.exists()) { out.setLastModified(System.currentTimeMillis()); return out; }
         HttpURLConnection c = open(s.url, test);
         try (InputStream in = c.getInputStream(); FileOutputStream file = new FileOutputStream(part)) {
             long size = c.getContentLengthLong(), got = copy(in, file, MOST, size, percent, stop);

@@ -14,7 +14,7 @@ import java.nio.ByteBuffer;
 /** Ein gezeichneter Text als Textur: Deckung, Reihenfolge der Buchstaben, Schatten und Abstand zur Kante. */
 final class Lettering {
     private static final Typeface[] FACES = {
-        // Die vierte ersetzt init() durch die mitgelieferte Schreibmaschinenschrift
+        // Die fuenfte ersetzt init() durch die mitgelieferte Schreibmaschinenschrift
         Typeface.create("sans-serif-medium", Typeface.BOLD), Typeface.create("sans-serif-black", Typeface.NORMAL), Typeface.create("sans-serif-condensed", Typeface.BOLD),
         Typeface.create("serif", Typeface.BOLD), Typeface.create("monospace", Typeface.BOLD), Typeface.create("cursive", Typeface.BOLD), Typeface.create("monospace", Typeface.BOLD)};
     private static boolean ready;

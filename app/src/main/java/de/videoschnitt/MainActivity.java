@@ -456,7 +456,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             raw = to == TAKES;
             bind(project);
             position = Math.max(0, Math.min(places[raw ? 0 : 1], shown.durationMs() - 1));
-            message.setText("");
+            quiet();
         }
         refresh();
         if (other) load();
@@ -510,6 +510,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         position = Math.max(0, Math.min(position, Math.max(0, shown.durationMs() - 1)));
         refresh();
         load();
+        if (lost) checkFiles(); // vielleicht ist der Clip dazu gerade weggefallen
     }
 
     private void save() {
@@ -525,7 +526,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             undo.push(saved);
             if (undo.size() > 60) undo.removeLast();
             saved = now;
-            Project.save(this, now);
+            if (!Project.save(this, now)) toast("Dein Projekt konnte nicht gespeichert werden. Ist der Speicher voll?");
         }
     }
 
@@ -613,7 +614,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 move();
                 tool("Entfernen", R.drawable.i_trash, this::removeRecording);
             } else if (some) {
-                tool("Video dazu", R.drawable.i_video, () -> chooseVideos());
+                tool("Video dazu", R.drawable.i_video, this::chooseVideos);
                 tool("Markieren", R.drawable.i_mark, () -> { markFrom = position; refresh(); });
                 tool("Format", R.drawable.i_format, this::askFormat);
             }
@@ -835,14 +836,22 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     static String clock(long ms) { return String.format(Locale.GERMAN, "%d:%02d,%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10); }
 
+    private boolean lost; // eine Datei des Films fehlt
+
+    /** Nimmt Meldungen der Vorschau zurueck; der Hinweis auf fehlende Dateien bleibt. */
+    private void quiet() { message.setText(lost ? "Mindestens eine Datei dieses Films wurde gelöscht oder verschoben." : ""); }
+
     private void checkFiles() {
         List<String> uris = new ArrayList<>();
         for (Project.Clip c : project.clips) uris.add(c.uri);
         for (Project.Clip c : project.material) uris.add(c.uri);
         if (project.music != null) uris.add(project.music.uri);
+        for (Project.Sound x : project.sounds) uris.add(x.uri);
+        lost = false;
+        Project asked = project;
         worker.execute(() -> {
             for (String u : new java.util.LinkedHashSet<>(uris)) if (!Media.readable(this, u)) {
-                handler.post(() -> { if (!isDestroyed()) message.setText("Mindestens eine Datei dieses Films wurde gelöscht oder verschoben."); });
+                handler.post(() -> { if (isDestroyed() || asked != project) return; lost = true; quiet(); });
                 return;
             }
         });
@@ -886,7 +895,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 load();
             };
             if (panelScroll.getVisibility() != View.VISIBLE) {
-                message.setText("");
+                quiet();
                 work("Stabilisierung wird berechnet", (percent, stop) -> problem[0] = Steadies.prepare(this, now, percent, stop::get), done);
                 return;
             }
@@ -945,7 +954,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             Log.i("videoschnitt", "Vorschau laedt");
             player.setComposition(Film.build(shown, 720, 60, false, raw, overview && panelScroll.getVisibility() == View.VISIBLE && selected >= 0 ? 1.7f : 1, live), still());
             player.prepare();
-            message.setText("");
+            quiet();
             if (playNext) player.play();
             playNext = false;
             retried = false;
@@ -1125,7 +1134,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         int[] bad = {0};
         work("Videos werden gelesen", (percent, stop) -> {
             for (Uri u : uris) {
-                try { added.add(Media.clip(this, u)); } catch (IOException e) { Log.w("videoschnitt", "Video", e); bad[0]++; }
+                try { added.add(Media.clip(this, u)); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Video", e); bad[0]++; }
                 percent.accept(100 * (added.size() + bad[0]) / uris.size());
             }
         }, () -> {
@@ -1146,9 +1155,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             for (Project.Clip c : project.clips) if (c.auto) project.stale = true;
             boolean first = project.material.isEmpty() && project.clips.isEmpty();
             if (steady > 0) toast("Bewegungsdaten gefunden, Stabilisierung ist eingeschaltet");
-            long at = shown.durationMs();
             if (!raw) goTo(TAKES);
-            at = shown.durationMs();
+            long at = shown.durationMs();
             shown.clips.addAll(added);
             position = at;
             changed();
@@ -1213,6 +1221,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             // Falls die Arbeit festhaengt, machen neue Auftraege auf einem frischen Faden weiter
             worker.shutdownNow();
             worker = Executors.newSingleThreadExecutor();
+            preparing = false; // was noch wartete, kommt nicht mehr dran
             if (title.equals(PASSING)) Tail.skip(Film.tails(shown, 720, false));
             if (!Steadies.missing(shown)) load();
         }).show();
@@ -1224,7 +1233,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             runOnUiThread(() -> {
                 if (isDestroyed() || stop.get()) return;
                 d.dismiss();
-                if (problem != null) toast("Das hat nicht geklappt: " + problem.getMessage()); else done.run();
+                if (problem != null) toast("Das hat nicht geklappt" + (problem.getMessage() == null ? "" : ": " + problem.getMessage())); else done.run();
                 if (player == null && !Steadies.missing(shown)) load();
             });
         });
@@ -1811,7 +1820,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             Project.Text t = new Project.Text();
             t.text = text;
             t.atMs = Math.max(0, Math.min(position, shown.durationMs() - 1000));
-            t.durationMs = Math.min(3000, shown.durationMs() - t.atMs);
             project.theme.style(t);
             t.themed = kept("text.theme", 1) == 1;
             if (!t.themed) { t.effect = kept("text.bewegung", t.effect); t.font = kept("text.schrift", t.font); t.colour = kept("text.farbe", t.colour); }
@@ -2290,8 +2298,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         return s;
     }
 
-    // ---------- Film ----------
-
     // ---------- Projekte ----------
 
     private void showProjects() {
@@ -2673,7 +2679,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void fetch(Openverse.Song s) {
         java.io.File[] file = {null};
-        work("Lied wird geladen", (percent, stop) -> file[0] = Openverse.load(s, new java.io.File(getFilesDir(), "musik"), testService(), percent, stop::get), () -> addMusic(Uri.fromFile(file[0]), s));
+        work("Lied wird geladen", (percent, stop) -> file[0] = Openverse.load(s, Projects.songs(this), testService(), percent, stop::get), () -> addMusic(Uri.fromFile(file[0]), s));
     }
 
     /** Im Film laeuft Musik, deren Herkunft genannt werden soll. */

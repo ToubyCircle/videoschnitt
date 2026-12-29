@@ -39,7 +39,7 @@ final class Luts {
         if (name.isEmpty()) return null;
         Grade.Lut l = READY.get(name);
         if (l != null) return l;
-        try (InputStreamReader in = new InputStreamReader(new FileInputStream(new File(folder(c), name + ".cube")), StandardCharsets.UTF_8)) {
+        try (InputStreamReader in = new InputStreamReader(new FileInputStream(file(c, name)), StandardCharsets.UTF_8)) {
             l = Grade.Lut.read(in);
             READY.put(name, l);
             return l;
@@ -71,7 +71,7 @@ final class Luts {
             for (int n; (n = in.read(part)) > 0; ) { all.write(part, 0, n); if (all.size() > 80_000_000) throw new IOException("Diese Datei ist zu gross für eine LUT."); }
         }
         Grade.Lut l = Grade.Lut.read(new StringReader(new String(all.toByteArray(), StandardCharsets.UTF_8)));
-        try (FileOutputStream out = new FileOutputStream(new File(folder(c), name + ".cube"))) { all.writeTo(out); }
+        try (FileOutputStream out = new FileOutputStream(file(c, name))) { all.writeTo(out); }
         READY.put(name, l);
         return name;
     }

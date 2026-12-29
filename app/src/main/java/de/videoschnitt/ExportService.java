@@ -38,7 +38,7 @@ import java.util.Locale;
 public class ExportService extends Service {
     static final int IDLE = 0, RUNNING = 1, DONE = 2, FAILED = 3;
     static final String STOP = "de.videoschnitt.STOP";
-    // Nur vom Hauptthread aus benutzt
+    // Geschrieben wird nur im Hauptfaden
     static volatile int state = IDLE;
     static int percent;
     static Uri result;
@@ -88,12 +88,6 @@ public class ExportService extends Service {
         return START_NOT_STICKY;
     }
 
-    /** Schalter fuer Tests, nur ueber adb zu setzen. */
-    private static boolean set(String name) {
-        try (java.util.Scanner s = new java.util.Scanner(Runtime.getRuntime().exec(new String[] {"getprop", "debug.gyrocut." + name}).getInputStream(), "UTF-8")) { return s.hasNext(); }
-        catch (IOException e) { return false; }
-    }
-
     private File file(String name) { return new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), name); }
 
     /**
@@ -102,7 +96,6 @@ public class ExportService extends Service {
      */
     private void run(Project p, int side, int fps, java.util.Set<String> loud) {
         boolean mute = Film.audio(p, loud) == null;
-        androidx.media3.effect.DebugTraceUtil.enableTracing = set("spur");
         File sound = file("export-ton.mp4"), picture = file("export-bild.mp4");
         part = file("export.mp4");
         double pixels = Film.size(p, side)[0] * (double) Film.size(p, side)[1] * fps;
@@ -143,7 +136,6 @@ public class ExportService extends Service {
                 boolean codec = code == ExportException.ERROR_CODE_MUXING_TIMEOUT || code >= 3000 && code < 5000;
                 if (!codec || ++tries > 2) { fail(e); return; }
                 Log.w("videoschnitt", "Neuer Versuch " + tries + " nach " + e.getErrorCodeName());
-                if (set("spur")) for (String l : androidx.media3.effect.DebugTraceUtil.generateTraceSummary().split("(?<=\\},)")) Log.w("videoschnitt", "Spur " + l);
                 handler.removeCallbacksAndMessages(null);
                 handler.postDelayed(() -> {
                     if (gone || state != RUNNING) return;
@@ -232,6 +224,7 @@ public class ExportService extends Service {
     }
 
     private void publish() {
+        if (gone) return;
         ContentResolver r = getContentResolver();
         Uri uri = null;
         try {
@@ -243,11 +236,13 @@ public class ExportService extends Service {
             uri = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
             if (uri == null) throw new IOException("Speicher nicht erreichbar");
             try (OutputStream out = r.openOutputStream(uri)) { Files.copy(part.toPath(), out); }
+            if (gone) throw new IOException("Abgebrochen");
             v.clear();
             v.put(MediaStore.Video.Media.IS_PENDING, 0);
             r.update(uri, v, null, null);
             Uri done = uri;
             handler.post(() -> {
+                if (gone) return; // state gehoert dann schon dem naechsten Export
                 state = DONE; percent = 100; result = done;
                 Log.i("videoschnitt", "Export fertig");
                 finishNote("Dein Film ist fertig");
@@ -260,6 +255,7 @@ public class ExportService extends Service {
     }
 
     private void fail(Exception e) {
+        if (gone) return;
         Log.e("videoschnitt", "Export", e);
         state = FAILED;
         error = e instanceof ExportException ? ((ExportException) e).getErrorCodeName() : String.valueOf(e.getMessage());

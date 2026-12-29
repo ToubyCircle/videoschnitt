@@ -36,6 +36,8 @@ final class Projects {
 
     private static File file(Context c, String id) { return new File(folder(c), id + ".json"); }
 
+    private static File broken(Context c, String id) { return new File(folder(c), id + ".defekt"); }
+
     static synchronized String current(Context c) {
         String id = prefs(c).getString("current", null);
         if (id != null && file(c, id).exists()) return id;
@@ -117,7 +119,7 @@ final class Projects {
         Project p = read(c, id);
         p.version = most + 1;
         p.versionName = name;
-        write(c, id, p.write());
+        if (!write(c, id, p.write())) throw new IOException("Kein Platz zum Speichern.");
     }
 
     static int nextVersion(Context c, String id) { return versions(c, id).get(0).number + 1; }
@@ -129,16 +131,18 @@ final class Projects {
         String json = text(from);
         try { Project.read(json); } catch (org.json.JSONException e) { throw new IOException("Diese Version ist nicht lesbar.", e); }
         put(c, id);
-        write(c, id, json);
+        if (!write(c, id, json)) throw new IOException("Kein Platz zum Speichern.");
         if (active(c, id) == number && !from.delete()) Log.w("videoschnitt", "Version doppelt");
     }
 
     /** Legt die geoeffnete Version zu den uebrigen. */
     private static void put(Context c, String id) throws IOException {
+        String now = text(c, id);
+        if (now.isEmpty()) throw new IOException("Das Projekt ist nicht lesbar.");
         slots(c, id).mkdirs();
         long changed = file(c, id).lastModified();
         File to = slot(c, id, active(c, id));
-        if (!write(to, text(c, id))) throw new IOException("Kein Platz zum Speichern.");
+        if (!write(to, now)) throw new IOException("Kein Platz zum Speichern.");
         to.setLastModified(changed);
     }
 
@@ -167,6 +171,9 @@ final class Projects {
     /** Aufnahmen und Lieder aus geoeffneten Projektdateien. */
     static File media(Context c) { return new File(c.getFilesDir(), "projektmedien"); }
 
+    /** Aus dem Internet geladene Lieder. */
+    static File songs(Context c) { return new File(c.getFilesDir(), "musik"); }
+
     static String copy(Context c, String id) {
         String made = create(c, name(c, id) + " (Kopie)");
         write(c, made, read(c, id).write());
@@ -186,6 +193,7 @@ final class Projects {
         File[] old = slots(c, id).listFiles();
         if (old != null) for (File f : old) f.delete();
         slots(c, id).delete();
+        broken(c, id).delete();
         prefs(c).edit().remove("name " + id).apply();
         c.deleteSharedPreferences("werkzeuge_" + id);
         // Zugriff auf Dateien zurueckgeben, die kein Projekt mehr braucht; Android erlaubt nur eine begrenzte Zahl
@@ -197,6 +205,9 @@ final class Projects {
             if (in != null) for (File f : in) if (rest.indexOf(android.net.Uri.fromFile(f).toString()) < 0) f.delete();
             d.delete(); // gelingt nur, wenn er leer ist
         }
+        // Geladene Lieder; frische bleiben, denn im offenen Projekt kann Rueckgaengig sie noch zurueckholen
+        File[] songs = songs(c).listFiles();
+        if (songs != null) for (File f : songs) if (System.currentTimeMillis() - f.lastModified() > 86_400_000 && rest.indexOf(android.net.Uri.fromFile(f).toString()) < 0) f.delete();
         for (UriPermission p : c.getContentResolver().getPersistedUriPermissions())
             if (rest.indexOf(p.getUri().toString()) < 0) c.getContentResolver().releasePersistableUriPermission(p.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
     }
@@ -210,7 +221,7 @@ final class Projects {
         return out;
     }
 
-    static void write(Context c, String id, String json) { write(file(c, id), json); }
+    static boolean write(Context c, String id, String json) { return write(file(c, id), json); }
 
     private static boolean write(File to, String json) {
         File part = new File(to.getPath() + ".neu");
@@ -229,7 +240,13 @@ final class Projects {
     }
 
     static Project read(Context c, String id) {
-        try { return Project.read(text(c, id)); }
-        catch (org.json.JSONException e) { Log.w("videoschnitt", "Laden", e); return new Project(); }
+        String json = text(c, id);
+        try { return Project.read(json); }
+        catch (org.json.JSONException e) {
+            Log.w("videoschnitt", "Laden", e);
+            // Das leere Projekt wird spaeter darueber gespeichert, der alte Inhalt soll dabei nicht verloren gehen
+            if (!json.isEmpty() && !broken(c, id).exists()) write(broken(c, id), json);
+            return new Project();
+        }
     }
 }

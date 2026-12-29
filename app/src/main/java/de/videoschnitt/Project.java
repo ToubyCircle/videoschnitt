@@ -98,11 +98,12 @@ final class Project {
                     .put("motion", motion).put("ownLens", ownLens).put("inCamera", inCamera).put("ratio", ratio).put("points", spots).put("centre", centre).put("flat", flat);
         }
 
+        /** Werte ausserhalb des Erlaubten, etwa aus einer neueren Version, werden auf das naechste Erlaubte gesetzt. */
         static Clip read(JSONObject o) throws JSONException {
             Clip c = new Clip();
             c.uri = o.getString("uri"); c.name = o.getString("name");
-            c.sourceMs = o.getLong("source"); c.startMs = o.getLong("start"); c.endMs = o.getLong("end");
-            c.speed = (float) o.getDouble("speed"); c.fps = (float) o.getDouble("fps"); c.volume = o.getInt("volume");
+            c.sourceMs = Math.max(1, o.getLong("source")); c.startMs = Math.max(0, o.getLong("start")); c.endMs = Math.max(c.startMs + 1, o.getLong("end"));
+            c.speed = pace(o.getDouble("speed")); c.fps = (float) o.getDouble("fps"); c.volume = within(o.getInt("volume"), 0, 100);
             c.grade.look = Math.max(0, Math.min(Grade.LOOKS.length - 1, o.getInt("filter"))); colours(o.optJSONObject("farben"), c.grade); c.transition = Math.max(0, Math.min(TRANSITIONS.length - 1, o.getInt("transition")));
             c.auto = o.getBoolean("auto");
             // Bis Version 1.4 gab es nur Stufen
@@ -110,10 +111,11 @@ final class Project {
             c.fix = o.optBoolean("fix", level > 0 || look > 0);
             c.smooth = o.optInt("smooth", o.has("steady") ? new int[] {0, 25, 50, 80}[Math.max(0, Math.min(3, level))] : 50);
             c.straight = o.optInt("straight", o.has("look") ? new int[] {0, 100, 60}[Math.max(0, Math.min(2, look))] : 100);
-            c.horizon = o.optInt("horizon"); c.zoomMode = o.optInt("zoomMode"); c.mostZoom = o.optInt("mostZoom", 190); c.fov = o.optInt("fov", 100);
-            c.edge = o.optInt("edge"); c.readout = o.optInt("readout", -1); c.offset = o.optInt("offset"); c.upright = o.optBoolean("upright", o.optString("camera").startsWith("DJI"));
+            c.smooth = within(c.smooth, 0, 100); c.straight = within(c.straight, 0, 100);
+            c.horizon = within(o.optInt("horizon"), 0, 100); c.zoomMode = within(o.optInt("zoomMode"), 0, Steadies.ZOOMS.length - 1); c.mostZoom = within(o.optInt("mostZoom", 190), 100, 1000); c.fov = within(o.optInt("fov", 100), 10, 500);
+            c.edge = within(o.optInt("edge"), 0, Steadies.EDGES.length - 1); c.readout = o.optInt("readout", -1); c.offset = o.optInt("offset"); c.upright = o.optBoolean("upright", o.optString("camera").startsWith("DJI"));
             c.lens = o.optString("lens"); c.camera = o.optString("camera");
-            c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = o.optDouble("ratio", 16 / 9.0);
+            c.motion = o.optBoolean("motion"); c.ownLens = o.optBoolean("ownLens"); c.inCamera = o.optBoolean("inCamera"); c.ratio = Math.max(0.05, Math.min(20, o.optDouble("ratio", 16 / 9.0)));
             c.centre = o.optBoolean("centre"); c.flat = o.optBoolean("flat");
             JSONArray spots = o.optJSONArray("points");
             for (int i = 0; spots != null && i < spots.length(); i++) { JSONArray p = spots.getJSONArray(i); double ramp = p.optDouble(3, Steady.RAMP); c.points.add(new double[] {p.getDouble(0), p.getDouble(1), p.getDouble(2), ramp == 0 && p.getDouble(1) < 0 ? Steady.RAMP : ramp}); } // das Loslassen schrieb bis 1.41 eine 0, gemeint war das Uebliche
@@ -152,11 +154,11 @@ final class Project {
 
         static Text read(JSONObject o) throws JSONException {
             Text t = new Text();
-            t.text = o.getString("text"); t.atMs = o.getLong("at"); t.durationMs = o.getLong("length");
-            t.effect = o.optInt("effect"); t.place = o.optInt("place"); t.font = o.optInt("font");
-            t.colour = Math.max(0, Math.min(COLOURS.length - 1, o.optInt("colour"))); t.size = o.optInt("size", 100); t.letter = o.optInt("letter");
+            t.text = o.getString("text"); t.atMs = Math.max(0, o.getLong("at")); t.durationMs = Math.max(1, o.getLong("length"));
+            t.effect = within(o.optInt("effect"), 0, EFFECTS.length - 1); t.place = within(o.optInt("place"), 0, PLACES.length - 1); t.font = within(o.optInt("font"), 0, FONTS.length - 1);
+            t.colour = Math.max(0, Math.min(COLOURS.length - 1, o.optInt("colour"))); t.size = within(o.optInt("size", 100), 10, 1000); t.letter = Math.max(0, o.optInt("letter"));
             t.themed = o.optBoolean("themed"); t.title = o.optBoolean("title");
-            t.pace = o.optInt("pace", Typing.USUAL); t.clatter = o.optInt("clatter", 80);
+            t.pace = within(o.optInt("pace", Typing.USUAL), Typing.SLOWEST, Typing.FASTEST); t.clatter = within(o.optInt("clatter", 80), 0, 100);
             t.machine = Math.max(0, Math.min(Typing.MACHINES.length - 1, o.optInt("machine", 0)));
             return t;
         }
@@ -184,7 +186,7 @@ final class Project {
         JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("fastest", fastest).put("title", title); }
         static CutPlan read(JSONObject o) throws JSONException {
             CutPlan p = new CutPlan();
-            p.lengthMs = o.getLong("length"); p.pace = o.getInt("pace"); p.leastMs = o.optLong("least"); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.fastest = o.optInt("fastest", 4); p.title = o.getString("title");
+            p.lengthMs = o.getLong("length"); p.pace = within(o.getInt("pace"), 1, 256); p.leastMs = Math.max(0, o.optLong("least")); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.fastest = within(o.optInt("fastest", 4), 1, 16); p.title = o.getString("title");
             return p;
         }
     }
@@ -221,9 +223,9 @@ final class Project {
         static Sound read(JSONObject m) throws JSONException {
             Sound s = new Sound();
             s.uri = m.getString("uri"); s.name = m.getString("name");
-            s.sourceMs = m.getLong("source"); s.startMs = m.getLong("start"); s.volume = m.getInt("volume");
+            s.sourceMs = Math.max(1, m.getLong("source")); s.startMs = Math.max(0, m.getLong("start")); s.volume = within(m.getInt("volume"), 0, 100);
             s.atMs = m.optLong("at"); s.durationMs = m.optLong("length", -1); s.fadeIn = m.optInt("in"); s.fadeOut = m.optInt("out", 2000);
-            s.speed = (float) m.optDouble("speed", 1);
+            s.speed = pace(m.optDouble("speed", 1));
             s.credit = m.optString("credit");
             JSONArray t = m.optJSONArray("times");
             if (t != null) {
@@ -316,12 +318,16 @@ final class Project {
         return a;
     }
 
+    private static int within(int v, int low, int high) { return Math.max(low, Math.min(high, v)); }
+
+    private static float pace(double speed) { return speed > 0 ? (float) Math.max(0.05, Math.min(100, speed)) : 1; }
+
     static Project read(String json) throws JSONException {
         JSONObject o = new JSONObject(json);
         Project p = new Project();
         for (int i = 0; i < o.getJSONArray("clips").length(); i++) p.clips.add(Clip.read(o.getJSONArray("clips").getJSONObject(i)));
         for (int i = 0; i < o.getJSONArray("material").length(); i++) p.material.add(Clip.read(o.getJSONArray("material").getJSONObject(i)));
-        p.format = o.getInt("format");
+        p.format = within(o.getInt("format"), 0, RATIOS.length - 1);
         p.version = Math.max(1, o.optInt("version", 1));
         p.versionName = o.optString("versionName");
         p.fill = o.getBoolean("fill");
@@ -331,8 +337,8 @@ final class Project {
         if (o.has("plan")) p.plan = CutPlan.read(o.getJSONObject("plan"));
         if (!o.has("areas")) p.collect();
         p.theme = Theme.from(o);
-        p.endKind = Math.min(o.optInt("end", -1), EndingEffect.NAMES.length - 1);
-        p.endMs = o.optInt("endMs", 1500);
+        p.endKind = within(o.optInt("end", -1), -1, EndingEffect.NAMES.length - 1);
+        p.endMs = within(o.optInt("endMs", 1500), EndingEffect.LEAST, EndingEffect.MOST);
         JSONArray k = o.optJSONArray("marks");
         if (k != null) for (int i = 0; i < k.length(); i++) { JSONObject x = k.getJSONObject(i); p.marks.add(new Mark(x.getString("uri"), x.getLong("from"), x.getLong("to"), x.getBoolean("wanted"))); }
         JSONArray t = o.optJSONArray("texts"), n = o.optJSONArray("sounds");
@@ -351,7 +357,7 @@ final class Project {
             JSONObject c = o.getJSONArray("clips").getJSONObject(i);
             if (c.optString("text").trim().isEmpty()) continue;
             Text x = new Text();
-            x.text = c.optString("text"); x.place = c.optInt("place"); x.effect = Text.PLAIN;
+            x.text = c.optString("text"); x.place = within(c.optInt("place"), 0, PLACES.length - 1); x.effect = Text.PLAIN;
             x.atMs = p.startOf(i); x.durationMs = p.clips.get(i).durationMs();
             p.texts.add(x);
         }
@@ -465,7 +471,7 @@ final class Project {
 
     String versionTitle() { return versionName.isEmpty() ? "Version " + version : versionName; }
 
-    static void save(Context c, String json) { Projects.write(c, Projects.current(c), json); }
+    static boolean save(Context c, String json) { return Projects.write(c, Projects.current(c), json); }
 
     static Project load(Context c) { return Projects.read(c, Projects.current(c)); }
 }

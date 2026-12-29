@@ -293,8 +293,7 @@ final class TransitionEffect implements GlEffect {
     /** Zeitpunkt von Vorschaubild i, der Schnitt liegt bei 0. */
     static long moment(int i) { return -BEFORE_US + (BEFORE_US + BOTH_US) * i / (FRAMES - 1); }
 
-    /** Rechnet alle Uebergaenge mit denselben Formeln wie im Film; Aufruf im Hintergrund. */
-    /** Dahinter folgen die Filmenden aus EndingEffect. */
+    /** Rechnet alle Uebergaenge mit denselben Formeln wie im Film, dahinter die Filmenden aus EndingEffect; Aufruf im Hintergrund. */
     static Bitmap[][] previews(Bitmap before, Bitmap after, int w, int h, int count) throws VideoFrameProcessingException {
         EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         int[] n = {0, 0};
