@@ -109,7 +109,7 @@ shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Film nach Neustart noch da', shows('/ 0:04,5', 30)); check('Vorschau nach Neustart', logged('Vorschau bereit', 60))
 
 # Schreibmaschine: die Buchstaben erscheinen nacheinander, und jeder ist im selben Moment zu hoeren (die Aufnahme selbst ist stumm)
-tap('Gestalten'); time.sleep(2); deselect()
+tap('Gestalten'); time.sleep(2)
 for _ in range(4): pull(-900)
 tap_tool('Text'); shell('input', 'text', 'Hallo%sdu'); time.sleep(1); tap('Übernehmen'); clear(); tap_start('Bewegung'); tap('Schreibmaschine')
 check('Schreibmaschine einstellbar', shows('Tipptempo: 5 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6); tap('Fertig')
