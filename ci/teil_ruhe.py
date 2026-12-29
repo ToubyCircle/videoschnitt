@@ -129,6 +129,7 @@ tap('Schnitt'); check('Schnitt aus der Datei', shows('/ 0:05,0', 30)); check('Vo
 tap_start('Test'); tap('Versionen'); tap_start('Version 1'); check('Version 1 aus der Datei', shows('/ 0:04,5', 30)); time.sleep(4)
 
 # Galerie: mehrere Videos auf einmal, mit Vorschaubildern
+pull(-500); time.sleep(1); place = where(); print('   Stelle', place)
 tap_start('Test'); tap('Neues Projekt'); tap('Übernehmen'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(4)
 tap('Videos auswählen'); photo('35-wege'); layout(); tap('Galerie'); time.sleep(8); photo('35-galerie'); layout()
 found = [b for t, b in screen() if re.search(r'(?i)video|media', t) and 150 < b[2] - b[0] < 700 and b[3] - b[1] > 150][:2]; print('   Kacheln', found)
@@ -136,7 +137,10 @@ for b in found: shell('input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3])
 photo('35-gewaehlt'); print('  ', text()[:900]); done = [t for t, b in screen() if re.match(r'(?i)(add|done)\b', t)]
 if done: tap_start(done[0])
 check('Zwei Videos aus der Galerie', shows('Format des Films', 60)); tap('Übernehmen'); check('Beide Videos da', logged('Aufnahmen gelesen: 2', 20) and shows('Video dazu')); photo('35-beide')
-tap([t for t, b in screen() if t.endswith('▾')][0]); tap_start('Test'); check('Zurueck im Projekt', shows('Test ▾')); time.sleep(4)
+# Das offene Projekt loeschen: Das andere oeffnet sich an seiner eigenen Stelle, und seine Aufnahmen sind noch da
+time.sleep(3); clear(); doomed = [t for t, b in screen() if t.endswith('▾')][0]; tap(doomed); time.sleep(1); tap('Mehr zu ' + doomed.replace(' ▾', '')); tap('Löschen'); time.sleep(1); photo('35-loeschen'); tap('Projekt löschen')
+check('Zurueck im Projekt', shows('Test ▾')); check('Aufnahmen nach dem Loeschen noch da', logged('Vorschau bereit', 60) and 'gelöscht oder verschoben' not in text())
+print('   Stelle nachher', where()); check('Eigene Stelle behalten', place > 0.3 and abs(where() - place) < 0.15); time.sleep(3)
 
 # Schreibmaschine: die Buchstaben erscheinen nacheinander, und jeder ist im selben Moment zu hoeren (die Aufnahme selbst ist stumm)
 tap('Gestalten'); time.sleep(2)

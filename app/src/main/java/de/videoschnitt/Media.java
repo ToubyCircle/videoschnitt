@@ -50,7 +50,7 @@ final class Media {
             Tracks own = Tracks.of(m.uri);
             m.name = own != null ? own.title : name(c, uri);
             m.sourceMs = number(r, MediaMetadataRetriever.METADATA_KEY_DURATION);
-            if (m.sourceMs < 1000 || r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == null) throw new IOException("Kein Ton");
+            if (m.sourceMs < 100 || r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == null) throw new IOException("Kein Ton");
             return m;
         }
     }

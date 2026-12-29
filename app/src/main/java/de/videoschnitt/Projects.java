@@ -198,7 +198,7 @@ final class Projects {
         c.deleteSharedPreferences("werkzeuge_" + id);
         // Zugriff auf Dateien zurueckgeben, die kein Projekt mehr braucht; Android erlaubt nur eine begrenzte Zahl
         StringBuilder rest = new StringBuilder();
-        for (Entry e : list(c)) for (String s : texts(c, e.id).values()) rest.append(s.replace("\\/", "/"));
+        gather(folder(c), rest);
         File[] sets = media(c).listFiles();
         if (sets != null) for (File d : sets) {
             File[] in = d.listFiles();
@@ -210,6 +210,12 @@ final class Projects {
         if (songs != null) for (File f : songs) if (System.currentTimeMillis() - f.lastModified() > 86_400_000 && rest.indexOf(android.net.Uri.fromFile(f).toString()) < 0) f.delete();
         for (UriPermission p : c.getContentResolver().getPersistedUriPermissions())
             if (rest.indexOf(p.getUri().toString()) < 0) c.getContentResolver().releasePersistableUriPermission(p.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    }
+
+    /** Rohtext aller Projekte und Versionen, auch der gerade nicht lesbaren: Was darin vorkommt, wird noch gebraucht. */
+    private static void gather(File from, StringBuilder into) {
+        File[] files = from.listFiles();
+        if (files != null) for (File f : files) if (f.isDirectory()) gather(f, into); else into.append(text(f).replace("\\/", "/"));
     }
 
     /** Zuletzt bearbeitete zuerst. */

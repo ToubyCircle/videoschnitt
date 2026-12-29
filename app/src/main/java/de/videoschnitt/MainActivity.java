@@ -248,7 +248,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         timeline.zoom(kit().getFloat("zoom", 0));
         edit.addView(timeline);
 
-        renew = button("Lied oder Aufnahmen geändert: neu berechnen", v -> { if (project.plan != null && project.music != null) cut(project.plan); else askBeat(); });
+        renew = button("Lied oder Aufnahmen geändert: neu berechnen", v -> { if (project.plan != null && project.music != null) renew(); else askBeat(); });
         renew.setTextColor(getColor(R.color.accent));
         edit.addView(renew, new LinearLayout.LayoutParams(-1, -2));
 
@@ -548,7 +548,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             saved = back.write();
             bind(back);
         } catch (org.json.JSONException e) { Log.w("videoschnitt", "Rueckgaengig", e); }
-        Project.save(this, saved);
+        if (!Project.save(this, saved)) toast("Dein Projekt konnte nicht gespeichert werden. Ist der Speicher voll?");
         selected = -1;
         picked = null;
         markFrom = -1;
@@ -556,6 +556,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         position = Math.min(position, Math.max(0, shown.durationMs() - 1));
         refresh();
         load();
+        checkFiles();
     }
 
     private void refresh() {
@@ -1159,9 +1160,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             long at = shown.durationMs();
             shown.clips.addAll(added);
             position = at;
-            changed();
-            // Das Format steht am Anfang fest, damit die Stabilisierung gleich dafuer rechnet
-            if (first) askFormat();
+            if (!first) { changed(); return; }
+            // Das Format steht am Anfang fest; erst danach rechnet die Stabilisierung, sonst taete sie es zweimal
+            save();
+            refresh();
+            askFormat();
         });
     }
 
@@ -1172,6 +1175,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         Project.Sound[] found = {null};
         work("Takt wird gesucht", (percent, stop) -> {
             found[0] = Media.sound(this, uri);
+            if (found[0].sourceMs < 1000) throw new IOException("Das Lied ist zu kurz");
             if (song != null) { found[0].name = song.title; found[0].credit = song.credit(); }
             found[0].beats = Media.beats(this, found[0].uri, percent, stop::get);
         }, () -> {
@@ -1497,6 +1501,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (shown.clips.size() < 2) return;
         panel.addView(button("Farben für alle Clips übernehmen", v -> {
             for (Project.Clip c : shown.clips) if (c != clip()) c.grade.set(clip().grade);
+            for (Project.Clip m : raw ? project.clips : project.material) for (Project.Clip c : shown.clips) if (m.uri.equals(c.uri)) { m.grade.set(clip().grade); break; }
             live = null; // die anderen Clips brauchen den Schritt jetzt auch
             recoloured();
             toast("Filter und Farben gelten für alle Clips");
@@ -1952,7 +1957,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         dial("Lautstärke", 0, 100, 5, x.volume, v -> v == 0 ? "stumm" : v + " %", v -> x.volume = v);
         dial("Einblenden", 0, 50, 5, x.fadeIn / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeIn = v * 100);
         dial("Ausblenden", 0, 50, 5, x.fadeOut / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeOut = v * 100);
-        int most = (int) Math.max(1, x.sourceMs / 1000 - 1);
+        int most = (int) Math.max(0, x.sourceMs / 1000 - 1);
         dial("Beginnt im Original bei", 0, most, 1, (int) Math.min(most, x.startMs / 1000), v -> v / 60 + ":" + String.format(Locale.ROOT, "%02d", v % 60), v -> {
             x.startMs = v * 1000L;
             if (x.durationMs >= 0) x.durationMs = Math.min(x.durationMs, (long) ((x.sourceMs - x.startMs) / x.speed));
@@ -1980,18 +1985,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.addView(label(project.marks.isEmpty() ? "Noch ist nichts markiert, jede Aufnahme kommt als ein Clip." : wanted + (wanted == 1 ? " Teil muss" : " Teile müssen") + " hinein, " + free + (free == 1 ? " ist" : " sind") + " frei. Gesperrtes bleibt draussen.", 14));
         RadioGroup what = radios(new String[] {"Alle Teile ausser den gesperrten", "Nur Teile, die hinein müssen"}, kept("teile.art", 0));
         if (wanted > 0) box.addView(what);
-        Project.Clip only = raw && selected >= 0 ? clip() : null;
-        CheckBox single = check(box, "Nur die gewählte Aufnahme");
-        single.setChecked(only != null);
-        if (only == null) box.removeView(single);
         CheckBox replace = check(box, "Bisherigen Schnitt ersetzen");
-        replace.setChecked(only == null);
         if (project.clips.isEmpty()) box.removeView(replace);
         new AlertDialog.Builder(this).setTitle("In den Schnitt übernehmen").setView(box).setOnDismissListener(d -> keep("teile.art", what.getCheckedRadioButtonId())).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
             boolean wantedOnly = what.getCheckedRadioButtonId() != 0;
             List<Project.Clip> made = new ArrayList<>();
             for (Project.Clip m : project.material) {
-                if (single.isChecked() && only != null && m != only) continue;
                 for (Parts.Part p : project.parts(m)) {
                     if (p.kind == Parts.BANNED || p.kind == Parts.FREE && wantedOnly || p.to - p.from < 100) continue;
                     Project.Clip c = m.copy();
@@ -2004,8 +2003,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             long at = 0;
             if (replace.isChecked() && !project.clips.isEmpty()) { project.clips.clear(); project.stale = false; } else at = project.durationMs();
             project.clips.addAll(made);
-            places[1] = at;
-            if (raw) { save(); goTo(CUT); } else { position = at; changed(); }
+            position = at;
+            changed();
             toast(made.size() == 1 ? "Ein Teil übernommen" : made.size() + " Teile übernommen");
         }).show();
     }
@@ -2464,7 +2463,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 .setNegativeButton("Abbrechen", null).setPositiveButton("Projekt löschen", (d, w) -> {
                     boolean open = e.id.equals(Projects.current(this));
                     Projects.delete(this, e.id);
-                    if (open) switchTo(Projects.current(this)); else toast("Projekt gelöscht");
+                    if (open) enter(Projects.current(this)); else toast("Projekt gelöscht");
                 }).show();
     }
 
@@ -2473,6 +2472,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         closePanel();
         places[raw ? 0 : 1] = position;
         kit().edit().putInt("stelle0", (int) places[0]).putInt("stelle1", (int) places[1]).putFloat("zoom", timeline.zoom()).apply();
+        enter(id);
+    }
+
+    /** Oeffnet ein Projekt, ohne sich die Stelle im bisherigen zu merken; nach dem Loeschen gehoerte sie sonst zum falschen. */
+    private void enter(String id) {
+        closePanel();
         Projects.open(this, id);
         bind(Projects.read(this, id));
         restoreStep();
@@ -2482,6 +2487,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         selected = -1;
         picked = null;
         markFrom = -1;
+        aiming = false;
         refresh();
         load();
         checkFiles();
@@ -2498,14 +2504,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.addView(label("Die Stabilisierung rechnet für dieses Format und nutzt dafür das grösstmögliche Bild.", 13));
         box.addView(g);
         box.addView(fill);
-        new AlertDialog.Builder(this).setTitle("Format des Films").setView(box).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("Format des Films").setView(box).setNegativeButton("Abbrechen", (d, w) -> d.cancel()).setOnCancelListener(d -> { if (player == null) load(); }).setPositiveButton("Übernehmen", (d, w) -> {
             project.format = g.getCheckedRadioButtonId();
             project.fill = fill.isChecked();
             changed();
         }).show();
     }
 
-    private void chooseMusic() {
+    private void chooseMusic() { chooseMusic(false); }
+
+    /** then: gleich danach zum Takt schneiden. */
+    private void chooseMusic(boolean then) {
+        thenBeat = then;
         pause();
         LinearLayout box = column();
         HorizontalScrollView strip = new HorizontalScrollView(this);
@@ -2596,7 +2606,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         // laeuft gerade ein Abruf; darf beim Blaettern von selbst weitergeladen werden
         boolean[] busy = {false}, flow = {false};
         AlertDialog d = new AlertDialog.Builder(this).setTitle("Freie Musik").setView(box).setPositiveButton("Verwenden", (x, w) -> fetch(pick[0]))
-                .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic()).setOnDismissListener(x -> { asked++; silence(); }).create();
+                .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic(thenBeat)).setOnDismissListener(x -> { asked++; silence(); }).create();
         Runnable next = () -> {
             if (busy[0]) return;
             busy[0] = true;
@@ -2717,7 +2727,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void askBeat() {
         if (project.music == null) {
             new AlertDialog.Builder(this).setTitle("Zuerst ein Lied").setMessage("Wähle die Musik aus. Die App sucht darin den Takt und legt die Schnitte darauf.")
-                    .setNegativeButton("Abbrechen", null).setPositiveButton("Musik auswählen", (d, w) -> { thenBeat = true; chooseMusic(); }).show();
+                    .setNegativeButton("Abbrechen", null).setPositiveButton("Musik auswählen", (d, w) -> chooseMusic(true)).show();
             return;
         }
         Beats beats = project.music.beats;
@@ -2872,7 +2882,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             silence();
             java.io.File exact = Pcm.get(music.uri); // darin stimmt die Stelle auch bei MP3 genau
             android.media.MediaPlayer m = sample = android.media.MediaPlayer.create(MainActivity.this, exact == null ? Uri.parse(music.uri) : Uri.fromFile(exact));
-            if (m == null) { toast("Das Lied lässt sich nicht abspielen"); return; }
+            if (m == null) { stop(); toast("Das Lied lässt sich nicht abspielen"); return; }
             m.setOnCompletionListener(x -> { if (sample == m) stop(); });
             m.seekTo(ms(), android.media.MediaPlayer.SEEK_CLOSEST);
             m.start();
@@ -2890,6 +2900,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         c.setMinHeight(dp(44));
         box.addView(c);
         return c;
+    }
+
+    /** Derselbe Schnitt noch einmal; ein inzwischen geaenderter oder geloeschter Titel bleibt es auch. */
+    private void renew() {
+        project.plan.title = "";
+        for (Project.Text t : project.texts) if (t.title) project.plan.title = t.text;
+        cut(project.plan);
     }
 
     private void cut(Project.CutPlan plan) {
@@ -2948,16 +2965,19 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             music.startMs = beats.times[first];
             music.atMs = 0;
             music.durationMs = -1;
-            for (int i = project.texts.size() - 1; i >= 0; i--) if (project.texts.get(i).title) project.texts.remove(i);
+            Project.Text old = null;
+            for (int i = project.texts.size() - 1; i >= 0; i--) if (project.texts.get(i).title) old = project.texts.remove(i);
             if (!title.isEmpty()) {
-                Project.Text t = new Project.Text();
+                // Ein schon gestalteter Titel behaelt sein Aussehen
+                Project.Text t = old == null ? new Project.Text() : old;
+                t.atMs = 0;
                 t.text = title;
                 t.title = true;
                 // Der Titel endet auf einem Taktanfang nach gut zweieinhalb Sekunden
                 int end = first + 4;
                 while (end + 4 < beats.times.length && beats.times[end] - beats.times[first] < 2600) end += 4;
                 t.durationMs = Math.min(shown.durationMs(), beats.times[Math.min(end, beats.times.length - 1)] - beats.times[first]);
-                t.place = 1;
+                if (old == null) t.place = 1;
                 project.texts.add(t);
             }
             useTheme(theme);

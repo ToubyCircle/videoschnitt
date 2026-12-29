@@ -224,7 +224,7 @@ final class Project {
             Sound s = new Sound();
             s.uri = m.getString("uri"); s.name = m.getString("name");
             s.sourceMs = Math.max(1, m.getLong("source")); s.startMs = Math.max(0, m.getLong("start")); s.volume = within(m.getInt("volume"), 0, 100);
-            s.atMs = m.optLong("at"); s.durationMs = m.optLong("length", -1); s.fadeIn = m.optInt("in"); s.fadeOut = m.optInt("out", 2000);
+            s.atMs = Math.max(0, m.optLong("at")); s.durationMs = m.optLong("length", -1); s.fadeIn = m.optInt("in"); s.fadeOut = m.optInt("out", 2000);
             s.speed = pace(m.optDouble("speed", 1));
             s.credit = m.optString("credit");
             JSONArray t = m.optJSONArray("times");
