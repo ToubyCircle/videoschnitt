@@ -88,6 +88,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private Runnable panelFill;
     private boolean playNext, retried, failed;
     private android.media.MediaPlayer sample;
+    private Probe probe; // Lied aus dem Internet, nur waehrend der Suche
     private Frame frame;
     private TextView time, message;
     private static final int TAKES = 0, CUT = 1, STYLE = 2, EXPORT = 3;
@@ -2594,12 +2595,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         TextView state = label("Suche nach einem Stil oder tippe einen an.", 13);
         state.setPadding(dp(22), dp(4), dp(22), dp(4));
         box.addView(state);
+        probe = new Probe(this, state);
+        probe.setPadding(dp(8), 0, dp(22), 0);
+        box.addView(probe);
         android.widget.ListView list = new android.widget.ListView(this);
         list.setChoiceMode(android.widget.ListView.CHOICE_MODE_SINGLE);
         List<Openverse.Song> songs = new ArrayList<>();
         android.widget.ArrayAdapter<CharSequence> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
         list.setAdapter(adapter);
-        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - 444))));
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - 476))));
         TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. Bei CC0 und gemeinfreien Liedern ist keine Nennung nötig. " + Openverse.NOTE, 12);
         note.setTextColor(getColor(R.color.muted));
         note.setPadding(dp(22), dp(6), dp(22), 0);
@@ -2609,7 +2613,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         // laeuft gerade ein Abruf; darf beim Blaettern von selbst weitergeladen werden
         boolean[] busy = {false}, flow = {false};
         AlertDialog d = new AlertDialog.Builder(this).setTitle("Freie Musik").setView(box).setPositiveButton("Verwenden", (x, w) -> fetch(pick[0]))
-                .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic(thenBeat)).setOnDismissListener(x -> { asked++; silence(); }).create();
+                .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic(thenBeat)).setOnDismissListener(x -> { asked++; silence(); probe = null; }).create();
         Runnable next = () -> {
             if (busy[0]) return;
             busy[0] = true;
@@ -2667,7 +2671,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (i >= songs.size()) { list.setItemChecked(i, false); if (pick[0] != null) list.setItemChecked(songs.indexOf(pick[0]), true); next.run(); return; }
             pick[0] = songs.get(i);
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-            stream(pick[0], state);
+            probe.play(pick[0]);
         });
         // Kurz vor dem Ende der Liste gleich weiterladen
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
@@ -2678,22 +2682,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-    }
-
-    private void stream(Openverse.Song s, TextView state) {
-        silence();
-        android.media.MediaPlayer m = sample = new android.media.MediaPlayer();
-        state.setText("„" + s.title + "“ wird geladen …");
-        m.setOnPreparedListener(x -> {
-            if (sample != m) return;
-            if (s.durationMs > 60000) m.seekTo((int) (s.durationMs * 0.3)); // mitten hinein statt in ein leises Vorspiel
-            m.start();
-            state.setText("Du hörst „" + s.title + "“");
-            Log.i("videoschnitt", "Vorhoeren laeuft");
-        });
-        m.setOnErrorListener((x, a, b) -> { if (sample == m) state.setText("Dieses Lied lässt sich gerade nicht vorhören"); return true; });
-        try { m.setDataSource(this, Uri.parse(s.url)); m.prepareAsync(); }
-        catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Vorhoeren", e); state.setText("Dieses Lied lässt sich gerade nicht vorhören"); }
     }
 
     private void fetch(Openverse.Song s) {
@@ -2724,7 +2712,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         sample.start();
     }
 
-    private void silence() { if (sample != null) { sample.release(); sample = null; } }
+    private void silence() {
+        if (sample != null) { sample.release(); sample = null; }
+        if (probe != null) probe.stop();
+    }
 
     // ---------- Taktschnitt ----------
 

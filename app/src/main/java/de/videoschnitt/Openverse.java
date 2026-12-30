@@ -24,6 +24,7 @@ import org.json.JSONObject;
 final class Openverse {
     /** Verlangen die Nutzungsbedingungen. */
     static final String NOTE = "Gemacht mit Openverse, aber nicht von Openverse unterstützt oder geprüft.";
+    static final String AGENT = "Gyrocut (github.com/ToubyCircle/videoschnitt)";
     private static final String BASE = "https://api.openverse.org";
     private static final int MOST = 60_000_000;
 
@@ -180,7 +181,7 @@ final class Openverse {
             c.setConnectTimeout(15_000);
             c.setReadTimeout(30_000);
             c.setInstanceFollowRedirects(false);
-            c.setRequestProperty("User-Agent", "Gyrocut (github.com/ToubyCircle/videoschnitt)");
+            c.setRequestProperty("User-Agent", AGENT);
             int code;
             try { code = c.getResponseCode(); }
             catch (java.net.UnknownHostException | java.net.ConnectException e) { throw new IOException("Keine Verbindung zum Internet", e); }

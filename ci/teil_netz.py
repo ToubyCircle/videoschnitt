@@ -7,6 +7,12 @@ class Service(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); asked.append(self.path)
         if u.path == '/lied': self.send_response(302); self.send_header('Location', '/datei/lied.m4a'); self.send_header('Content-Length', '0'); self.end_headers(); return
+        if u.path == '/traege': # langsam und ohne Spruenge
+            body = open('ci/lied.m4a', 'rb').read(); self.send_response(200); self.send_header('Content-Type', 'audio/mp4'); self.send_header('Content-Length', str(len(body))); self.end_headers()
+            try:
+                for i in range(0, len(body), 4000): self.wfile.write(body[i:i + 4000]); time.sleep(0.2)
+            except OSError: pass
+            return
         if u.path == '/datei/lied.m4a':
             body = open('ci/lied.m4a', 'rb').read(); m = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range') or ''); at = int(m[1]) if m else 0; end = int(m[2]) + 1 if m and m[2] else len(body)
             self.send_response(206 if m else 200); self.send_header('Accept-Ranges', 'bytes')
@@ -18,8 +24,8 @@ class Service(http.server.BaseHTTPRequestHandler):
         elif word == 'calm drone' and 'category' in q: songs = [('Ruheflug', 'cc0')]
         elif word == 'drone': songs = [('Ruheflug', 'cc0'), ('Propeller', 'by')]
         else: songs = []
-        out = {'result_count': 4, 'page_count': pages, 'page_size': 20, 'page': page, 'results': [{'id': 'lied-' + re.sub('[^a-z0-9]', '-', t.lower()), 'title': t, 'creator': 'Anna Beispiel', 'foreign_landing_url': 'https://example.org/lied', 'url': 'http://10.0.2.2:8765/lied', 'license': l,
-               'license_version': '4.0', 'license_url': 'https://creativecommons.org/licenses/by/4.0/', 'source': 'jamendo', 'duration': 60000, 'filetype': 'm4a', 'filesize': None} for i, (t, l) in enumerate(songs)]}
+        out = {'result_count': 4, 'page_count': pages, 'page_size': 20, 'page': page, 'results': [{'id': 'lied-' + re.sub('[^a-z0-9]', '-', t.lower()), 'title': t, 'creator': 'Anna Beispiel', 'foreign_landing_url': 'https://example.org/lied', 'url': 'http://10.0.2.2:8765/' + ('traege' if t == 'Freiflug' else 'lied'), 'license': l,
+               'license_version': '4.0', 'license_url': 'https://creativecommons.org/licenses/by/4.0/', 'source': 'jamendo', 'duration': 100000 if t == 'Freiflug' else 60000, 'filetype': 'm4a', 'filesize': None} for i, (t, l) in enumerate(songs)]}
         body = json.dumps(out).encode(); self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
 threading.Thread(target=http.server.ThreadingHTTPServer(('0.0.0.0', 8765), Service).serve_forever, daemon=True).start()
 shell('setprop', 'debug.gyrocut.musik', 'http://10.0.2.2:8765')
@@ -38,13 +44,19 @@ tap('Rock'); check('Fehler wird erklaert', shows('Zu viele Suchanfragen', 30))
 clear(); tap('Drum and Bass'); check('Musiksuche', logged('Musiksuche 59', 60) and shows('Nachtlauf') and 'Verboten' not in text()); photo('22-treffer'); layout()
 check('Suche richtig gestellt', any('q=drum+and+bass' in p and 'license=by,cc0,pdm' in p and 'category=music' in p for p in asked)); print('  ', asked[:3])
 many = [b for t, b in screen() if 'Beispiel' in t]; print('   Lieder zugleich zu sehen', len(many)); clear()
-for _ in range(12):
+for _ in range(20):
     shell('input', 'swipe', '500', str(many[-1][1]), '500', str(many[0][1]), '250')
     if any('Musiksuche 79' in l for l in log()): break
 check('Laedt beim Blaettern nach', logged('Musiksuche 79', 30)); photo('22-mehr')
 for _ in range(20): shell('input', 'swipe', '500', str(many[0][3]), '500', str(many[-1][3]), '150')
 time.sleep(1)
-clear(); tap_start('Nachtlauf'); check('Vorhoeren', logged('Vorhoeren laeuft', 60)); photo('22-hoeren')
+# Ein traeger Server, der nicht springen kann: nach kurzer Zeit von vorn, lange bevor alles da ist (hier etwa 18 s)
+clear(); tap_start('Freiflug'); check('Vorhoeren vor dem Ende des Ladens', logged('Vorhoeren von vorn', 30) and logged('Vorhoeren laeuft', 30))
+took = [int(re.search(r'nach (\d+) ms', l)[1]) for l in log() if 'Vorhoeren laeuft' in l]; print('   Gehoert nach ms', took); check('Vorhoeren beginnt frueh', bool(took) and took[0] < 12000)
+clear(); tap_start('Nachtlauf'); check('Vorhoeren', logged('Vorhoeren laeuft', 60)); print('  ', [l[-60:] for l in log() if 'Vorhoeren laeuft' in l]); photo('22-hoeren'); layout()
+b = [b for t, b in screen() if t.split(' / ')[-1] == 'Stelle im Lied']; print('   Leiste', b)
+if b: shell('input', 'tap', str((b[0][0] + b[0][2]) // 2), str((b[0][1] + b[0][3]) // 2)); time.sleep(1)
+at = re.search(r'(\d):(\d\d) / 0:(39|40)', text()); print('   Stelle', at and at[0]); check('Im Lied spulen', bool(at) and 18 <= int(at[2]) <= 32 and shows('Du hörst „Nachtlauf“'))
 clear(); tap('Verwenden'); check('Lied geladen, Takt gefunden', logged('Takt 1', 120)); time.sleep(4)
 tap('Gestalten'); time.sleep(2); check('Nachweis nur im Export', 'Musiknachweis' not in text())
 tap('Export'); time.sleep(2); check('Nachweis steht neben Format', 'Musiknachweis' in text() and 'Format' in text() and 'Anna Beispiel' not in text()); photo('29-nachweis'); layout()
