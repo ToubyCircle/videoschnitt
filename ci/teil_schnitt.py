@@ -204,5 +204,6 @@ time.sleep(4); clear(); tap_tool('Musik'); time.sleep(1); b = [b for t, b in scr
 shell('input', 'swipe', '540', '2050', '540', '1500', '400'); time.sleep(1); photo('36-beginn-spaeter'); layout()
 now = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', now); check('Bild im Feld Musik', bool(now) and shows('Beginn im Lied') and now[0].split(',')[0] == said[0].split(',')[0])
 tap('Takt früher'); time.sleep(2); later = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', later); check('Beginn verschoben', bool(later) and later != now)
+for _ in range(2): shell('input', 'swipe', '100', '1600', '100', '2150', '300'); time.sleep(1)
 clear(); tap('Fertig'); time.sleep(2); tap('Lied oder Aufnahmen geändert: neu berechnen'); check('Neu ab der neuen Stelle', logged('Taktschnitt', 120)); got = [l for l in log() if ', Tempo bis' in l][-1]; print('  ', got)
 m = re.search(r'bei (\d+):(\d\d),(\d)', later[0]); check('Neuer Beginn uebernommen', abs(int(re.search(r'Liedbeginn (\d+)', got)[1]) / 1000 - (int(m[1]) * 60 + int(m[2]) + int(m[3]) / 10)) < 0.12)
