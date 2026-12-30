@@ -183,10 +183,11 @@ final class TransitionEffect implements GlEffect {
 
     private static void light(float[] v, float r, float g, float b, float amount) { v[LIGHT] = r; v[LIGHT + 1] = g; v[LIGHT + 2] = b; v[LIGHT + 3] = amount; }
 
-    private static float[] at(long t, long start, long end, int in, int out) {
+    /** Ausserhalb der Uebergaenge sind beide Anteile 0. Negativ duerfen sie nicht werden: Sonst wirkte der Uebergang am Ende schon ab der Mitte des Clips. */
+    static float[] at(long t, long start, long end, int in, int out) {
         long third = Math.max(1, (end - start) / 3);
-        float head = in == Project.CUT || mixes(in) ? 0 : 1 - Math.max(0, t - start) / (float) Math.min(AFTER_US, third);
-        float tail = !leads(out) ? 0 : 1 - Math.max(0, end - t) / (float) Math.min(BEFORE_US, third);
+        float head = in == Project.CUT || mixes(in) ? 0 : Math.max(0, 1 - Math.max(0, t - start) / (float) Math.min(AFTER_US, third));
+        float tail = !leads(out) ? 0 : Math.max(0, 1 - Math.max(0, end - t) / (float) Math.min(BEFORE_US, third));
         return head >= tail ? pose(head > 0 ? in : Project.CUT, Math.min(1, head), 1, t) : pose(out, Math.min(1, tail), -1, t);
     }
 
