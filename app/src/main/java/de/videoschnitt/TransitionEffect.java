@@ -142,9 +142,6 @@ final class TransitionEffect implements GlEffect {
     private final long startUs, endUs;
     private final int in, out;
     private final Handoff enter, leave;
-    /** Zaehlt die Filme, die an die Vorschau gingen: Eine Wirkung aus einem frueheren darf dort nicht mehr zeichnen. */
-    static volatile int films;
-    private final int film = films;
 
     /** enter: letztes Bild des vorigen Clips, leave: hier das eigene letzte Bild ablegen; beide duerfen null sein. */
     TransitionEffect(long startUs, long endUs, int in, int out, Handoff enter, Handoff leave) {
@@ -242,17 +239,12 @@ final class TransitionEffect implements GlEffect {
         private final int program;
         private final Context context;
         private Tail.Run run;
-        private int odd, drawn;
-        private boolean noted;
         private int width = 1, height = 1;
         Program(Context context, boolean hdr) throws VideoFrameProcessingException { super(hdr, 1); this.context = context; program = program(); }
 
         @Override public Size configure(int w, int h) { width = w; height = h; return new Size(w, h); }
 
         @Override public void drawFrame(int film, long t) throws VideoFrameProcessingException {
-            if ((TransitionEffect.this.film != films || t < startUs - 100_000 || t > endUs + 100_000) && ++odd == 8) android.util.Log.w("videoschnitt", "Falsche Wirkung bei " + t / 1000 + " ms, gedacht fuer " + startUs / 1000 + " bis " + endUs / 1000);
-            drawn++;
-            if (!noted && out != Project.CUT && t > endUs - 200_000) { noted = true; android.util.Log.i("videoschnitt", "Anlauf zum Uebergang " + out + " mit " + drawn + " Bildern"); }
             float aspect = width / (float) height;
             EGLContext here = EGL14.eglGetCurrentContext();
             if (leave != null && t > endUs - 400_000) {

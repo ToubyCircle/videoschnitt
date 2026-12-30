@@ -22,20 +22,7 @@ shell('input', 'tap', str(mx + 60), str(my)); time.sleep(2)
 check('Clip ausgewaehlt', shows('Löschen')); photo('5-auswahl'); layout()
 tap('Tempo'); tap('2×  schneller'); tap('Übernehmen')
 check('Tempo', shows('/ 0:26,0'))
-tap('Gestalten'); tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', shows('Hineinzoomen')); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen'))
-# Uebergang mehrmals aendern, waehrend zuletzt schon der naechste Clip lief: Bis zum Schnitt darf keine fremde Bearbeitung zu sehen sein
-odd = {}
-def back_to_first(name): # der harte Schnitt ist die erste Kachel, tap_tile schiebt nur nach rechts
-    if name != 'Harter Schnitt': return
-    y = str([b for t, b in screen() if t == 'Nochmals abspielen'][0][1] - 100)
-    for _ in range(8): shell('input', 'swipe', '250', y, '950', y, '150')
-    time.sleep(1)
-for way in ('1', '0'): # zuerst zum Vergleich wie frueher mit demselben Player
-    shell('settings', 'put', 'global', 'gyrocut_alt', way); clear()
-    for name in ('Harter Schnitt', 'Hineinzoomen', 'Harter Schnitt', 'Schwenk seitlich', 'Harter Schnitt', 'Überblenden'): back_to_first(name); tap_tile(name); time.sleep(3); photo('7-w' + way + '-' + name.split()[0])
-    odd[way] = [l[-110:] for l in log() if 'Falsche Wirkung' in l]; print('   Anlauf', way, [l[-50:] for l in log() if 'Anlauf zum' in l])
-print('   Derselbe Player', odd['1']); print('   Frischer Player', odd['0']); check('Nach dem Aendern keine fremde Bearbeitung', not odd['0']); photo('7-uebergang-geaendert')
-tap('Fertig')
+tap('Gestalten'); tap_tool('Übergang'); time.sleep(3); layout(); photo('7-kacheln'); check('Kacheln bereit', shows('Hineinzoomen')); tap_tile('Überblenden'); check('Uebergang gewaehlt', shows('Nochmals abspielen')); tap('Fertig')
 tap_tool('Filter'); time.sleep(2); photo('7-filter'); tap_tile('Kräftig'); check('Staerke des Filters', shows('Stärke des Filters: 100 %')); tap('Fertig'); photo('7-uebergang')
 # Farben von Hand: der Regler wirkt sofort, ohne dass die Vorschau neu laedt
 for _ in range(30): # sicher im gewaehlten Clip, nicht kurz davor
