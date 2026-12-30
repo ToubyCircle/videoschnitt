@@ -37,6 +37,12 @@ final class Openverse {
         }
     }
 
+    /** Verlangt die Lizenz aus credit() eine Nennung? Bei CC0 und gemeinfreien Liedern nicht. */
+    static boolean owed(String credit) {
+        String mark = ", Lizenz: ", license = credit.substring(credit.lastIndexOf(mark) + 1);
+        return !credit.isEmpty() && !license.startsWith(" Lizenz: CC0") && !license.startsWith(" Lizenz: gemeinfrei");
+    }
+
     static final class Page { final List<Song> songs = new ArrayList<>(); boolean more; }
 
     private Openverse() {}
@@ -47,9 +53,11 @@ final class Openverse {
         final List<String> queries;
         private final Set<String> known = new HashSet<>();
         private final String test;
+        /** Nur Lieder, bei denen niemand genannt werden muss. */
+        final boolean free;
         private int phase, page;
 
-        Search(String typed, String test) { queries = SearchWords.plan(typed); this.test = test; }
+        Search(String typed, boolean free, String test) { queries = SearchWords.plan(typed); this.free = free; this.test = test; }
 
         /** Es gab zu wenig Genaues, jetzt kommt Aehnliches. */
         boolean wider() { return phase > 0; }
@@ -62,13 +70,13 @@ final class Openverse {
                 // Zuletzt auch Lieder, die beim Dienst nicht als Musik eingeordnet, aber so verschlagwortet sind
                 boolean loose = phase == queries.size();
                 Page p;
-                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, test); }
+                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, free, test); }
                 catch (IOException e) {
                     if (out.isEmpty()) throw e;
                     android.util.Log.w("videoschnitt", "Musiksuche nur teilweise", e);
                     break; // lieber die schon gefundenen zeigen
                 }
-                for (Song s : p.songs) if (known.add(s.id)) out.add(s);
+                for (Song s : p.songs) if (!(free && owed(s.credit())) && known.add(s.id)) out.add(s);
                 page++;
                 if (!p.more || page >= DEEPEST) { phase++; page = 0; }
             }
@@ -77,9 +85,9 @@ final class Openverse {
     }
 
     /** loose: ohne Einordnung als Musik. test: Adresse eines nachgestellten Diensts oder leer. */
-    private static Page search(String words, int page, boolean loose, String test) throws IOException {
+    private static Page search(String words, int page, boolean loose, boolean free, String test) throws IOException {
         // Nur Lizenzen, die auch veroeffentlichte und bearbeitete Verwendung erlauben: kein NC, kein ND, kein SA
-        String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + "&license=by,cc0,pdm" + (loose ? "&length=medium" : "&category=music") + "&page_size=20&page=" + page;
+        String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + (free ? "&license=cc0,pdm" : "&license=by,cc0,pdm") + (loose ? "&length=medium" : "&category=music") + "&page_size=20&page=" + page;
         HttpURLConnection c = open((test.isEmpty() ? BASE : test) + query, test);
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();

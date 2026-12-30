@@ -31,6 +31,9 @@ shell('input', 'keycombination', '113', '29'); field = [b for t, b in screen() i
 if field: shell('input', 'tap', str(field[0][2] - 20), str((field[0][1] + field[0][3]) // 2))
 for _ in range(20): shell('input', 'keyevent', '67')
 shell('input', 'text', 'drone'); clear(); shell('input', 'keyevent', '66'); check('Suche ueber die Tastatur', logged('Musiksuche 2', 60) and shows('Propeller')); photo('22-tastatur')
+# Filter: nur, was niemanden zu nennen verlangt; die laufende Suche beginnt dabei neu
+clear(); tap('Nur Lieder ohne Nennungspflicht'); check('Filter ohne Nennung', logged('Musiksuche 1', 60) and shows('Ruheflug') and 'Propeller' not in text() and 'license=cc0,pdm' in asked[-1]); photo('22-frei'); layout()
+clear(); tap('Nur Lieder ohne Nennungspflicht'); check('Filter wieder aus', logged('Musiksuche 2', 60) and shows('Propeller'))
 tap('Rock'); check('Fehler wird erklaert', shows('Zu viele Suchanfragen', 30))
 clear(); tap('Drum and Bass'); check('Musiksuche', logged('Musiksuche 59', 60) and shows('Nachtlauf') and 'Verboten' not in text()); photo('22-treffer'); layout()
 check('Suche richtig gestellt', any('q=drum+and+bass' in p and 'license=by,cc0,pdm' in p and 'category=music' in p for p in asked)); print('  ', asked[:3])

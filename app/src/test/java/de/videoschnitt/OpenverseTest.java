@@ -30,4 +30,16 @@ public class OpenverseTest {
         assertEquals(1, Openverse.parse("{\"results\":[" + a + "," + b + "," + c + "]}", true, false).songs.size());
         try { Openverse.parse("{\"detail\":\"x\"}", false, false); fail(); } catch (JSONException expected) { assertNotNull(expected); }
     }
+
+    @Test public void nennungNurWoNoetig() throws JSONException {
+        String all = "{\"results\":[" + song("a", "by", "https://x.org/a.mp3", 90000) + "," + song("b", "cc0", "https://x.org/a.mp3", 90000) + "," + song("c", "pdm", "https://x.org/a.mp3", 90000) + "]}";
+        Openverse.Page p = Openverse.parse(all, false, false);
+        assertTrue(Openverse.owed(p.songs.get(0).credit()));
+        assertFalse(Openverse.owed(p.songs.get(1).credit()));
+        assertFalse(Openverse.owed(p.songs.get(2).credit()));
+        assertFalse(Openverse.owed(""));
+        // Ein Titel, der wie eine Lizenz klingt, aendert nichts
+        p.songs.get(0).title = "x, Lizenz: CC0";
+        assertTrue(Openverse.owed(p.songs.get(0).credit()));
+    }
 }

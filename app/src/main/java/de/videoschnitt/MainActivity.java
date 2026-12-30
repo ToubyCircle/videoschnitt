@@ -1950,8 +1950,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             row.addView(button("Entfernen", v -> { project.music = null; picked = null; changed(); }));
             panel.addView(row);
             if (!x.credit.isEmpty()) {
-                panel.addView(label(x.credit, 13));
-                panel.addView(button("Musiknachweis kopieren", v -> copyCredit()));
+                panel.addView(label(x.credit + (Openverse.owed(x.credit) ? "" : ". Eine Nennung ist nicht nötig."), 13));
+                if (Openverse.owed(x.credit)) panel.addView(button("Musiknachweis kopieren", v -> copyCredit()));
             }
         }
         dial("Lautstärke", 0, 100, 5, x.volume, v -> v == 0 ? "stumm" : v + " %", v -> x.volume = v);
@@ -2588,6 +2588,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         styles.setPadding(dp(14), 0, dp(14), 0);
         strip.addView(styles);
         box.addView(strip);
+        android.content.SharedPreferences wishes = getSharedPreferences("musiksuche", MODE_PRIVATE);
+        CheckBox free = check(box, "Nur Lieder ohne Nennungspflicht");
+        free.setChecked(wishes.getBoolean("frei", false));
         TextView state = label("Suche nach einem Stil oder tippe einen an.", 13);
         state.setPadding(dp(22), dp(4), dp(22), dp(4));
         box.addView(state);
@@ -2596,8 +2599,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Openverse.Song> songs = new ArrayList<>();
         android.widget.ArrayAdapter<CharSequence> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
         list.setAdapter(adapter);
-        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - 400))));
-        TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. " + Openverse.NOTE, 12);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - 444))));
+        TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. Bei CC0 und gemeinfreien Liedern ist keine Nennung nötig. " + Openverse.NOTE, 12);
         note.setTextColor(getColor(R.color.muted));
         note.setPadding(dp(22), dp(6), dp(22), 0);
         box.addView(note);
@@ -2631,15 +2634,17 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     }
                     if (now.more() || result == null) adapter.add(twoLines("Mehr anzeigen", "Weitere Lieder laden"));
                     // Beim Vorhoeren bleibt der Name des Lieds stehen
-                    if (result != null && pick[0] == null) state.setText(songs.isEmpty() ? now.more() ? "Hier ist nichts Passendes dabei. Lade weitere Lieder." : "Nichts gefunden. Versuche ein anderes Wort."
+                    if (result != null && pick[0] == null) state.setText(songs.isEmpty() ? now.more() ? "Hier ist nichts Passendes dabei. Lade weitere Lieder." : now.free ? "Nichts ohne Nennungspflicht gefunden. Versuche ein anderes Wort oder schalte den Filter aus." : "Nichts gefunden. Versuche ein anderes Wort."
                             : songs.size() + (now.more() ? "+" : "") + (songs.size() == 1 && !now.more() ? " Lied zu „" : " Lieder zu „") + now.queries.get(0) + "“" + (now.wider() ? " und Ähnlichem" : "") + ", zum Anhören antippen");
                     Log.i("videoschnitt", "Musiksuche " + songs.size());
                 });
             }, "Musiksuche").start();
         };
+        String[] last = {null};
         java.util.function.Consumer<String> start = q -> {
-            Openverse.Search fresh = new Openverse.Search(q, testService());
+            Openverse.Search fresh = new Openverse.Search(q, free.isChecked(), testService());
             if (!fresh.more()) return;
+            last[0] = q;
             ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(words.getWindowToken(), 0);
             silence();
             search[0] = fresh;
@@ -2651,6 +2656,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
             next.run();
         };
+        free.setOnCheckedChangeListener((v, on) -> {
+            wishes.edit().putBoolean("frei", on).apply();
+            if (last[0] != null) start.accept(last[0]);
+        });
         line.addView(button("Suchen", v -> start.accept(words.getText().toString())));
         words.setOnEditorActionListener((v, action, e) -> { start.accept(words.getText().toString()); return true; });
         for (String[] s : STYLES) styles.addView(button(s[0], v -> { words.setText(s[1]); start.accept(s[1]); }));
@@ -2692,8 +2701,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         work("Lied wird geladen", (percent, stop) -> file[0] = Openverse.load(s, Projects.songs(this), testService(), percent, stop::get), () -> addMusic(Uri.fromFile(file[0]), s));
     }
 
-    /** Im Film laeuft Musik, deren Herkunft genannt werden soll. */
-    private boolean credited() { return project.music != null && project.music.volume > 0 && !project.music.credit.isEmpty(); }
+    /** Im Film laeuft Musik, deren Herkunft genannt werden muss. */
+    private boolean credited() { return project.music != null && project.music.volume > 0 && Openverse.owed(project.music.credit); }
 
     private void showCredit() {
         AlertDialog d = new AlertDialog.Builder(this).setTitle("Musiknachweis").setMessage("Setze beim Veröffentlichen diesen Text in die Beschreibung:\n\n" + project.music.credit)
