@@ -3134,13 +3134,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     plan.leastMs = shortest.getProgress() * 500L;
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
                     plan.fastest = FASTEST[fastest.getProgress()];
-                    plan.mixed = order.getCheckedRadioButtonId() == 1;
+                    plan.mixed = order.getCheckedRadioButtonId() > 0;
                     plan.leadMs = wait.getAsLong();
                     if (!plan.strong) plan.fromMs = start.ms();
                     plan.title = title.getText().toString().trim();
                     project.theme = theme[0];
                     cut(plan);
-                }).setOnDismissListener(d -> { start.stop(); kit().edit().putInt("takt.folge", order.getCheckedRadioButtonId() == 1 ? 1 : 0).putInt("takt.vorlauf", lead.getProgress()).putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
+                }).setOnDismissListener(d -> { start.stop(); kit().edit().putInt("takt.folge", order.getCheckedRadioButtonId() > 0 ? 1 : 0).putInt("takt.vorlauf", lead.getProgress()).putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
                         .putInt("takt.stark", strong.isChecked() ? 1 : 0).putInt("takt.stumm", mute.isChecked() ? 1 : 0).putInt("takt.rampen", ramps.isChecked() ? 1 : 0)
                         .putString("takt.titel", title.getText().toString().trim()).apply(); }).show();
     }
