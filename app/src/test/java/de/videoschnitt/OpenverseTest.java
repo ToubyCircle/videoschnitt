@@ -11,6 +11,21 @@ public class OpenverseTest {
             + "\",\"license_version\":\"4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"source\":\"wikimedia_audio\",\"duration\":" + ms + ",\"filetype\":null,\"filesize\":null,\"genres\":null}";
     }
 
+    @Test public void haeltDasMassDesDienstsEin() throws Exception {
+        Openverse.Pace p = new Openverse.Pace();
+        for (int i = 0; i < Openverse.Pace.MOST; i++) p.take(1000 + i * 100);
+        try { p.take(5000); fail(); } catch (Openverse.Busy e) { assertEquals(56_000, e.waitMs); assertTrue(e.soon()); }
+        p.take(61_000);
+        p.block(62_000, 30_000);
+        try { p.take(70_000); fail(); } catch (Openverse.Busy e) { assertEquals(22_000, e.waitMs); }
+        p.block(200_000, 3_600_000); // anderes Netz, anderes Kontingent
+        p.take(200_001);
+        assertEquals(60_000, Openverse.patience(null));
+        assertEquals(60_000, Openverse.patience("morgen"));
+        assertEquals(5000, Openverse.patience("5"));
+        assertFalse(new Openverse.Busy(Openverse.patience("40000")).soon());
+    }
+
     @Test public void geraeuscheDuerfenKurzSein() throws JSONException {
         String all = "{\"results\":[" + song("a-1", "by", "https://x.org/a.mp3", 900) + "]}";
         assertEquals(0, Openverse.parse(all, false, false).songs.size());

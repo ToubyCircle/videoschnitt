@@ -2753,7 +2753,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         boolean[] busy = {false}, flow = {false};
         AlertDialog d = new AlertDialog.Builder(this).setTitle(use == MUSIC ? "Freie Musik" : "Freie Musik und Geräusche").setView(box).setPositiveButton(use == KEEP ? "In die Sammlung" : "Verwenden", (x, w) -> fetch(pick[0], use))
                 .setNegativeButton(use == KEEP ? "Fertig" : "Abbrechen", (x, w) -> { if (use == KEEP) showLibrary(KEEP); }).setNeutralButton(use == KEEP ? null : "In die Sammlung", null).setOnDismissListener(x -> { asked++; mine.stop(); if (probe == mine) probe = null; }).create();
-        Runnable next = () -> {
+        Runnable[] again = {null};
+        int[] tries = {0};
+        Runnable next = again[0] = () -> {
             if (busy[0]) return;
             busy[0] = true;
             int turn = ++asked;
@@ -2762,14 +2764,30 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             new Thread(() -> {
                 List<Openverse.Song> got = null;
                 String problem = null;
-                try { got = now.next(); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Musiksuche", e); problem = e.getMessage(); }
+                Openverse.Busy full = null;
+                try { got = now.next(); } catch (Openverse.Busy e) { full = e; Log.i("videoschnitt", "Musiksuche wartet " + e.waitMs); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Musiksuche", e); problem = e.getMessage(); }
                 List<Openverse.Song> result = got;
                 String trouble = problem;
+                Openverse.Busy wait = full;
                 runOnUiThread(() -> {
                     if (turn != asked || isDestroyed()) return;
+                    if (wait != null && wait.soon() && ++tries[0] <= 3) { // gleich von selbst weiter, solange der Dialog offen bleibt
+                        long end = android.os.SystemClock.elapsedRealtime() + wait.waitMs + 500;
+                        new Runnable() {
+                            @Override public void run() {
+                                if (turn != asked || isDestroyed()) return;
+                                long left = end - android.os.SystemClock.elapsedRealtime();
+                                if (left <= 0) { busy[0] = false; again[0].run(); return; }
+                                if (pick[0] == null) state.setText("Der Musikdienst nimmt gerade keine Anfragen an. Weiter in " + (left + 999) / 1000 + " s …");
+                                state.postDelayed(this, 1000);
+                            }
+                        }.run();
+                        return;
+                    }
+                    if (result != null) tries[0] = 0;
                     busy[0] = false;
                     flow[0] = result != null && !result.isEmpty();
-                    if (result == null) { state.setText(trouble == null ? "Die Suche hat nicht geklappt" : trouble); }
+                    if (result == null) { state.setText(wait != null ? "Der Musikdienst nimmt aus deinem Netz erst wieder ab etwa " + java.time.LocalTime.now().plusSeconds(wait.waitMs / 1000 + 59).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " Uhr Anfragen an. In einem anderen Netz, etwa im WLAN, geht es oft sofort." : trouble == null ? "Die Suche hat nicht geklappt" : trouble); }
                     if (adapter.getCount() > songs.size()) adapter.remove(adapter.getItem(songs.size()));
                     if (result != null) for (Openverse.Song s : result) {
                         songs.add(s);
@@ -2785,12 +2803,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         };
         String[] last = {null};
         java.util.function.Consumer<String> start = q -> {
-            Openverse.Search fresh = new Openverse.Search(q, free.isChecked(), effects.isChecked(), testService());
+            Openverse.Search fresh = new Openverse.Search(q, free.isChecked(), effects.isChecked(), testService(), new java.io.File(getCacheDir(), "musiksuche"));
             if (!fresh.more()) return;
             last[0] = q;
             ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(words.getWindowToken(), 0);
             silence();
             search[0] = fresh;
+            tries[0] = 0;
             busy[0] = flow[0] = false;
             pick[0] = null;
             songs.clear();

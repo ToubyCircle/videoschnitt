@@ -18,12 +18,13 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.send_response(206 if m else 200); self.send_header('Accept-Ranges', 'bytes')
             if m: self.send_header('Content-Range', f'bytes {at}-{end - 1}/{len(body)}')
             self.send_header('Content-Type', 'audio/mp4'); self.send_header('Content-Length', str(end - at)); self.end_headers(); self.wfile.write(body[at:end]); return
-        if q.get('q') == ['rock']: self.send_response(429); self.send_header('Content-Length', '0'); self.end_headers(); return
+        if q.get('q') == ['impact'] or q.get('q') == ['rock'] and sum('q=rock' in p for p in asked) == 1: self.send_response(429); self.send_header('Retry-After', '6' if q['q'] == ['rock'] else '30000'); self.send_header('Content-Length', '0'); self.end_headers(); return
         page = int(q['page'][0]); word = q['q'][0]; pages = 1
         if q.get('category') == ['sound_effect']: songs = [('Vorbeizug', 'by'), ('Wusch', 'cc0')] if word == 'whoosh' else []
         elif word == 'drum and bass' and 'category' in q: pages = 4; songs = [('Nachtlauf', 'by'), ('Verboten', 'by-nc'), ('Freiflug', 'cc0')] + [(f'Stueck {page}-{i}', 'cc0') for i in range(17)] if page == 1 else [(f'Stueck {page}-{i}', 'cc0') for i in range(20)]
         elif word == 'calm drone' and 'category' in q: songs = [('Ruheflug', 'cc0')]
-        elif word == 'drone': songs = [('Ruheflug', 'cc0'), ('Propeller', 'by')]
+        elif word == 'rock': songs = [('Felsen', 'cc0')]
+        elif word in ('drone', 'calm|drone|ruhige|drohne'): songs = [('Ruheflug', 'cc0'), ('Propeller', 'by')]
         else: songs = []
         out = {'result_count': 4, 'page_count': pages, 'page_size': 20, 'page': page, 'results': [{'id': 'lied-' + re.sub('[^a-z0-9]', '-', t.lower()), 'title': t, 'creator': 'Anna Beispiel', 'foreign_landing_url': 'https://example.org/lied', 'url': 'http://10.0.2.2:8765/' + ('traege' if t == 'Freiflug' else 'lied'), 'license': l,
                'license_version': '4.0', 'license_url': 'https://creativecommons.org/licenses/by/4.0/', 'source': 'jamendo', 'duration': 1500 if t in ('Vorbeizug', 'Wusch') else 100000 if t == 'Freiflug' else 60000, 'filetype': 'm4a', 'filesize': None} for i, (t, l) in enumerate(songs)]}
@@ -41,8 +42,8 @@ shell('input', 'text', 'drone'); clear(); shell('input', 'keyevent', '66'); chec
 # Filter: nur, was niemanden zu nennen verlangt; die laufende Suche beginnt dabei neu
 clear(); tap('Nur Lieder ohne Nennungspflicht'); check('Filter ohne Nennung', logged('Musiksuche 1', 60) and shows('Ruheflug') and 'Propeller' not in text() and 'license=cc0,pdm' in asked[-1]); photo('22-frei'); layout()
 clear(); tap('Nur Lieder ohne Nennungspflicht'); check('Filter wieder aus', logged('Musiksuche 2', 60) and shows('Propeller'))
-tap('Rock'); check('Fehler wird erklaert', shows('Zu viele Suchanfragen', 30))
-clear(); tap('Drum and Bass'); check('Musiksuche', logged('Musiksuche 59', 60) and shows('Nachtlauf') and 'Verboten' not in text()); photo('22-treffer'); layout()
+clear(); tap('Rock'); check('Wartet und sucht selbst weiter', logged('Musiksuche wartet 6000', 30) and logged('Musiksuche 1', 60) and shows('Felsen'))
+clear(); tap('Drum and Bass'); check('Musiksuche', logged('Musiksuche 19', 60) and shows('Nachtlauf') and 'Verboten' not in text() and sum('drum+and+bass' in p for p in asked) == 1); photo('22-treffer'); layout()
 check('Suche richtig gestellt', any('q=drum+and+bass' in p and 'license=by,cc0,pdm' in p and 'category=music' in p for p in asked)); print('  ', asked[:3])
 many = [b for t, b in screen() if 'Beispiel' in t]; print('   Lieder zugleich zu sehen', len(many)); clear()
 for _ in range(20):
@@ -65,7 +66,7 @@ tap_tool('Musiknachweis'); check('Nachweis im Reiter Export', shows('Musik: „N
 r = export('netz', nachweis='Musik: „Nachtlauf“ von Anna Beispiel, https://example.org/lied, Lizenz: CC BY 4.0')
 if r: check('Lied aus dem Netz ist zu hoeren', r[3] > -40)
 # Soundsammlung: aus dem Internet und aus einer Datei fuellen, dann ohne Dienst benutzen
-tap('Gestalten'); time.sleep(3); tap_tool('Ton'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
+tap('Gestalten'); time.sleep(3); tap_tool('Ton'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab etwa', 30)); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
 clear(); tap_start('Vorbeizug'); check('Geraeusch vorhoeren', logged('Vorhoeren laeuft', 60)); clear(); tap('In die Sammlung'); check('In die Sammlung geladen', logged('Sammlung: Vorbeizug', 60) and shows('Vorbeizug')); tap('Abbrechen'); time.sleep(2)
 shell('setprop', 'debug.gyrocut.musik', '""'); before = len(asked)
 tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Soundsammlung für alle Projekte'); check('Sammlung zeigt den Fund', shows('1 Sound, zum Anhören antippen') and shows('Vorbeizug')); clear()

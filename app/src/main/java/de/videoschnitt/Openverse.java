@@ -52,17 +52,18 @@ final class Openverse {
 
     /** Eine laufende Suche. Sie geht von der genauen Anfrage zu immer weiteren ueber, bis genug Lieder da sind. */
     static final class Search {
-        private static final int ENOUGH = 40, CALLS = 5, DEEPEST = 12; // ohne Anmeldung gibt der Dienst hoechstens 240 Treffer je Anfrage und 20 je Abruf her
+        private static final int ENOUGH = 12, CALLS = 3, DEEPEST = 12; // ohne Anmeldung gibt der Dienst hoechstens 240 Treffer je Anfrage und 20 je Abruf her
         final List<String> queries;
         private final Set<String> known = new HashSet<>();
         private final String test;
+        private final File store;
         /** Nur Lieder, bei denen niemand genannt werden muss. */
         final boolean free;
         /** Geraeusche statt Lieder. */
         final boolean effects;
         private int phase, page;
 
-        Search(String typed, boolean free, boolean effects, String test) { queries = SearchWords.plan(typed); this.free = free; this.effects = effects; this.test = test; }
+        Search(String typed, boolean free, boolean effects, String test, File store) { this.store = store; queries = SearchWords.plan(typed); this.free = free; this.effects = effects; this.test = test; }
 
         /** Es gab zu wenig Genaues, jetzt kommt Aehnliches. */
         boolean wider() { return phase > 0; }
@@ -75,7 +76,7 @@ final class Openverse {
                 // Zuletzt auch Lieder, die beim Dienst nicht als Musik eingeordnet, aber so verschlagwortet sind
                 boolean loose = phase == queries.size();
                 Page p;
-                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, free, effects, test); }
+                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, free, effects, test, store); }
                 catch (IOException e) {
                     if (out.isEmpty()) throw e;
                     android.util.Log.w("videoschnitt", "Musiksuche nur teilweise", e);
@@ -90,16 +91,67 @@ final class Openverse {
     }
 
     /** loose: ohne Einordnung als Musik. test: Adresse eines nachgestellten Diensts oder leer. */
-    private static Page search(String words, int page, boolean loose, boolean free, boolean effects, String test) throws IOException {
+    private static Page search(String words, int page, boolean loose, boolean free, boolean effects, String test, File store) throws IOException {
         // Nur Lizenzen, die auch veroeffentlichte und bearbeitete Verwendung erlauben: kein NC, kein ND, kein SA
         String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + (free ? "&license=cc0,pdm" : "&license=by,cc0,pdm") + (loose ? effects ? "" : "&length=medium" : effects ? "&category=sound_effect" : "&category=music") + "&page_size=20&page=" + page;
-        HttpURLConnection c = open((test.isEmpty() ? BASE : test) + query, test);
+        // Der Dienst erlaubt ohne Anmeldung nur wenige Abrufe: Was heute schon gesucht wurde, kommt aus dem Speicher
+        File kept = store == null ? null : new File(store, java.util.UUID.nameUUIDFromBytes((test + query).getBytes(StandardCharsets.UTF_8)) + ".json");
+        if (kept != null && System.currentTimeMillis() - kept.lastModified() < 86_400_000L) {
+            try { return parse(new String(java.nio.file.Files.readAllBytes(kept.toPath()), StandardCharsets.UTF_8), loose, effects, !test.isEmpty()); }
+            catch (IOException | JSONException e) { kept.delete(); }
+        }
+        PACE.take(android.os.SystemClock.elapsedRealtime());
+        HttpURLConnection c;
+        try { c = open((test.isEmpty() ? BASE : test) + query, test); }
+        catch (Busy e) { PACE.block(android.os.SystemClock.elapsedRealtime(), e.waitMs); throw e; }
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
             copy(in, all, 4_000_000, -1, p -> { }, () -> false);
-            return parse(new String(all.toByteArray(), StandardCharsets.UTF_8), loose, effects, !test.isEmpty());
+            Page found = parse(new String(all.toByteArray(), StandardCharsets.UTF_8), loose, effects, !test.isEmpty());
+            if (kept != null) keep(kept, all.toByteArray());
+            return found;
         } catch (JSONException e) { throw new IOException("Die Antwort der Musiksuche ist nicht lesbar", e); }
         finally { c.disconnect(); }
+    }
+
+    private static void keep(File f, byte[] text) {
+        File folder = f.getParentFile();
+        folder.mkdirs();
+        File[] old = folder.listFiles();
+        if (old != null) for (File o : old) if (old.length > 300 || System.currentTimeMillis() - o.lastModified() > 86_400_000L) o.delete();
+        try (FileOutputStream out = new FileOutputStream(f)) { out.write(text); } catch (IOException e) { f.delete(); }
+    }
+
+    /** Der Dienst nimmt gerade keine Anfragen an; nach waitMs wieder. */
+    static final class Busy extends IOException {
+        final long waitMs;
+        Busy(long waitMs) { super("Zu viele Anfragen. Warte einen Moment."); this.waitMs = waitMs; }
+        /** Lohnt es sich, in der offenen Suche darauf zu warten? */
+        boolean soon() { return waitMs <= 90_000; }
+    }
+
+    private static final Pace PACE = new Pace();
+
+    /** Haelt selbst das Mass des Diensts ein: ohne Anmeldung 20 Abrufe je Minute. */
+    static final class Pace {
+        static final int MOST = 18;
+        private final java.util.ArrayDeque<Long> recent = new java.util.ArrayDeque<>();
+        private long until;
+
+        synchronized void take(long now) throws Busy {
+            if (now < until) throw new Busy(until - now);
+            while (!recent.isEmpty() && now - recent.peek() >= 60_000) recent.poll();
+            if (recent.size() >= MOST) throw new Busy(60_000 - (now - recent.peek()));
+            recent.add(now);
+        }
+
+        /** Lange Sperren merkt sie sich nicht: In einem anderen Netz gilt ein anderes Kontingent. */
+        synchronized void block(long now, long waitMs) { if (waitMs <= 90_000) until = now + waitMs; }
+    }
+
+    /** Wartezeit aus der Kopfzeile Retry-After in Sekunden, sonst eine Minute. */
+    static long patience(String header) {
+        try { return Math.max(1, Math.min(86_400, Long.parseLong(header.trim()))) * 1000; } catch (RuntimeException e) { return 60_000; }
     }
 
     /** Ist ein Fund ohne Einordnung trotzdem Musik? */
@@ -194,10 +246,10 @@ final class Openverse {
             catch (java.net.UnknownHostException | java.net.ConnectException e) { throw new IOException("Keine Verbindung zum Internet", e); }
             catch (java.net.SocketTimeoutException e) { throw new IOException("Der Dienst antwortet nicht. Versuche es später noch einmal.", e); }
             if (code / 100 == 2) return c;
-            String next = code / 100 == 3 ? c.getHeaderField("Location") : null;
+            String next = code / 100 == 3 ? c.getHeaderField("Location") : null, later = c.getHeaderField("Retry-After");
             c.disconnect();
             if (next != null) { address = new URL(new URL(address), next).toString(); continue; }
-            if (code == 429) throw new IOException("Zu viele Suchanfragen. Warte einen Moment.");
+            if (code == 429) throw new Busy(patience(later));
             if (code == 404) throw new IOException("Das Lied ist dort nicht mehr verfügbar");
             throw new IOException("Der Dienst meldet einen Fehler (" + code + ")");
         }

@@ -55,11 +55,14 @@ final class SearchWords {
         if (own.isEmpty()) { if (words[0].isEmpty()) return new ArrayList<>(); out.add("music"); }
         else {
             out.add(cut(String.join(" ", new LinkedHashSet<>(good))));
-            out.add(cut(String.join(" ", own)));
-            if (good.size() > 1) for (String w : good) if (w.length() > 1 && !SMALL.contains(w)) out.add(cut(w));
+            // Danach jedes Wort fuer sich, auch das selbst geschriebene, in einer einzigen Anfrage: der Dienst zaehlt jede
+            Set<String> any = new LinkedHashSet<>();
+            for (List<String> some : java.util.Arrays.asList(good, own)) for (String w : some) if (w.length() > 1 && !SMALL.contains(w)) any.add(w);
+            StringBuilder or = new StringBuilder();
+            for (String w : any) if (or.length() + w.length() < 190) or.append(or.length() == 0 ? "" : "|").append(w.replace(' ', '|'));
+            if (or.length() > 0) out.add(or.toString());
         }
-        List<String> list = new ArrayList<>(out);
-        return list.size() > 7 ? new ArrayList<>(list.subList(0, 7)) : list;
+        return new ArrayList<>(out);
     }
 
     private static String cut(String s) { return s.length() > 190 ? s.substring(0, 190).trim() : s; }
