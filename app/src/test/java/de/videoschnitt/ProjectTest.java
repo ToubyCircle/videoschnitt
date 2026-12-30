@@ -47,4 +47,67 @@ public class ProjectTest {
             assertTrue(y.size > 0 && y.letter >= 0 && y.pace >= Typing.SLOWEST && y.pace <= Typing.FASTEST);
         }
     }
+
+    @Test public void startszeneBleibtEineEinzige() throws Exception {
+        Project p = film();
+        Project r = p.recordings();
+        r.mark(0, 1500, true);      // Aufnahme 1000 bis 4000 bei doppeltem Tempo
+        r.markOpening(500, 1000);   // 2000 bis 3000
+        Project.Mark m = p.opening();
+        assertEquals("2000-3000", m.from + "-" + m.to);
+        assertEquals(3, p.marks.size());
+        r.markOpening(0, 250);
+        int first = 0;
+        for (Project.Mark x : p.marks) if (x.first) first++;
+        assertEquals(1, first);
+        assertEquals(1000, p.opening().from);
+        r.mark(0, 100, false);      // sperrt den Anfang der Startszene
+        assertEquals("1200-1500", p.opening().from + "-" + p.opening().to);
+        p.plan = new Project.CutPlan();
+        p.plan.leadMs = 4500; p.plan.mixed = true;
+        Project q = Project.read(p.write());
+        assertEquals(1200, q.opening().from);
+        assertEquals(4500, q.plan.leadMs);
+        assertTrue(q.plan.mixed);
+    }
+
+    @Test public void neueReihenfolgeVerlangtNeuenTaktschnitt() throws Exception {
+        Project p = film();
+        Project.Clip b = p.material.get(0).copy();
+        b.uri = "content://b"; b.name = "b.mp4";
+        p.material.add(b);
+        p.clips.get(0).auto = true;
+        Project before = Project.read(p.write());
+        p.follow(before);
+        assertFalse(p.stale);
+        java.util.Collections.reverse(p.material);
+        p.follow(before);
+        assertTrue(p.stale);
+    }
+
+    @Test public void vorDerMusikZaehlenGedachteSchlaege() {
+        Project p = film();
+        Project.Sound m = p.music = new Project.Sound();
+        m.uri = "content://m"; m.name = "m"; m.sourceMs = 60_000; m.startMs = 10_000; m.atMs = 4000;
+        long[] t = new long[100]; float[] e = new float[100];
+        for (int i = 0; i < 100; i++) { t[i] = i * 500; e[i] = 0.5f; }
+        m.beats = new Beats(t, e, 0, 120);
+        assertTrue(m.late());
+        assertEquals(0, m.shift());
+        assertEquals(4000, m.grid().times[8]);
+        assertEquals(4500, m.grid().times[9]);
+        p.clips.get(0).endMs = 4100; // 1550 ms im Film, naechster Schlag bei 1500
+        p.alignToMusic();
+        assertEquals(1500, p.clips.get(0).durationMs());
+        m.atMs = 0;
+        assertSame(m.beats, m.grid());
+        assertEquals(10_000, m.shift());
+    }
+
+    @Test public void namenMitZahlen() {
+        assertTrue(Project.natural("clip2.mp4", "Clip10.mp4") < 0);
+        assertTrue(Project.natural("DJI_0009.MP4", "DJI_0010.MP4") < 0);
+        assertTrue(Project.natural("a", "a1") < 0);
+        assertEquals(0, Project.natural("a1", "a1"));
+    }
 }

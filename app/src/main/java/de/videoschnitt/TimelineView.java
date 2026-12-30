@@ -341,6 +341,7 @@ public class TimelineView extends View {
                 canvas.drawRect(a, t, z, b, paint);
                 paint.setColor(m.wanted ? 0xFF35C26A : 0xFFE5483D);
                 canvas.drawRect(a, t, z, t + 5 * dp, paint);
+                if (m.first) { paint.setColor(0x554FD1FF); canvas.drawRect(a, t, z, b, paint); paint.setColor(0xFF4FD1FF); canvas.drawRect(a, t, z, t + 5 * dp, paint); label(canvas, "Start", a, b); }
             }
             for (double[] p : c.points) {
                 if (p[0] < c.startMs - 20 || p[0] > c.endMs) continue;

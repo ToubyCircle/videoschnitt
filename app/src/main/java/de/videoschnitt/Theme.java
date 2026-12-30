@@ -155,9 +155,10 @@ final class Theme {
 
     /** Waehlt fuer jeden Schnitt den Uebergang nach dem, was die Musik an dieser Stelle tut. */
     void apply(Project p) {
-        Beats beats = p.music == null || p.music.beats == null || !p.music.beats.found() ? null : p.music.beats;
-        long at = 0;
-        int a = 0, b = 0, c = 0, first = beats == null ? 0 : beats.nearest(p.music.startMs - p.music.atMs);
+        Beats beats = p.music == null || p.music.beats == null || !p.music.beats.found() ? null : p.music.grid();
+        long at = 0, shift = beats == null ? 0 : p.music.shift();
+        int onset = beats != null && p.music.late() ? p.music.beats.lead(p.music.atMs) : -1;
+        int a = 0, b = 0, c = 0, first = beats == null ? 0 : beats.nearest(shift);
         for (int i = 0; i < p.clips.size(); i++) {
             Project.Clip clip = p.clips.get(i);
             clip.transition = Project.CUT;
@@ -168,9 +169,9 @@ final class Theme {
                 int accent = i % 6 == 0 ? AutoCut.STRONG : i % 3 == 0 ? AutoCut.SOFT : AutoCut.HARD;
                 boolean two = i % 2 == 0;
                 if (beats != null) {
-                    int n = beats.nearest(at + p.music.startMs - p.music.atMs);
-                    boolean on = Math.abs(beats.times[n] - (at + p.music.startMs - p.music.atMs)) < 70;
-                    accent = !on ? AutoCut.HARD : beats.energy[n] - beats.energy[Math.max(0, n - 4)] > 0.3f ? AutoCut.STRONG : (n - first) % 16 == 0 ? AutoCut.SOFT : AutoCut.HARD;
+                    int n = beats.nearest(at + shift);
+                    boolean on = Math.abs(beats.times[n] - (at + shift)) < 70;
+                    accent = !on ? AutoCut.HARD : n == onset ? AutoCut.STRONG : beats.energy[n] - beats.energy[Math.max(0, n - 4)] > 0.3f ? AutoCut.STRONG : (n - first) % 16 == 0 ? AutoCut.SOFT : AutoCut.HARD;
                     two = on && (n - first) % 8 == 0;
                 }
                 if (accent == AutoCut.STRONG) clip.transition = strong[a++ % strong.length];

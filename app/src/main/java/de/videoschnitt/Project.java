@@ -169,6 +169,8 @@ final class Project {
         final String uri;
         long from, to;
         boolean wanted;
+        /** Startszene: Damit beginnt der Taktschnitt. Hoechstens eine im Projekt, und sie ist immer auch gewuenscht. */
+        boolean first;
         Mark(String uri, long from, long to, boolean wanted) { this.uri = uri; this.from = from; this.to = to; this.wanted = wanted; }
     }
 
@@ -178,15 +180,20 @@ final class Project {
         long lengthMs, leastMs;
         int pace;
         boolean strong, mute, ramps;
+        /** Szenen gemischt statt in der Reihenfolge der Aufnahmen. */
+        boolean mixed;
+        /** So lange laeuft der Film schon, bevor die Musik einsetzt. */
+        long leadMs;
         /** So viel schneller duerfen einzelne Teile hoechstens laufen. */
         int fastest = 4;
         /** Gewaehlter Beginn im Lied, gilt nur fuer den naechsten Schnitt; danach zaehlt music.startMs. */
         long fromMs = -1;
         String title = "";
-        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("fastest", fastest).put("title", title); }
+        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("fastest", fastest).put("mixed", mixed).put("lead", leadMs).put("title", title); }
         static CutPlan read(JSONObject o) throws JSONException {
             CutPlan p = new CutPlan();
             p.lengthMs = o.getLong("length"); p.pace = within(o.getInt("pace"), 1, 256); p.leastMs = Math.max(0, o.optLong("least")); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.fastest = within(o.optInt("fastest", 4), 1, 16); p.title = o.getString("title");
+            p.mixed = o.optBoolean("mixed"); p.leadMs = Math.max(0, Math.min(600_000, o.optLong("lead")));
             return p;
         }
     }
@@ -204,6 +211,14 @@ final class Project {
         float speed = 1;
         /** null, solange der Takt noch nicht gesucht wurde. */
         Beats beats;
+
+        /** Setzt das Lied erst nach dem Anfang des Films auf einem Schlag ein? Dann zaehlen davor gedachte Schlaege. */
+        boolean late() { return atMs > 0 && beats != null && beats.found() && Math.abs(beats.times[beats.nearest(startMs)] - startMs) < 50; }
+
+        /** Raster fuer Schnitte und Uebergaenge: Schlag b liegt im Film bei times[b] - shift(). */
+        Beats grid() { return late() ? beats.after(beats.nearest(startMs), atMs) : beats; }
+
+        long shift() { return late() ? 0 : startMs - atMs; }
 
         long length(long film) { return Math.max(0, durationMs < 0 ? film - atMs : Math.min(durationMs, film - atMs)); }
 
@@ -302,7 +317,7 @@ final class Project {
             for (Text x : texts) t.put(x.write());
             for (Sound x : sounds) n.put(x.write());
             JSONArray k = new JSONArray();
-            for (Mark x : marks) k.put(new JSONObject().put("uri", x.uri).put("from", x.from).put("to", x.to).put("wanted", x.wanted));
+            for (Mark x : marks) k.put(new JSONObject().put("uri", x.uri).put("from", x.from).put("to", x.to).put("wanted", x.wanted).put("first", x.first));
             if (plan != null) o.put("plan", plan.write());
             o.put("areas", true).put("stale", stale).put("marks", k).put("texts", t).put("sounds", n);
             theme.into(o);
@@ -340,7 +355,7 @@ final class Project {
         p.endKind = within(o.optInt("end", -1), -1, EndingEffect.NAMES.length - 1);
         p.endMs = within(o.optInt("endMs", 1500), EndingEffect.LEAST, EndingEffect.MOST);
         JSONArray k = o.optJSONArray("marks");
-        if (k != null) for (int i = 0; i < k.length(); i++) { JSONObject x = k.getJSONObject(i); p.marks.add(new Mark(x.getString("uri"), x.getLong("from"), x.getLong("to"), x.getBoolean("wanted"))); }
+        if (k != null) for (int i = 0; i < k.length(); i++) { JSONObject x = k.getJSONObject(i); Mark a = new Mark(x.getString("uri"), x.getLong("from"), x.getLong("to"), x.getBoolean("wanted")); a.first = a.wanted && x.optBoolean("first") && p.opening() == null; p.marks.add(a); }
         JSONArray t = o.optJSONArray("texts"), n = o.optJSONArray("sounds");
         if (t != null) for (int i = 0; i < t.length(); i++) {
             Text x = Text.read(t.getJSONObject(i));
@@ -379,6 +394,34 @@ final class Project {
         }
     }
 
+    /** Vergleicht Namen so, dass clip2 vor clip10 kommt. */
+    static int natural(String a, String b) {
+        java.util.regex.Matcher x = java.util.regex.Pattern.compile("\\d+|\\D+").matcher(a), y = java.util.regex.Pattern.compile("\\d+|\\D+").matcher(b);
+        while (true) {
+            boolean more = x.find(), also = y.find();
+            if (!more || !also) return more ? 1 : also ? -1 : 0;
+            String s = x.group(), t = y.group();
+            int c = Character.isDigit(s.charAt(0)) && Character.isDigit(t.charAt(0)) ? new java.math.BigInteger(s).compareTo(new java.math.BigInteger(t)) : s.compareToIgnoreCase(t);
+            if (c != 0) return c;
+        }
+    }
+
+    /** Die Startszene oder null. */
+    Mark opening() {
+        for (Mark m : marks) if (m.first && m.wanted) return m;
+        return null;
+    }
+
+    /** Macht die Markierung zur einzigen Startszene; null: keine mehr. */
+    void open(Mark mark) {
+        for (Mark m : marks) m.first = m == mark;
+        if (mark != null) mark.wanted = true;
+    }
+
+    private String start() { Mark m = opening(); return m == null ? "" : m.uri + '|' + m.from + '|' + m.to; }
+
+    private List<String> order() { List<String> out = new ArrayList<>(); for (Clip c : material) out.add(c.uri); return out; }
+
     List<Parts.Part> parts(Clip recording) {
         List<long[]> wanted = new ArrayList<>(), banned = new ArrayList<>();
         for (Mark m : marks) if (m.uri.equals(recording.uri)) (m.wanted ? wanted : banned).add(new long[] {m.from, m.to});
@@ -390,6 +433,8 @@ final class Project {
         int touched = 0;
         boolean auto = false;
         for (Clip c : clips) auto |= c.auto;
+        // Andere Startszene oder andere Reihenfolge der Aufnahmen: Der Taktschnitt faellt damit anders aus
+        if (auto && (!start().equals(before.start()) || !order().equals(before.order()))) stale = true;
         for (Clip m : material) {
             List<Parts.Part> was = before.parts(m), now = parts(m);
             boolean same = was.size() == now.size();
@@ -427,6 +472,12 @@ final class Project {
                 if (wanted != null) same.add(new long[] {from, to});
                 for (Mark m : marks) {
                     if (!m.uri.equals(c.uri)) { kept.add(m); continue; }
+                    // Die Startszene verschmilzt nicht mit anderen; bleibt nach dem Ueberschreiben etwas von ihr, ist es das erste Stueck
+                    if (m.first) {
+                        List<long[]> left = AutoCut.without(m.from, m.to, java.util.Collections.singletonList(new long[] {from, to}));
+                        for (long[] r : left) { Mark n = new Mark(c.uri, r[0], r[1], true); n.first = r == left.get(0); kept.add(n); }
+                        continue;
+                    }
                     List<long[]> rest = AutoCut.without(m.from, m.to, java.util.Collections.singletonList(new long[] {from, to}));
                     if (wanted != null && m.wanted == wanted) same.addAll(rest); else for (long[] r : rest) kept.add(new Mark(c.uri, r[0], r[1], m.wanted));
                 }
@@ -438,19 +489,42 @@ final class Project {
         }
     }
 
+    /** Macht den Filmbereich a bis b zur Startszene. Reicht er ueber mehrere Aufnahmen, zaehlt das groesste Stueck. */
+    void markOpening(long a, long b) {
+        long at = 0, most = 0, from = 0, to = 0;
+        Clip in = null;
+        for (Clip c : clips) {
+            long x = Math.max(a, at), y = Math.min(b, at + c.durationMs());
+            if (y - x > most) { most = y - x; in = c; from = c.startMs + Math.round((x - at) * (double) c.speed); to = Math.min(c.endMs, c.startMs + Math.round((y - at) * (double) c.speed)); }
+            at += c.durationMs();
+        }
+        if (in == null) return;
+        List<Mark> kept = new ArrayList<>();
+        for (Mark m : marks) {
+            if (!m.uri.equals(in.uri)) { kept.add(m); continue; }
+            for (long[] r : AutoCut.without(m.from, m.to, java.util.Collections.singletonList(new long[] {from, to}))) kept.add(new Mark(m.uri, r[0], r[1], m.wanted));
+        }
+        Mark made = new Mark(in.uri, from, to, true);
+        kept.add(made);
+        marks.clear();
+        marks.addAll(kept);
+        open(made);
+    }
+
     /**
      * Rueckt die Schnitte auf den Takt der Musik. Ein Clip waechst dabei nie in eine Stelle hinein, die der Film an anderer Stelle
      * schon zeigt oder die gesperrt ist. Schliesst der naechste nahtlos an, wandert die Naht: er beginnt dort, wo dieser endet.
      */
     void alignToMusic() {
-        long shift = music.startMs - music.atMs, at = 0;
+        long shift = music.shift(), at = 0;
+        Beats beats = music.grid();
         for (int i = 0; i < clips.size(); i++) {
             Clip c = clips.get(i), next = i + 1 < clips.size() ? clips.get(i + 1) : null;
             boolean goesOn = next != null && next.uri.equals(c.uri) && Math.abs(next.startMs - c.endMs) < 40;
             long until = goesOn ? Math.max(c.endMs, next.endMs - (long) (300 * next.speed)) : c.sourceMs;
             for (Clip o : clips) if (o != c && !(goesOn && o == next) && o.uri.equals(c.uri) && o.startMs >= c.endMs - 40) until = Math.min(until, Math.max(c.endMs, o.startMs));
             for (Mark m : marks) if (!m.wanted && m.uri.equals(c.uri) && m.from >= c.endMs - 40) until = Math.min(until, Math.max(c.endMs, m.from));
-            long d = AutoCut.align(music.beats, shift + at, new long[] {c.durationMs()}, new long[] {(long) ((until - c.startMs) / c.speed)})[0];
+            long d = AutoCut.align(beats, shift + at, new long[] {c.durationMs()}, new long[] {(long) ((until - c.startMs) / c.speed)})[0];
             c.endMs = Math.min(c.sourceMs, c.startMs + Math.round(d * (double) c.speed));
             if (goesOn) next.startMs = c.endMs;
             at += c.durationMs();

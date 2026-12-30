@@ -30,6 +30,24 @@ final class Beats {
         return new Beats(t, e, 0, exact);
     }
 
+    /**
+     * Das Stueck ab dem Schlag first, davor leadMs Stille mit gedachten Schlaegen. Gezaehlt wird ab dem Anfang des Films;
+     * die Musik setzt mit Schlag lead(leadMs) ein.
+     */
+    Beats after(int first, long leadMs) {
+        int n = lead(leadMs);
+        long[] t = new long[n + times.length - first];
+        float[] e = new float[t.length];
+        for (int i = 0; i < t.length; i++) {
+            t[i] = i < n ? Math.round(i * (double) leadMs / n) : times[first + i - n] - times[first] + leadMs;
+            e[i] = i < n ? 0.9f : energy[first + i - n];
+        }
+        return new Beats(t, e, 0, bpm);
+    }
+
+    /** So viele gedachte Schlaege fuellen die Zeit vor der Musik; immer ganze Takte, damit sie auf einer Eins einsetzt. */
+    int lead(long leadMs) { return leadMs <= 0 ? 0 : 4 * (int) Math.max(1, Math.round(leadMs * bpm / 240_000)); }
+
     int nearest(long ms) {
         int i = Arrays.binarySearch(times, ms);
         if (i >= 0) return i;

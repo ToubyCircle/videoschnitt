@@ -106,6 +106,9 @@ def frame_line():
     print('   Rahmenpunkte', n)
     return n
 
+def slide(name, share):
+    b = [b for t, b in screen() if t == name][0]; y = str((b[1] + b[3]) // 2)
+    shell('input', 'swipe', str((b[0] + b[2]) // 2), y, str(int(b[0] + share * (b[2] - b[0]))), y, '900'); time.sleep(2)
 def tap_tool(name):
     """Schiebt die Werkzeugleiste, bis der Knopf zu sehen ist."""
     y = None

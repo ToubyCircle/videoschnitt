@@ -11,6 +11,14 @@ public class OpenverseTest {
             + "\",\"license_version\":\"4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"source\":\"wikimedia_audio\",\"duration\":" + ms + ",\"filetype\":null,\"filesize\":null,\"genres\":null}";
     }
 
+    @Test public void geraeuscheDuerfenKurzSein() throws JSONException {
+        String all = "{\"results\":[" + song("a-1", "by", "https://x.org/a.mp3", 900) + "]}";
+        assertEquals(0, Openverse.parse(all, false, false).songs.size());
+        Openverse.Song s = Openverse.parse(all, false, true, false).songs.get(0);
+        assertTrue(s.effect && s.credit().startsWith("Geräusch: „Night Run“ von Anna B") && Openverse.owed(s.credit()));
+        assertEquals("whoosh", SearchWords.plan("Zischen").get(0));
+    }
+
     @Test public void nimmtNurBrauchbares() throws JSONException {
         Openverse.Page p = Openverse.parse("{\"result_count\":7,\"page_count\":3,\"page_size\":20,\"page\":1,\"results\":[" + String.join(",",
             song("a-1", "by", "http://x.org/a.mp3", 90000), song("a-2", "by-nc", "https://x.org/a.mp3", 90000), song("a-3", "by-nd", "https://x.org/a.mp3", 90000), song("a-4", "by-sa", "https://x.org/a.mp3", 90000),

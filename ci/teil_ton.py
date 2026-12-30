@@ -11,29 +11,42 @@ def kick(a):
     rise = np.maximum(0, np.diff(e, prepend=e[0])); n = len(rise) // 100 * 100; at = int(rise[:n].reshape(-1, 100).sum(0).argmax()) * 5
     return at if at < 250 else at - 500
 
-tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); tap_tool('Video dazu'); choose('flug-zwei.mp4'); check('Zweite Aufnahme', shows('/ 0:32,0', 30)); time.sleep(3); takeover(hard=False)
+tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); tap_tool('Video dazu'); choose('flug-zwei.mp4'); check('Zweite Aufnahme', shows('/ 0:32,0', 30)); time.sleep(3)
+# Startszene in der ersten Aufnahme, danach die zweite nach vorn: der Film muss trotzdem mit der Startszene beginnen
+for _ in range(9): pull(-900)
+pull(300); began = where(); tap_tool('Markieren'); pull(250); photo('32-startszene'); tap('Startszene'); tap('Beenden'); print('   Startszene ab', began)
+clear(); tap_tool('Reihenfolge'); time.sleep(3); photo('32-reihenfolge'); layout()
+g = [b for t, b in screen() if t.split(' / ')[-1] == 'flug-eins.mp4 ziehen']
+if g: x, y = str((g[0][0] + g[0][2]) // 2), (g[0][1] + g[0][3]) // 2; shell('input', 'swipe', x, str(y), x, str(y + int(1.2 * (g[0][3] - g[0][1]))), '1200'); time.sleep(2)
+photo('32-gezogen'); tap('Übernehmen'); check('Aufnahmen umgeordnet', logged('Reihenfolge flug-zwei.mp4 flug-eins.mp4', 20)); time.sleep(3); takeover(hard=False)
 for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     tap('Schnitt'); time.sleep(3); clear(); tap('Musik'); time.sleep(1)
     if nr: tap('Anderes Lied')
     tap('Eigene Datei'); choose(name); check('Takt ' + name, logged('Takt 120', 120)); time.sleep(4)
     if nr: check('Neues Lied: Hinweis auf Neuberechnen', shows('Lied oder Aufnahmen geändert: neu berechnen'))
-    clear(); tap_tool('Zum Takt schneiden')
+    clear(); tap_tool('Zum Takt schneiden'); lead = 0
     row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]; shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1)
     # Einstellungen von zwei Takten: jeder Wechsel bekommt dann einen Uebergang
-    b = [b for t, b in screen() if t == 'Schnitttempo'][0]; y = str((b[1] + b[3]) // 2); shell('input', 'tap', str(b[0] + 50 + (b[2] - b[0] - 100) // 3), y); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith(('Länge', 'Schnitte'))]); tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
+    b = [b for t, b in screen() if t == 'Schnitttempo'][0]; y = str((b[1] + b[3]) // 2); shell('input', 'tap', str(b[0] + 50 + (b[2] - b[0] - 100) // 3), y); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith(('Länge', 'Schnitte'))])
+    shell('input', 'swipe', '540', '1500', '540', '900', '600'); time.sleep(2); tap(['Szenen zufällig gemischt', 'Szenen in der Reihenfolge der Aufnahmen'][nr])
+    if nr: slide('Zeit bis zur Musik', 0.12); photo('32-vorlauf'); layout(); said = [t for t, b in screen() if t.startswith('Die Musik setzt')]; print('  ', said); check('Vorlauf waehlbar', bool(said) and 'nach' in said[0]); lead = float(re.search(r'nach ([\d,]+)', said[0])[1].replace(',', '.'))
+    tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
     stellen = [(p.split('@')[0], *[int(v) / 1000 for v in p.split('@')[1].split('-')]) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
     start = [int(re.search(r'uebersprungen (\d+)', l)[1]) for l in log() if 'Ton ab' in l][-1] / 1000
+    print('   Stellen', stellen, [l.split('videoschnitt: ')[1] for l in log() if 'Musik ab' in l]); check('Film beginnt mit der Startszene ' + name, 'eins' in stellen[0][0] and abs(stellen[0][1] - began) < 0.15)
+    check('Vorlauf und Reihenfolge ' + name, logged(f'Musik ab {round(lead * 1000)}, ' + ['gemischt', 'der Reihe nach'][nr], 5))
     # Beim ersten Film scheitert ein Durchgang mit Absicht: Der zweite Versuch muss denselben sauberen Film ergeben
     if not nr: shell('setprop', 'debug.gyrocut.stolpern', '1')
     r = export('ton' + str(nr))
     if not nr: check('Zweiter Versuch', any('Neuer Versuch 1 nach Test' in l for l in log())); shell('setprop', 'debug.gyrocut.stolpern', '""')
     if not r: continue
-    film, song = sound(f'ton{nr}.mp4', 0.5, 4), sound('ci/' + name, start, 5)
+    film, song = sound(f'ton{nr}.mp4', lead + 0.5, 4), sound('ci/' + name, start, 5)
     fit = np.correlate(song, film, 'valid'); best = int(fit.argmax()); shift = 500 - best * 1000 / RATE
-    here, there = kick(sound(f'ton{nr}.mp4', 0, 5)), kick(sound('ci/' + name, start, 5))
+    here, there = kick(sound(f'ton{nr}.mp4', lead, 5)), kick(sound('ci/' + name, start, 5))
     info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type,start_time,initial_padding', '-of', 'compact', f'ton{nr}.mp4'], capture_output=True, text=True).stdout.split()
     print(f'   {name} ab {start} s: im Film {shift:.0f} ms zu spaet, Kicks im Film bei {here} ms, im Lied {there} ms neben dem Schnitt', info)
     check('Im Takt ' + name, abs(here) <= 30)
+    if lead: quiet, loud = [round(float(np.abs(sound('ton1.mp4', a, b)).mean()), 1) for a, b in ((0, lead - 0.1), (lead + 0.1, 1))]; print('   Ton vor dem Einsatz', quiet, 'danach', loud); check('Vorher still', quiet < 0.02 * loud)
 
 # Beim Ueberblenden laeuft die alte Aufnahme weiter
 def scroll_to(name):
@@ -54,6 +67,7 @@ for attempt in range(3): # langsame Rechner zeigen manchmal nur ein Bild
         pull(120)
     print('   Uebergang bei', cut, 'Abspielen ab', where()); clear(); play(9, '27-nachlauf'); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Vorschau', where(), seen)
     if enough(seen): break
+    print('   Protokoll', *[l[-200:] for l in log()][-25:], sep='\n     ')
     time.sleep(4)
 check('Nachlauf in der Vorschau', enough(seen))
 r = export('sanft'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', tails)

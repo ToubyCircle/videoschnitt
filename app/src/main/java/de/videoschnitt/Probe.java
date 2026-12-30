@@ -24,7 +24,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory;
 
 import java.util.Locale;
 
-/** Hoert ein Lied aus dem Internet an, waehrend es noch laedt, samt Leiste zum Spulen. */
+/** Hoert ein Lied aus der Sammlung oder aus dem Internet an, waehrend es noch laedt, samt Leiste zum Spulen. */
 final class Probe extends LinearLayout {
     /** So lange darf der Sprung in die Mitte dauern, dann geht es von vorn los. */
     private static final long PATIENCE = 4000;
@@ -77,7 +77,7 @@ final class Probe extends LinearLayout {
         clock(from);
         setVisibility(View.VISIBLE);
         state.setText("„" + title + "“ wird geladen …");
-        DefaultHttpDataSource.Factory net = new DefaultHttpDataSource.Factory().setUserAgent(Openverse.AGENT).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000);
+        androidx.media3.datasource.DataSource.Factory net = new androidx.media3.datasource.DefaultDataSource.Factory(getContext(), new DefaultHttpDataSource.Factory().setUserAgent(Openverse.AGENT).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000));
         // Auch MP3 ohne Verzeichnis lassen sich so spulen
         DefaultExtractorsFactory formats = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
         ExoPlayer p = player = new ExoPlayer.Builder(getContext())

@@ -208,9 +208,13 @@ final class Projects {
         // Geladene Lieder; frische bleiben, denn im offenen Projekt kann Rueckgaengig sie noch zurueckholen
         File[] songs = songs(c).listFiles();
         if (songs != null) for (File f : songs) if (System.currentTimeMillis() - f.lastModified() > 86_400_000 && rest.indexOf(android.net.Uri.fromFile(f).toString()) < 0) f.delete();
+        Library.tidy(c, rest.toString());
         for (UriPermission p : c.getContentResolver().getPersistedUriPermissions())
             if (rest.indexOf(p.getUri().toString()) < 0) c.getContentResolver().releasePersistableUriPermission(p.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
     }
+
+    /** Text aller Projekte, um zu sehen, welche Dateien sie noch brauchen. */
+    static String everything(Context c) { StringBuilder all = new StringBuilder(); gather(folder(c), all); return all.toString(); }
 
     /** Rohtext aller Projekte und Versionen, auch der gerade nicht lesbaren: Was darin vorkommt, wird noch gebraucht. */
     private static void gather(File from, StringBuilder into) {

@@ -51,7 +51,7 @@ import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
 public class MainActivity extends Activity implements TimelineView.Listener {
-    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2, PICK_SOUND = 3, PICK_LUT = 4, PICK_PROJECT = 5, SAVE_PROJECT = 6;
+    private static final int PICK_VIDEO = 1, PICK_MUSIC = 2, PICK_SOUND = 3, PICK_LUT = 4, PICK_PROJECT = 5, SAVE_PROJECT = 6, PICK_LIBRARY = 7;
     /** Projekt, fuer das gerade ein Speicherort gewaehlt wird. */
     private String saving;
     private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1, 1.5f, 2, 3, 4, 8};
@@ -490,7 +490,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         String text;
         if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt oder bis du ihn später loslässt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
-        else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss oder gesperrt ist.";
+        else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss, gesperrt ist oder den Film eröffnet.";
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
         else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : "Markiere, was unbedingt hinein muss und was gesperrt ist. Das ist freiwillig.";
         else if (!film) text = "Wie möchtest du schneiden?";
@@ -599,13 +599,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool("Beenden", R.drawable.i_ok, () -> { aiming = false; refresh(); });
         } else if (markFrom >= 0) {
             tool("Muss rein", R.drawable.i_ok, () -> mark(true));
+            tool("Startszene", R.drawable.i_play, () -> markWith(() -> shown.markOpening(Math.min(markFrom, position), Math.max(markFrom, position))));
             tool("Sperren", R.drawable.i_ban, () -> mark(false));
             tool("Freigeben", R.drawable.i_clear, () -> mark(null));
             tool("Hier beginnen", R.drawable.i_start, () -> { markFrom = position; refresh(); });
             tool("Beenden", R.drawable.i_left, () -> { markFrom = -1; refresh(); });
         } else if (picked instanceof Project.Mark) {
             Project.Mark m = (Project.Mark) picked;
-            tool(m.wanted ? "Sperren" : "Muss rein", m.wanted ? R.drawable.i_ban : R.drawable.i_ok, () -> { m.wanted = !m.wanted; changed(); });
+            tool(m.wanted ? "Sperren" : "Muss rein", m.wanted ? R.drawable.i_ban : R.drawable.i_ok, () -> { m.wanted = !m.wanted; m.first = false; changed(); });
+            tool(m.first ? "Keine Startszene" : "Als Startszene", R.drawable.i_play, () -> { project.open(m.first ? null : m); changed(); });
             tool("Markierung löschen", R.drawable.i_trash, () -> { project.marks.remove(m); picked = null; changed(); });
         } else if (raw) {
             if (selected >= 0) {
@@ -618,6 +620,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             } else if (some) {
                 tool("Video dazu", R.drawable.i_video, this::chooseVideos);
                 tool("Markieren", R.drawable.i_mark, () -> { markFrom = position; refresh(); });
+                if (shown.clips.size() > 1) tool("Reihenfolge", R.drawable.i_order, this::askOrder);
                 tool("Format", R.drawable.i_format, this::askFormat);
             }
         } else if (picked instanceof Project.Text) {
@@ -664,7 +667,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Filmende", R.drawable.i_end, this::askEnd);
                 tool("Text", R.drawable.i_text, this::newText);
                 tool("Musik", R.drawable.i_music, this::music);
-                tool("Ton", R.drawable.i_sound, () -> pick(PICK_SOUND));
+                tool("Ton", R.drawable.i_sound, this::chooseSound);
             }
         } else if (step == EXPORT && some) {
             tool("Format", R.drawable.i_format, this::askFormat);
@@ -1110,7 +1113,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void pick(int what) {
         pause();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what == PICK_VIDEO ? "video/*" : "audio/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, what == PICK_VIDEO);
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, what == PICK_VIDEO || what == PICK_LIBRARY);
         if (what == PICK_SOUND) i.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/*"});
         if (what == PICK_LUT || what == PICK_PROJECT) i.setType("*/*");
         try { startActivityForResult(i, what); } catch (ActivityNotFoundException e) { toast("Keine Dateiauswahl gefunden"); }
@@ -1124,6 +1127,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (uris.isEmpty()) return;
         if (request == PICK_LUT) { addLut(uris.get(0)); return; }
         if (request == PICK_PROJECT) { openFile(uris.get(0)); return; }
+        if (request == PICK_LIBRARY) { collect(uris); return; }
         if (request == SAVE_PROJECT) { writeFile(uris.get(0)); return; }
         for (Uri u : uris) {
             try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
@@ -1170,15 +1174,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
     }
 
-    private void addMusic(Uri uri) { addMusic(uri, null); }
+    private void addMusic(Uri uri) { addMusic(uri, null, ""); }
 
-    /** song: Angaben zu einem Lied aus dem Internet oder null. */
-    private void addMusic(Uri uri, Openverse.Song song) {
+    /** name und credit: bekannte Angaben zum Lied; name null: aus der Datei. */
+    private void addMusic(Uri uri, String name, String credit) {
         Project.Sound[] found = {null};
         work("Takt wird gesucht", (percent, stop) -> {
             found[0] = Media.sound(this, uri);
             if (found[0].sourceMs < 1000) throw new IOException("Das Lied ist zu kurz");
-            if (song != null) { found[0].name = song.title; found[0].credit = song.credit(); }
+            if (name != null) { found[0].name = name; found[0].credit = credit; }
             found[0].beats = Media.beats(this, found[0].uri, percent, stop::get);
         }, () -> {
             project.music = found[0];
@@ -1195,10 +1199,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
     }
 
-    private void addSound(Uri uri) {
+    private void addSound(Uri uri) { addSound(uri, null, ""); }
+
+    private void addSound(Uri uri, String name, String credit) {
         Project.Sound[] found = {null};
         work("Ton wird gelesen", (percent, stop) -> found[0] = Media.sound(this, uri), () -> {
             Project.Sound x = found[0];
+            if (name != null) { x.name = name; x.credit = credit; }
             x.atMs = Math.min(position, Math.max(0, shown.durationMs() - 500));
             x.durationMs = x.sourceMs;
             x.volume = kept("ton.laut", 100);
@@ -1258,6 +1265,108 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         second.transition = Project.CUT;
         shown.clips.add(++selected, second);
         changed();
+    }
+
+    /** Liste aller Aufnahmen: am Griff ziehen, mit den Pfeilen verschieben oder nach Namen ordnen. */
+    private void askOrder() {
+        pause();
+        LinearLayout box = column();
+        box.setPadding(dp(16), dp(4), dp(8), 0);
+        TextView hint = label("Ziehe eine Aufnahme am Griff an ihren Platz oder nimm die Pfeile.", 13);
+        hint.setPadding(dp(6), 0, 0, dp(6));
+        box.addView(hint);
+        LinearLayout rows = column();
+        box.addView(rows);
+        java.util.concurrent.ExecutorService loader = Executors.newSingleThreadExecutor();
+        for (Project.Clip c : shown.clips) rows.addView(orderRow(c, rows, loader), new LinearLayout.LayoutParams(-1, dp(60)));
+        Button names = button("Nach Dateinamen ordnen", v -> {
+            List<View> all = new ArrayList<>();
+            for (int i = 0; i < rows.getChildCount(); i++) all.add(rows.getChildAt(i));
+            all.sort((a, b) -> Project.natural(((Project.Clip) a.getTag()).name, ((Project.Clip) b.getTag()).name));
+            rows.removeAllViews();
+            for (View r : all) rows.addView(r);
+        });
+        box.addView(names);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this).setTitle("Reihenfolge der Aufnahmen").setView(scroll).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
+            List<Project.Clip> now = new ArrayList<>();
+            for (int i = 0; i < rows.getChildCount(); i++) now.add((Project.Clip) rows.getChildAt(i).getTag());
+            if (now.equals(shown.clips)) return;
+            shown.clips.clear();
+            shown.clips.addAll(now);
+            selected = -1;
+            position = 0;
+            changed();
+            StringBuilder order = new StringBuilder();
+            for (Project.Clip c : now) order.append(' ').append(c.name.replace(' ', '_'));
+            Log.i("videoschnitt", "Reihenfolge" + order);
+        }).setOnDismissListener(d -> loader.shutdownNow()).show();
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // fuer Bedienungshilfen gibt es die Pfeile
+    private View orderRow(Project.Clip c, LinearLayout rows, java.util.concurrent.ExecutorService loader) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setTag(c);
+        android.widget.ImageView picture = new android.widget.ImageView(this);
+        picture.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        picture.setBackgroundColor(getColor(R.color.panel));
+        row.addView(picture, new LinearLayout.LayoutParams(dp(72), dp(44)));
+        loader.execute(() -> {
+            android.graphics.Bitmap b;
+            try (android.media.MediaMetadataRetriever r = Media.open(this, Uri.parse(c.uri))) { b = Media.frame(r, Math.min(1000, c.sourceMs / 2), 240, 240); }
+            catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Vorschaubild", e); return; }
+            runOnUiThread(() -> { if (b != null) picture.setImageBitmap(b); });
+        });
+        TextView name = label(c.name + "\n" + clock(c.durationMs()).replaceAll(",.*", ""), 13);
+        name.setMaxLines(3);
+        name.setPadding(dp(8), 0, dp(4), 0);
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        for (int by : new int[] {-1, 1}) {
+            Button b = button(by < 0 ? "▲" : "▼", v -> {
+                int to = rows.indexOfChild(row) + by;
+                if (to < 0 || to >= rows.getChildCount()) return;
+                rows.removeView(row);
+                rows.addView(row, to);
+            });
+            b.setContentDescription(c.name + (by < 0 ? " nach oben" : " nach unten"));
+            b.setMinWidth(dp(40));
+            b.setMinimumWidth(dp(40));
+            b.setPadding(0, 0, 0, 0);
+            row.addView(b, new LinearLayout.LayoutParams(dp(40), dp(48)));
+        }
+        TextView grip = label("≡", 26);
+        grip.setGravity(Gravity.CENTER);
+        grip.setContentDescription(c.name + " ziehen");
+        row.addView(grip, new LinearLayout.LayoutParams(dp(44), dp(52)));
+        float[] from = {0};
+        grip.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    from[0] = e.getRawY();
+                    row.setBackgroundColor(getColor(R.color.panel));
+                    row.setElevation(dp(6));
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    float d = e.getRawY() - from[0];
+                    int now = rows.indexOfChild(row), high = row.getHeight();
+                    // Ueber die halbe Nachbarzeile hinweg: mit ihr tauschen. Bewegt wird die Nachbarzeile, damit der Finger diese hier behaelt
+                    while (d > high * 0.5f && now < rows.getChildCount() - 1) { View o = rows.getChildAt(now + 1); rows.removeView(o); rows.addView(o, now); now++; from[0] += high; d -= high; }
+                    while (d < -high * 0.5f && now > 0) { View o = rows.getChildAt(now - 1); rows.removeView(o); rows.addView(o, now); now--; from[0] -= high; d += high; }
+                    row.setTranslationY(d);
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    row.setTranslationY(0);
+                    row.setElevation(0);
+                    row.setBackground(null);
+                    return true;
+                default: return false;
+            }
+        });
+        return row;
     }
 
     private void swap(int by) {
@@ -1953,11 +2062,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             row.addView(button("Anderes Lied", v -> chooseMusic()));
             row.addView(button("Entfernen", v -> { project.music = null; picked = null; changed(); }));
             panel.addView(row);
-            if (!x.credit.isEmpty()) {
-                panel.addView(label(x.credit + (Openverse.owed(x.credit) ? "" : ". Eine Nennung ist nicht nötig."), 13));
-                if (Openverse.owed(x.credit)) panel.addView(button("Musiknachweis kopieren", v -> copyCredit()));
-            }
         }
+        if (!x.credit.isEmpty()) {
+            panel.addView(label(x.credit + (Openverse.owed(x.credit) ? "" : ". Eine Nennung ist nicht nötig."), 13));
+            if (Openverse.owed(x.credit)) panel.addView(button("Musiknachweis kopieren", v -> copyCredit(x.credit)));
+        }
+        if (Tracks.of(x.uri) == null && project.material.stream().noneMatch(c -> c.uri.equals(x.uri)) && !Library.has(this, x)) panel.addView(button("In die Soundsammlung", v -> work("Wird in die Sammlung kopiert", (percent, stop) -> Library.copy(this, x, stop::get), () -> { toast("In der Sammlung, auch für andere Projekte"); if (panelFill != null) panelFill.run(); })));
         dial("Lautstärke", 0, 100, 5, x.volume, v -> v == 0 ? "stumm" : v + " %", v -> x.volume = v);
         dial("Einblenden", 0, 50, 5, x.fadeIn / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeIn = v * 100);
         dial("Ausblenden", 0, 50, 5, x.fadeOut / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeOut = v * 100);
@@ -1982,10 +2092,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Markieren ----------
 
-    private void mark(Boolean wanted) {
+    private void mark(Boolean wanted) { markWith(() -> shown.mark(Math.min(markFrom, position), Math.max(markFrom, position), wanted)); }
+
+    private void markWith(Runnable how) {
         long a = Math.min(markFrom, position), b = Math.max(markFrom, position);
         if (b - a < 100) { toast("Schiebe zuerst die Zeitleiste bis ans Ende des Bereichs"); return; }
-        shown.mark(a, b, wanted);
+        how.run();
         markFrom = position;
         changed();
     }
@@ -2011,7 +2123,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     Project.Clip c = m.copy();
                     c.startMs = p.from;
                     c.endMs = p.to;
-                    made.add(c);
+                    Project.Mark o = project.opening();
+                    if (o != null && o.uri.equals(c.uri) && p.kind == Parts.WANTED && p.from <= o.from && p.to >= o.to) made.add(0, c); else made.add(c);
                 }
             }
             if (made.isEmpty()) { toast("Es gibt keinen Teil zum Übernehmen"); return; }
@@ -2329,6 +2442,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         first.addView(button("Versionen", v -> { d.dismiss(); showVersions(); }), new LinearLayout.LayoutParams(0, -2, 1));
         box.addView(first);
         box.addView(button("Als Datei speichern", v -> { d.dismiss(); askFile(now); }));
+        box.addView(button("Soundsammlung für alle Projekte", v -> { d.dismiss(); showLibrary(KEEP); }));
         TextView others = label("Alle Projekte", 14);
         others.setPadding(0, dp(14), 0, dp(2));
         box.addView(others);
@@ -2546,9 +2660,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         list.setAdapter(adapter);
         box.addView(list, new LinearLayout.LayoutParams(-1, dp(360)));
         AlertDialog[] self = {null};
-        Button online = button("Freie Musik im Internet suchen", v -> { self[0].dismiss(); searchMusic(); });
+        Button online = button("Freie Musik im Internet suchen", v -> { self[0].dismiss(); searchMusic(MUSIC); });
         online.setTextColor(getColor(R.color.accent));
-        box.addView(online, new LinearLayout.LayoutParams(-1, -2));
+        Button own = button("Aus der Soundsammlung", v -> { self[0].dismiss(); showLibrary(MUSIC); });
+        own.setTextColor(getColor(R.color.accent));
+        LinearLayout more = new LinearLayout(this);
+        more.addView(own, new LinearLayout.LayoutParams(0, -1, 1));
+        more.addView(online, new LinearLayout.LayoutParams(0, -1, 1));
+        box.addView(more);
         Tracks[] pick = {null};
         AlertDialog d = self[0] = new AlertDialog.Builder(this).setTitle("Musik, zum Anhören antippen").setView(box)
                 .setPositiveButton("Verwenden", (x, w) -> addMusic(pick[0].uri())).setNegativeButton("Abbrechen", null)
@@ -2587,12 +2706,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         } catch (IOException e) { return ""; }
     }
 
-    private void searchMusic() {
+    /** use: MUSIC und SOUND nehmen den Fund in den Film, KEEP legt nur in die Sammlung. */
+    private void searchMusic(int use) {
+        int from = use == SOUND ? 1 : 0;
         LinearLayout box = column();
         LinearLayout line = new LinearLayout(this);
         line.setPadding(dp(18), 0, dp(10), 0);
         EditText words = new EditText(this);
-        words.setHint("Stil, Stimmung oder Titel");
+        words.setHint(from == 1 ? "Geräusch oder Stichwort" : "Stil, Stimmung oder Titel");
         words.setSingleLine();
         words.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         line.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2604,6 +2725,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         strip.addView(styles);
         box.addView(strip);
         android.content.SharedPreferences wishes = getSharedPreferences("musiksuche", MODE_PRIVATE);
+        CheckBox noises = new CheckBox(this);
+        if (use != MUSIC) { noises = check(box, "Geräusche statt Lieder"); noises.setChecked(from == 1); }
+        CheckBox effects = noises;
         CheckBox free = check(box, "Nur Lieder ohne Nennungspflicht");
         free.setChecked(wishes.getBoolean("frei", false));
         TextView state = label("Suche nach einem Stil oder tippe einen an.", 13);
@@ -2612,13 +2736,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         probe = new Probe(this, state);
         probe.setPadding(dp(8), 0, dp(22), 0);
         box.addView(probe);
+        Probe mine = probe; // der naechste Dialog kann schon offen sein, wenn dieser sein Ende meldet
         android.widget.ListView list = new android.widget.ListView(this);
         list.setChoiceMode(android.widget.ListView.CHOICE_MODE_SINGLE);
         List<Openverse.Song> songs = new ArrayList<>();
         android.widget.ArrayAdapter<CharSequence> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice, new ArrayList<>());
         list.setAdapter(adapter);
-        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - 476))));
-        TextView note = label("Alle Lieder dürfen in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. Bei CC0 und gemeinfreien Liedern ist keine Nennung nötig. " + Openverse.NOTE, 12);
+        box.addView(list, new LinearLayout.LayoutParams(-1, dp(Math.max(180, getResources().getConfiguration().screenHeightDp - (use == MUSIC ? 476 : 524)))));
+        TextView note = label("Alles hier darf in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. Bei CC0 und Gemeinfreiem ist keine Nennung nötig. " + Openverse.NOTE, 12);
         note.setTextColor(getColor(R.color.muted));
         note.setPadding(dp(22), dp(6), dp(22), 0);
         box.addView(note);
@@ -2626,12 +2751,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         Openverse.Search[] search = {null};
         // laeuft gerade ein Abruf; darf beim Blaettern von selbst weitergeladen werden
         boolean[] busy = {false}, flow = {false};
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Freie Musik").setView(box).setPositiveButton("Verwenden", (x, w) -> fetch(pick[0]))
-                .setNegativeButton("Abbrechen", null).setNeutralButton("Eigene Lieder", (x, w) -> chooseMusic(thenBeat)).setOnDismissListener(x -> { asked++; silence(); probe = null; }).create();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(use == MUSIC ? "Freie Musik" : "Freie Musik und Geräusche").setView(box).setPositiveButton(use == KEEP ? "In die Sammlung" : "Verwenden", (x, w) -> fetch(pick[0], use))
+                .setNegativeButton(use == KEEP ? "Fertig" : "Abbrechen", (x, w) -> { if (use == KEEP) showLibrary(KEEP); }).setNeutralButton(use == KEEP ? null : "In die Sammlung", null).setOnDismissListener(x -> { asked++; mine.stop(); if (probe == mine) probe = null; }).create();
         Runnable next = () -> {
             if (busy[0]) return;
             busy[0] = true;
-            int mine = ++asked;
+            int turn = ++asked;
             Openverse.Search now = search[0];
             if (songs.isEmpty()) state.setText("Suche läuft …");
             new Thread(() -> {
@@ -2641,7 +2766,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 List<Openverse.Song> result = got;
                 String trouble = problem;
                 runOnUiThread(() -> {
-                    if (mine != asked || isDestroyed()) return;
+                    if (turn != asked || isDestroyed()) return;
                     busy[0] = false;
                     flow[0] = result != null && !result.isEmpty();
                     if (result == null) { state.setText(trouble == null ? "Die Suche hat nicht geklappt" : trouble); }
@@ -2650,17 +2775,17 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                         songs.add(s);
                         adapter.add(twoLines(s.title, s.artist + ", " + s.durationMs / 60000 + String.format(Locale.ROOT, ":%02d", s.durationMs / 1000 % 60) + ", " + s.license + ", " + s.source));
                     }
-                    if (now.more() || result == null) adapter.add(twoLines("Mehr anzeigen", "Weitere Lieder laden"));
+                    if (now.more() || result == null) adapter.add(twoLines("Mehr anzeigen", "Weitere Treffer laden"));
                     // Beim Vorhoeren bleibt der Name des Lieds stehen
-                    if (result != null && pick[0] == null) state.setText(songs.isEmpty() ? now.more() ? "Hier ist nichts Passendes dabei. Lade weitere Lieder." : now.free ? "Nichts ohne Nennungspflicht gefunden. Versuche ein anderes Wort oder schalte den Filter aus." : "Nichts gefunden. Versuche ein anderes Wort."
-                            : songs.size() + (now.more() ? "+" : "") + (songs.size() == 1 && !now.more() ? " Lied zu „" : " Lieder zu „") + now.queries.get(0) + "“" + (now.wider() ? " und Ähnlichem" : "") + ", zum Anhören antippen");
+                    if (result != null && pick[0] == null) state.setText(songs.isEmpty() ? now.more() ? "Hier ist nichts Passendes dabei. Lade weitere Treffer." : now.free ? "Nichts ohne Nennungspflicht gefunden. Versuche ein anderes Wort oder schalte den Filter aus." : "Nichts gefunden. Versuche ein anderes Wort."
+                            : songs.size() + (now.more() ? "+" : "") + (now.effects ? songs.size() == 1 && !now.more() ? " Geräusch zu „" : " Geräusche zu „" : songs.size() == 1 && !now.more() ? " Lied zu „" : " Lieder zu „") + now.queries.get(0) + "“" + (now.wider() ? " und Ähnlichem" : "") + ", zum Anhören antippen");
                     Log.i("videoschnitt", "Musiksuche " + songs.size());
                 });
             }, "Musiksuche").start();
         };
         String[] last = {null};
         java.util.function.Consumer<String> start = q -> {
-            Openverse.Search fresh = new Openverse.Search(q, free.isChecked(), testService());
+            Openverse.Search fresh = new Openverse.Search(q, free.isChecked(), effects.isChecked(), testService());
             if (!fresh.more()) return;
             last[0] = q;
             ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(words.getWindowToken(), 0);
@@ -2672,6 +2797,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             adapter.clear();
             list.clearChoices();
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
             next.run();
         };
         free.setOnCheckedChangeListener((v, on) -> {
@@ -2680,11 +2806,22 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
         line.addView(button("Suchen", v -> start.accept(words.getText().toString())));
         words.setOnEditorActionListener((v, action, e) -> { start.accept(words.getText().toString()); return true; });
-        for (String[] s : STYLES) styles.addView(button(s[0], v -> { words.setText(s[1]); start.accept(s[1]); }));
+        Runnable offer = () -> {
+            styles.removeAllViews();
+            for (String[] s : effects.isChecked() ? NOISES : STYLES) styles.addView(button(s[0], v -> { words.setText(s[1]); start.accept(s[1]); }));
+            words.setHint(effects.isChecked() ? "Geräusch oder Stichwort" : "Stil, Stimmung oder Titel");
+        };
+        offer.run();
+        effects.setOnCheckedChangeListener((v, on) -> {
+            offer.run();
+            strip.scrollTo(0, 0);
+            if (!words.getText().toString().trim().isEmpty()) start.accept(words.getText().toString());
+        });
         list.setOnItemClickListener((p, v, i, id) -> {
             if (i >= songs.size()) { list.setItemChecked(i, false); if (pick[0] != null) list.setItemChecked(songs.indexOf(pick[0]), true); next.run(); return; }
             pick[0] = songs.get(i);
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
             probe.play(pick[0]);
         });
         // Kurz vor dem Ende der Liste gleich weiterladen
@@ -2696,25 +2833,197 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        // Beim Sammeln bleibt die Suche offen, damit gleich mehreres hineinkommt
+        d.getButton(use == KEEP ? AlertDialog.BUTTON_POSITIVE : AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> gather(pick[0], (Button) v, d));
     }
 
-    private void fetch(Openverse.Song s) {
+    private static final String[][] NOISES = {{"Zischen", "whoosh"}, {"Aufprall", "impact"}, {"Anschwellen", "riser"}, {"Drohne", "drone"}, {"Motor", "engine"}, {"Wind", "wind"}, {"Meer", "ocean"}, {"Regen", "rain"}, {"Donner", "thunder"}, {"Vögel", "birds"}, {"Stadt", "city"}, {"Applaus", "applause"}, {"Klick", "click"}, {"Kamera", "camera shutter"}, {"Störung", "glitch"}, {"Explosion", "explosion"}, {"Herzschlag", "heartbeat"}, {"Countdown", "countdown"}};
+
+    /** Laedt einen Fund in die Sammlung, waehrend die Suche weiterlaeuft. */
+    private void gather(Openverse.Song s, Button b, AlertDialog d) {
+        if (s == null) return;
+        if (Library.find(this, s) != null) { toast("„" + s.title + "“ ist schon in der Sammlung"); return; }
+        CharSequence was = b.getText();
+        b.setEnabled(false);
+        b.setText("Lädt …");
+        new Thread(() -> {
+            String problem = null;
+            int[] last = {-10};
+            try {
+                Library.load(this, s, testService(), p -> { if (p >= last[0] + 10) { last[0] = p; runOnUiThread(() -> { if (!b.isEnabled()) b.setText("Lädt " + p + " %"); }); } }, () -> !d.isShowing());
+                Log.i("videoschnitt", "Sammlung: " + s.title);
+            } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Sammlung", e); problem = e.getMessage() == null ? "Das hat nicht geklappt" : e.getMessage(); }
+            String trouble = problem;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                b.setText(was);
+                b.setEnabled(true);
+                if (d.isShowing() || trouble == null) toast(trouble == null ? "„" + s.title + "“ ist jetzt in der Sammlung" : trouble);
+            });
+        }, "Sammlung").start();
+    }
+
+    private void fetch(Openverse.Song s, int use) {
+        Library.Entry have = Library.find(this, s);
         java.io.File[] file = {null};
-        work("Lied wird geladen", (percent, stop) -> file[0] = Openverse.load(s, Projects.songs(this), testService(), percent, stop::get), () -> addMusic(Uri.fromFile(file[0]), s));
+        work(s.effect ? "Geräusch wird geladen" : "Lied wird geladen", (percent, stop) -> file[0] = have != null ? new java.io.File(Library.folder(this), have.file) : Openverse.load(s, Projects.songs(this), testService(), percent, stop::get), () -> {
+            if (use == SOUND) addSound(Uri.fromFile(file[0]), s.title, s.credit()); else addMusic(Uri.fromFile(file[0]), s.title, s.credit());
+        });
+    }
+
+    // ---------- Soundsammlung ----------
+
+    private static final int KEEP = 0, MUSIC = 1, SOUND = 2;
+
+    private void chooseSound() {
+        pause();
+        new AlertDialog.Builder(this).setTitle("Ton hinzufügen").setItems(new String[] {"Aus der Soundsammlung", "Aus dem Internet", "Eigene Datei"}, (d, i) -> { if (i == 0) showLibrary(SOUND); else if (i == 1) searchMusic(SOUND); else pick(PICK_SOUND); })
+                .setNegativeButton("Abbrechen", null).show();
+    }
+
+    private void collect(List<Uri> uris) {
+        int[] done = {0};
+        work("Wird in die Sammlung kopiert", (percent, stop) -> {
+            int at = 0;
+            for (Uri u : uris) {
+                if (stop.get()) return;
+                try { Library.copy(this, Media.sound(this, u), stop::get); done[0]++; } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Sammlung", e); }
+                percent.accept(100 * ++at / uris.size());
+            }
+        }, () -> {
+            Log.i("videoschnitt", "Sammlung: " + done[0] + " Dateien");
+            int bad = uris.size() - done[0];
+            if (bad > 0) toast(bad == 1 ? "Eine Datei liess sich nicht übernehmen" : bad + " Dateien liessen sich nicht übernehmen");
+            showLibrary(collecting);
+        });
+    }
+
+    /** Wofuer die Sammlung zuletzt offen war; nach dem Hinzufuegen geht es dort weiter. */
+    private int collecting;
+
+    /** use: KEEP nur ansehen und ordnen, MUSIC und SOUND nehmen den gewaehlten Eintrag in den Film. */
+    private void showLibrary(int use) {
+        pause();
+        collecting = use;
+        LinearLayout box = column();
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(dp(14), 0, dp(14), 0);
+        box.addView(tabs);
+        TextView state = label("", 13);
+        state.setPadding(dp(22), dp(4), dp(22), dp(4));
+        box.addView(state);
+        probe = new Probe(this, state);
+        probe.setPadding(dp(8), 0, dp(22), 0);
+        box.addView(probe);
+        Probe mine = probe;
+        LinearLayout rows = column();
+        rows.setPadding(dp(14), 0, dp(6), 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(rows);
+        box.addView(scroll, new LinearLayout.LayoutParams(-1, dp(Math.max(160, Math.min(380, getResources().getConfiguration().screenHeightDp - 400)))));
+        AlertDialog[] self = {null};
+        LinearLayout add = new LinearLayout(this);
+        add.setPadding(dp(14), 0, dp(14), 0);
+        for (boolean net : new boolean[] {true, false}) {
+            Button b = button(net ? "Aus dem Internet" : "Aus Dateien", v -> { self[0].dismiss(); if (net) searchMusic(KEEP); else pick(PICK_LIBRARY); });
+            b.setTextColor(getColor(R.color.accent));
+            add.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        box.addView(add);
+        Library.Entry[] chosen = {null};
+        AlertDialog.Builder make = new AlertDialog.Builder(this).setTitle("Soundsammlung").setView(box).setNegativeButton(use == KEEP ? "Schliessen" : "Abbrechen", null).setOnDismissListener(x -> { mine.stop(); if (probe == mine) probe = null; });
+        if (use != KEEP) make.setPositiveButton("Verwenden", (x, w) -> { Library.Entry e = chosen[0]; if (use == MUSIC) addMusic(e.uri(this), e.name, e.credit); else addSound(e.uri(this), e.name, e.credit); });
+        AlertDialog d = self[0] = make.create();
+        int[] group = {use == MUSIC ? 1 : use == SOUND && Library.list(this).stream().anyMatch(e -> e.kind == Library.NOISE) ? 2 : 0};
+        Runnable[] fill = {null};
+        String[] names = {"Alle", "Musik", "Geräusche"};
+        for (int i = 0; i < names.length; i++) { int g = i; tabs.addView(button(names[i], v -> { group[0] = g; fill[0].run(); })); }
+        fill[0] = () -> {
+            for (int i = 0; i < names.length; i++) ((Button) tabs.getChildAt(i)).setTextColor(getColor(i == group[0] ? R.color.accent : R.color.text));
+            List<Library.Entry> all = Library.list(this);
+            rows.removeAllViews();
+            for (Library.Entry e : all) {
+                if (group[0] > 0 && e.kind != group[0] - 1) continue;
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                Button name = button("", v -> {
+                    chosen[0] = e;
+                    for (int i = 0; i < rows.getChildCount(); i++) if (rows.getChildAt(i) instanceof LinearLayout) ((Button) ((LinearLayout) rows.getChildAt(i)).getChildAt(0)).setTextColor(getColor(rows.getChildAt(i) == row ? R.color.accent : R.color.text));
+                    if (use != KEEP) d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    Openverse.Song s = new Openverse.Song();
+                    s.title = e.name; s.url = e.uri(this).toString(); s.durationMs = e.durationMs;
+                    probe.play(s);
+                });
+                long sec = Math.round(e.durationMs / 1000.0);
+                name.setText(twoLines(e.name, (e.kind == Library.NOISE ? "Geräusch, " : "Musik, ") + (e.durationMs < 9500 ? seconds(e.durationMs / 1000.0) : sec / 60 + String.format(Locale.ROOT, ":%02d", sec % 60)) + (e.credit.isEmpty() ? "" : Openverse.owed(e.credit) ? ", mit Nennung" : ", ohne Nennung")));
+                name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                if (chosen[0] != null && chosen[0].file.equals(e.file)) name.setTextColor(getColor(R.color.accent));
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                Button more = button("⋮", null);
+                more.setTextSize(20);
+                more.setContentDescription("Mehr zu " + e.name);
+                more.setOnClickListener(v -> {
+                    android.widget.PopupMenu m = new android.widget.PopupMenu(this, more);
+                    m.getMenu().add("Umbenennen").setOnMenuItemClickListener(i -> { askName("Sound umbenennen", e.name, n -> { e.name = n; keepEntry(e); fill[0].run(); }); return true; });
+                    m.getMenu().add(e.kind == Library.NOISE ? "Zur Musik" : "Zu den Geräuschen").setOnMenuItemClickListener(i -> { e.kind = e.kind == Library.NOISE ? Library.MUSIC : Library.NOISE; keepEntry(e); fill[0].run(); return true; });
+                    if (!e.credit.isEmpty()) m.getMenu().add("Herkunft und Lizenz").setOnMenuItemClickListener(i -> { new AlertDialog.Builder(this).setTitle(e.name).setMessage(e.credit).setPositiveButton("Kopieren", (x, w) -> copyCredit(e.credit)).setNegativeButton("Schliessen", null).show(); return true; });
+                    m.getMenu().add("Löschen").setOnMenuItemClickListener(i -> {
+                        new AlertDialog.Builder(this).setTitle("„" + e.name + "“ löschen?").setMessage("Filme, die den Sound schon verwenden, behalten ihn.").setNegativeButton("Abbrechen", null).setPositiveButton("Löschen", (x, w) -> {
+                            silence();
+                            StringBuilder used = new StringBuilder(Projects.everything(this)).append(project.write().replace("\\/", "/"));
+                            for (String u : undo) used.append(u.replace("\\/", "/"));
+                            try { Library.remove(this, e, used.toString()); } catch (IOException x2) { toast(x2.getMessage()); }
+                            if (chosen[0] != null && chosen[0].file.equals(e.file)) { chosen[0] = null; if (use != KEEP) d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false); }
+                            fill[0].run();
+                        }).show();
+                        return true;
+                    });
+                    m.show();
+                });
+                row.addView(more);
+                rows.addView(row);
+            }
+            if (rows.getChildCount() == 0) {
+                TextView none = label(all.isEmpty() ? "Hier sammelst du Lieder und Geräusche für alle deine Filme. Sie liegen dann auf dem Handy und gehen auch ohne Internet." : "In dieser Gruppe ist noch nichts.", 14);
+                none.setPadding(dp(8), dp(14), dp(8), dp(14));
+                rows.addView(none);
+            }
+            if (chosen[0] == null) state.setText(all.isEmpty() ? "Noch leer" : all.size() == 1 ? "1 Sound, zum Anhören antippen" : all.size() + " Sounds, zum Anhören antippen");
+        };
+        fill[0].run();
+        d.show();
+        if (use != KEEP) d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        Log.i("videoschnitt", "Sammlung offen: " + Library.list(this).size());
+    }
+
+    private void keepEntry(Library.Entry e) {
+        try { Library.keep(this, e); } catch (IOException x) { toast(x.getMessage()); }
     }
 
     /** Im Film laeuft Musik, deren Herkunft genannt werden muss. */
-    private boolean credited() { return project.music != null && project.music.volume > 0 && Openverse.owed(project.music.credit); }
+    private boolean credited() { return !credits().isEmpty(); }
+
+    /** Alle Nennungen, die der Film verlangt, je eine Zeile. */
+    private String credits() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        List<Project.Sound> all = new ArrayList<>(project.sounds);
+        if (project.music != null) all.add(0, project.music);
+        for (Project.Sound s : all) if (s.volume > 0 && Openverse.owed(s.credit)) out.add(s.credit);
+        return String.join("\n", out);
+    }
 
     private void showCredit() {
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Musiknachweis").setMessage("Setze beim Veröffentlichen diesen Text in die Beschreibung:\n\n" + project.music.credit)
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Musiknachweis").setMessage("Setze beim Veröffentlichen diesen Text in die Beschreibung:\n\n" + credits())
                 .setNegativeButton("Schliessen", null).setPositiveButton("Kopieren", (x, w) -> copyCredit()).show();
         TextView words = d.findViewById(android.R.id.message);
         if (words != null) words.setTextIsSelectable(true);
     }
 
-    private void copyCredit() {
-        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Musiknachweis", project.music.credit));
+    private void copyCredit() { copyCredit(credits()); }
+
+    private void copyCredit(String text) {
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Musiknachweis", text));
         toast("Musiknachweis kopiert");
     }
 
@@ -2787,10 +3096,19 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             return "Mindestlänge je Clip: " + (i == 0 ? "aus" : seconds(i / 2.0));
         });
         shortest.setContentDescription("Mindestlänge");
+        RadioGroup order = radios(new String[] {"Szenen in der Reihenfolge der Aufnahmen", "Szenen zufällig gemischt"}, kept("takt.folge", 0));
+        box.addView(order);
+        SeekBar lead = slider(box, 60, kept("takt.vorlauf", 0), i -> {
+            long ms = Math.min(i * 500L, (length.getProgress() + 1) * 2500L);
+            if (longer[0] != null) longer[0].run();
+            return i == 0 ? "Die Musik setzt sofort ein" : "Die Musik setzt nach " + seconds(ms / 1000.0) + " ein" + (ms < i * 500L ? ", höchstens zur Hälfte des Films" : "");
+        });
+        lead.setContentDescription("Zeit bis zur Musik");
+        java.util.function.LongSupplier wait = () -> Math.min(lead.getProgress() * 500L, (length.getProgress() + 1) * 2500L);
         CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen");
         strong.setChecked(kept("takt.stark", 1) == 1);
         // Wer die Stelle selbst verschiebt, will nicht mehr die staerkste
-        SongStart start = new SongStart(project.music, () -> (length.getProgress() + 1) * 5000L, false, () -> strong.setChecked(false));
+        SongStart start = new SongStart(project.music, () -> (length.getProgress() + 1) * 5000L - wait.getAsLong(), false, () -> strong.setChecked(false));
         start.strongest(strong.isChecked());
         longer[0] = start::tell;
         box.addView(start);
@@ -2816,11 +3134,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     plan.leastMs = shortest.getProgress() * 500L;
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
                     plan.fastest = FASTEST[fastest.getProgress()];
+                    plan.mixed = order.getCheckedRadioButtonId() == 1;
+                    plan.leadMs = wait.getAsLong();
                     if (!plan.strong) plan.fromMs = start.ms();
                     plan.title = title.getText().toString().trim();
                     project.theme = theme[0];
                     cut(plan);
-                }).setOnDismissListener(d -> { start.stop(); kit().edit().putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
+                }).setOnDismissListener(d -> { start.stop(); kit().edit().putInt("takt.folge", order.getCheckedRadioButtonId() == 1 ? 1 : 0).putInt("takt.vorlauf", lead.getProgress()).putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
                         .putInt("takt.stark", strong.isChecked() ? 1 : 0).putInt("takt.stumm", mute.isChecked() ? 1 : 0).putInt("takt.rampen", ramps.isChecked() ? 1 : 0)
                         .putString("takt.titel", title.getText().toString().trim()).apply(); }).show();
     }
@@ -2990,10 +3310,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 }
             }
         }, () -> {
-            Beats beats = music.beats;
-            int first = strong ? beats.strongestStart(length) : beats.nearest(plan.fromMs >= 0 ? plan.fromMs : music.startMs);
+            Beats song = music.beats;
+            long lead = Math.min(plan.leadMs, length / 2);
+            int start = strong ? song.strongestStart(length - lead) : song.nearest(plan.fromMs >= 0 ? plan.fromMs : music.startMs);
             plan.fromMs = -1;
-            while (first < beats.times.length - 1 && !beats.isDownbeat(first)) first++;
+            while (start < song.times.length - 1 && !song.isDownbeat(start)) start++;
+            // Ab hier zaehlen die Schlaege ab dem Anfang des Films, vor der Musik sind es gedachte
+            Beats beats = song.after(start, lead);
+            int first = 0;
             List<AutoCut.Source> sources = new ArrayList<>();
             for (Project.Clip c : source) {
                 Scenes s = scenes.get(c.uri);
@@ -3004,7 +3328,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 for (Project.Clip o : source) { if (o == c) break; if (Project.sameRecording(o, c)) from.banned.add(new long[] {(long) (o.startMs / c.speed), (long) Math.ceil(o.endMs / c.speed)}); }
                 sources.add(from);
             }
-            AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, plan.ramps ? plan.fastest : 1, sources);
+            Project.Mark opening = project.opening();
+            int in = -1;
+            for (int i = source.size() - 1; opening != null && i >= 0; i--) if (source.get(i).uri.equals(opening.uri)) in = i;
+            AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, plan.ramps ? plan.fastest : 1, sources, lead > 0 ? song.lead(lead) : -1,
+                    in, in < 0 ? null : new long[] {(long) (opening.from / source.get(in).speed), (long) Math.ceil(opening.to / source.get(in).speed)}, plan.mixed ? new java.util.Random() : null);
             List<AutoCut.Piece> pieces = result.pieces;
             if (pieces.isEmpty()) { toast("Das freie Material oder das Lied ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
@@ -3021,8 +3349,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             project.stale = false;
             shown.clips.clear();
             shown.clips.addAll(made);
-            music.startMs = beats.times[first];
-            music.atMs = 0;
+            music.startMs = song.times[start];
+            music.atMs = lead;
             music.durationMs = -1;
             Project.Text old = null;
             for (int i = project.texts.size() - 1; i >= 0; i--) if (project.texts.get(i).title) old = project.texts.remove(i);
@@ -3049,6 +3377,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             float top = 1;
             for (Project.Clip c : made) top = Math.max(top, c.speed);
             Log.i("videoschnitt", "Liedbeginn " + music.startMs + ", Tempo bis " + top);
+            Log.i("videoschnitt", "Musik ab " + music.atMs + ", " + (plan.mixed ? "gemischt" : "der Reihe nach") + (in < 0 ? "" : ", Startszene " + opening.from));
             Log.i("videoschnitt", "Taktschnitt " + made.size());
             StringBuilder lengths = new StringBuilder();
             for (Project.Clip c : made) lengths.append(' ').append(c.durationMs());
@@ -3134,7 +3463,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         AlertDialog.Builder done = new AlertDialog.Builder(this);
         boolean credit = credited();
         if (credit) done.setView(padded(button("Musiknachweis kopieren", v -> copyCredit())));
-        done.setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Gyrocut, sichtbar in der Galerie." + (credit ? "\n\nSetze beim Veröffentlichen diesen Text in die Beschreibung:\n" + project.music.credit : ""))
+        done.setTitle("Dein Film ist fertig").setMessage("Gespeichert unter Movies/Gyrocut, sichtbar in der Galerie." + (credit ? "\n\nSetze beim Veröffentlichen diesen Text in die Beschreibung:\n" + credits() : ""))
                 .setPositiveButton("Ansehen", (d, w) -> open(view)).setNeutralButton("Weitergeben", (d, w) -> open(Intent.createChooser(share, "Film weitergeben"))).setNegativeButton("Schliessen", null).show();
     }
 

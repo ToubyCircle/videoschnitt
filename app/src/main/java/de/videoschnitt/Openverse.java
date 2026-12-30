@@ -31,10 +31,12 @@ final class Openverse {
     static final class Song {
         String id, title, artist, url, page, license, licenseUrl, source, type;
         long durationMs, bytes;
+        /** Geraeusch statt Lied. */
+        boolean effect;
 
         /** Fuer die Beschreibung des Films, so wie es CC BY verlangt. */
         String credit() {
-            return "Musik: „" + title + "“ von " + artist + (page.isEmpty() ? "" : ", " + page) + ", Lizenz: " + license + (licenseUrl.isEmpty() ? "" : " (" + licenseUrl + ")") + ", für den Film angepasst";
+            return (effect ? "Geräusch: „" : "Musik: „") + title + "“ von " + artist + (page.isEmpty() ? "" : ", " + page) + ", Lizenz: " + license + (licenseUrl.isEmpty() ? "" : " (" + licenseUrl + ")") + ", für den Film angepasst";
         }
     }
 
@@ -56,9 +58,11 @@ final class Openverse {
         private final String test;
         /** Nur Lieder, bei denen niemand genannt werden muss. */
         final boolean free;
+        /** Geraeusche statt Lieder. */
+        final boolean effects;
         private int phase, page;
 
-        Search(String typed, boolean free, String test) { queries = SearchWords.plan(typed); this.free = free; this.test = test; }
+        Search(String typed, boolean free, boolean effects, String test) { queries = SearchWords.plan(typed); this.free = free; this.effects = effects; this.test = test; }
 
         /** Es gab zu wenig Genaues, jetzt kommt Aehnliches. */
         boolean wider() { return phase > 0; }
@@ -71,7 +75,7 @@ final class Openverse {
                 // Zuletzt auch Lieder, die beim Dienst nicht als Musik eingeordnet, aber so verschlagwortet sind
                 boolean loose = phase == queries.size();
                 Page p;
-                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, free, test); }
+                try { p = search(queries.get(loose ? 0 : phase), page + 1, loose, free, effects, test); }
                 catch (IOException e) {
                     if (out.isEmpty()) throw e;
                     android.util.Log.w("videoschnitt", "Musiksuche nur teilweise", e);
@@ -86,14 +90,14 @@ final class Openverse {
     }
 
     /** loose: ohne Einordnung als Musik. test: Adresse eines nachgestellten Diensts oder leer. */
-    private static Page search(String words, int page, boolean loose, boolean free, String test) throws IOException {
+    private static Page search(String words, int page, boolean loose, boolean free, boolean effects, String test) throws IOException {
         // Nur Lizenzen, die auch veroeffentlichte und bearbeitete Verwendung erlauben: kein NC, kein ND, kein SA
-        String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + (free ? "&license=cc0,pdm" : "&license=by,cc0,pdm") + (loose ? "&length=medium" : "&category=music") + "&page_size=20&page=" + page;
+        String query = "/v1/audio/?q=" + URLEncoder.encode(words, "UTF-8") + (free ? "&license=cc0,pdm" : "&license=by,cc0,pdm") + (loose ? effects ? "" : "&length=medium" : effects ? "&category=sound_effect" : "&category=music") + "&page_size=20&page=" + page;
         HttpURLConnection c = open((test.isEmpty() ? BASE : test) + query, test);
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
             copy(in, all, 4_000_000, -1, p -> { }, () -> false);
-            return parse(new String(all.toByteArray(), StandardCharsets.UTF_8), loose, !test.isEmpty());
+            return parse(new String(all.toByteArray(), StandardCharsets.UTF_8), loose, effects, !test.isEmpty());
         } catch (JSONException e) { throw new IOException("Die Antwort der Musiksuche ist nicht lesbar", e); }
         finally { c.disconnect(); }
     }
@@ -111,15 +115,18 @@ final class Openverse {
         return false;
     }
 
-    static Page parse(String json, boolean loose, boolean test) throws JSONException {
+    static Page parse(String json, boolean loose, boolean test) throws JSONException { return parse(json, loose, false, test); }
+
+    static Page parse(String json, boolean loose, boolean effects, boolean test) throws JSONException {
         JSONObject o = new JSONObject(json);
         Page out = new Page();
         out.more = o.optInt("page", 1) < o.optInt("page_count", 1);
         JSONArray list = o.getJSONArray("results");
         for (int i = 0; i < list.length(); i++) {
             JSONObject r = list.optJSONObject(i);
-            if (r == null || loose && !musical(r)) continue;
+            if (r == null || loose && (effects ? !text(r, "category").isEmpty() && !text(r, "category").equals("sound_effect") : !musical(r))) continue;
             Song s = new Song();
+            s.effect = effects;
             String kind = text(r, "license").toLowerCase(Locale.ROOT), version = text(r, "license_version");
             if (kind.equals("by")) s.license = ("CC BY " + version).trim();
             else if (kind.equals("cc0")) s.license = "CC0";
@@ -129,7 +136,7 @@ final class Openverse {
             s.url = text(r, "url");
             if (!test && s.url.startsWith("http://")) s.url = "https://" + s.url.substring(7);
             s.durationMs = r.optLong("duration");
-            if (s.id.isEmpty() || !s.url.startsWith(test ? "http" : "https://") || s.durationMs < 20_000 || s.durationMs > 1_200_000) continue;
+            if (s.id.isEmpty() || !s.url.startsWith(test ? "http" : "https://") || s.durationMs < (effects ? 100 : 20_000) || s.durationMs > 1_200_000) continue;
             s.title = text(r, "title").isEmpty() ? "Ohne Titel" : text(r, "title");
             s.artist = text(r, "creator").isEmpty() ? "unbekannt" : text(r, "creator");
             s.page = text(r, "foreign_landing_url");
@@ -154,7 +161,7 @@ final class Openverse {
         HttpURLConnection c = open(s.url, test);
         try (InputStream in = c.getInputStream(); FileOutputStream file = new FileOutputStream(part)) {
             long size = c.getContentLengthLong(), got = copy(in, file, MOST, size, percent, stop);
-            if (size > 0 && got < size || got < 10_000) throw new IOException("Das Lied kam nicht vollständig an");
+            if (size > 0 && got < size || got < (s.effect ? 500 : 10_000)) throw new IOException("Die Datei kam nicht vollständig an");
         } catch (IOException e) { part.delete(); throw e; }
         finally { c.disconnect(); }
         if (!part.renameTo(out)) throw new IOException("Kein Platz zum Speichern");

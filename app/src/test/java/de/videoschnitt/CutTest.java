@@ -332,4 +332,59 @@ public class CutTest {
         assertTrue(s.score(12500, 14500) < 0);
         Scenes.rate(new float[1][], 1000).score(0, 5000);
     }
+
+    private static String places(AutoCut.Result r) { StringBuilder s = new StringBuilder(); for (AutoCut.Piece p : r.pieces) s.append(p.source).append('@').append(p.startMs).append(' '); return s.toString(); }
+
+    @Test public void vorspannStartszeneUndMischung() {
+        Beats song = song(120, 0.2, 120, 44100, 0);
+        Random r = new Random(9);
+        int moved = 0, films = 0, onsets = 0, leads = 0;
+        for (int round = 0; round < 600; round++) {
+            List<AutoCut.Source> src = new ArrayList<>();
+            int count = 1 + r.nextInt(4);
+            for (int i = 0; i < count; i++) { int len = 40 + r.nextInt(80); AutoCut.Source s = new AutoCut.Source(0, len * 1000L, scenes(len, 0, len)); if (r.nextInt(3) == 0) s.banned.add(new long[] {10000, 14000}); if (r.nextInt(3) == 0) s.wanted.add(new long[] {20000, 22500}); src.add(s); }
+            long lead = r.nextInt(3) == 0 ? 0 : 500L * (1 + r.nextInt(20)), goal = 25000 + r.nextInt(30000);
+            int first = song.firstDownbeat + 4 * r.nextInt(5), onset = song.lead(lead), pace = 1 << 1 + r.nextInt(6);
+            Beats b = song.after(first, lead);
+            assertEquals(0, b.times[0]);
+            assertEquals(lead, b.times[onset]);
+            for (int i = onset; i < b.times.length; i++) assertEquals(song.times[first + i - onset] - song.times[first] + lead, b.times[i]);
+            boolean scene = r.nextBoolean(), mixed = r.nextBoolean();
+            int which = r.nextInt(count);
+            long open = 24000 + r.nextInt(8000), stop = open + 800 + r.nextInt(5000);
+            long least = r.nextInt(2) * 2000;
+            AutoCut.Result out = AutoCut.cut(b, 0, goal, pace, least, new int[] {1, 4}[r.nextInt(2)], src, onset > 0 ? onset : -1, which, scene ? new long[] {open, stop} : null, mixed ? new Random(round) : null);
+            assertTrue(out.pieces.size() > 0);
+            if (scene) {
+                assertEquals(which, out.pieces.get(0).source);
+                assertEquals(open, out.pieces.get(0).startMs);
+                assertTrue(out.pieces.get(0).durationMs >= stop - open - 60);
+            }
+            long at = 0;
+            boolean there = false;
+            long near = mixed ? 34 : 1; // gleich viele Schlaege sind nicht immer auf die Millisekunde gleich lang; hoechstens ein Bild
+            List<long[]> shown = new ArrayList<>();
+            for (AutoCut.Piece p : out.pieces) {
+                there |= Math.abs(at - lead) < 2;
+                at += p.durationMs;
+                assertTrue("auf dem Schlag", Arrays.binarySearch(b.times, at) >= 0);
+                assertTrue(p.startMs >= 0 && p.startMs + p.sourceMs() <= src.get(p.source).toMs);
+                for (long[] x : src.get(p.source).banned) assertTrue("gesperrt", p.startMs + p.sourceMs() <= x[0] + near || p.startMs >= x[1] - near);
+                for (long[] x : shown) assertTrue("doppelt, Runde " + round + (scene ? " Szene " + which + " " + open + "-" + stop : "") + (mixed ? " gemischt" : "") + " Vorlauf " + lead + " Tempo " + pace + " mindest " + least + " " + p.source + "@" + p.startMs + "-" + (p.startMs + p.sourceMs()) + " und " + x[1] + "-" + x[2] + " alles " + places(out), x[0] != p.source || p.startMs + p.sourceMs() <= x[1] + near || p.startMs >= x[2] - near);
+                shown.add(new long[] {p.source, p.startMs, p.startMs + p.sourceMs()});
+            }
+            assertEquals(out.durationMs, at);
+            assertTrue(at <= goal + 8000);
+            if (lead > 0) { leads++; if (there) onsets++; }
+            if (mixed && out.pieces.size() > 5) {
+                films++;
+                boolean sorted = true;
+                for (int i = scene ? 2 : 1; i < out.pieces.size(); i++) { AutoCut.Piece x = out.pieces.get(i - 1), y = out.pieces.get(i); if (y.source < x.source || y.source == x.source && y.startMs < x.startMs) sorted = false; }
+                if (!sorted) moved++;
+            }
+        }
+        System.out.println("Schnitt beim Einsatz " + onsets + " von " + leads + ", gemischt " + moved + " von " + films);
+        assertTrue(onsets > leads * 0.6);
+        assertTrue(moved > films * 0.9);
+    }
 }
