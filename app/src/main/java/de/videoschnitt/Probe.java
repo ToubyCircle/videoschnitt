@@ -47,6 +47,7 @@ final class Probe extends LinearLayout {
         bar.setContentDescription("Stelle im Lied");
         time = new TextView(c);
         time.setTextSize(12);
+        time.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // sonst wuerde sie jede Sekunde vorgelesen
         addView(bar, new LayoutParams(0, -2, 1));
         addView(time);
         setVisibility(View.INVISIBLE);
@@ -118,6 +119,7 @@ final class Probe extends LinearLayout {
     private void go(long ms) {
         if (player == null) return;
         leaping = false; // jetzt gilt die gewaehlte Stelle
+        Log.i("videoschnitt", "Vorhoeren ab " + ms);
         player.seekTo(ms);
         if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare(); // nach einem Fehler noch einmal versuchen
     }
@@ -131,7 +133,10 @@ final class Probe extends LinearLayout {
         handler.postDelayed(this::tick, 250);
     }
 
-    private void clock(long ms) { time.setText(minutes(ms) + " / " + minutes(lengthMs)); }
+    private void clock(long ms) {
+        String now = minutes(ms) + " / " + minutes(lengthMs);
+        if (!now.contentEquals(time.getText())) time.setText(now);
+    }
 
     private static String minutes(long ms) { return ms / 60000 + String.format(Locale.ROOT, ":%02d", ms / 1000 % 60); }
 

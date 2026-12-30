@@ -190,9 +190,19 @@ clear(); tap('Schneiden'); check('Schnitt mit Mindestlaenge', logged('Laengen', 
 # Beginn im Lied und hoechstes Tempo selbst waehlen
 time.sleep(4); tap_tool('Zum Takt schneiden'); slide('Mindestlänge', 0)
 for _ in range(2): shell('input', 'swipe', '540', '1500', '540', '700', '400'); time.sleep(1)
-tap('Mit der stärksten Stelle des Liedes beginnen'); shell('input', 'swipe', '540', '1500', '540', '700', '400'); time.sleep(1); slide('Beginn im Lied', 0.5); slide('Höchste Geschwindigkeit', 0); photo('31-liedbeginn'); layout()
+shell('input', 'swipe', '540', '1500', '540', '700', '400'); time.sleep(1)
+strong = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; photo('31-staerkste'); print('   Staerkste Stelle', strong); check('Bild auch bei der staerksten Stelle', bool(strong) and shows('Beginn im Lied'))
+# Verschieben von Hand schaltet die staerkste Stelle ab
+slide('Beginn im Lied', 0.5); slide('Höchste Geschwindigkeit', 0); photo('31-liedbeginn'); layout()
 said = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', said); check('Beginn im Lied waehlbar', bool(said)); check('Tempo begrenzbar', shows('Höchstens 2-fache Geschwindigkeit'))
 clear(); tap('Anhören'); check('Beginn anhoeren', logged('Liedbeginn angehoert', 20) and shows('Stopp')); tap('Stopp')
 tap('Schneiden'); check('Schnitt ab gewaehlter Stelle', logged('Taktschnitt', 120)); got = [l for l in log() if ', Tempo bis' in l][-1]; print('  ', got)
 m = re.search(r'bei (\d+):(\d\d),(\d)', said[0]) if said else None; asked_at = int(m[1]) * 60 + int(m[2]) + int(m[3]) / 10 if m else -9
 check('Lied setzt dort ein', asked_at > 1 and abs(int(re.search(r'Liedbeginn (\d+)', got)[1]) / 1000 - asked_at) < 0.12); check('Hoechstens doppelt so schnell', float(got.split('Tempo bis ')[1]) <= 2)
+# Den Beginn spaeter im Feld Musik aendern: dasselbe Bild, und danach laesst sich der Schnitt neu berechnen
+time.sleep(4); clear(); tap_tool('Musik'); time.sleep(1); b = [b for t, b in screen() if t == 'Lautstärke']; print('   Lautstaerke', b)
+shell('input', 'swipe', '540', '2050', '540', '1500', '400'); time.sleep(1); photo('36-beginn-spaeter'); layout()
+now = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', now); check('Bild im Feld Musik', bool(now) and shows('Beginn im Lied') and now[0].split(',')[0] == said[0].split(',')[0])
+tap('Takt früher'); time.sleep(2); later = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', later); check('Beginn verschoben', bool(later) and later != now)
+clear(); tap('Fertig'); time.sleep(2); tap('Lied oder Aufnahmen geändert: neu berechnen'); check('Neu ab der neuen Stelle', logged('Taktschnitt', 120)); got = [l for l in log() if ', Tempo bis' in l][-1]; print('  ', got)
+m = re.search(r'bei (\d+):(\d\d),(\d)', later[0]); check('Neuer Beginn uebernommen', abs(int(re.search(r'Liedbeginn (\d+)', got)[1]) / 1000 - (int(m[1]) * 60 + int(m[2]) + int(m[3]) / 10)) < 0.12)
