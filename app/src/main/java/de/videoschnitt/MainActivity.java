@@ -2067,7 +2067,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             panel.addView(label(x.credit + (Openverse.owed(x.credit) ? "" : ". Eine Nennung ist nicht nötig."), 13));
             if (Openverse.owed(x.credit)) panel.addView(button("Musiknachweis kopieren", v -> copyCredit(x.credit)));
         }
-        if (Tracks.of(x.uri) == null && project.material.stream().noneMatch(c -> c.uri.equals(x.uri)) && !Library.has(this, x)) panel.addView(button("In die Soundsammlung", v -> work("Wird in die Sammlung kopiert", (percent, stop) -> Library.copy(this, x, stop::get), () -> { toast("In der Sammlung, auch für andere Projekte"); if (panelFill != null) panelFill.run(); })));
         dial("Lautstärke", 0, 100, 5, x.volume, v -> v == 0 ? "stumm" : v + " %", v -> x.volume = v);
         dial("Einblenden", 0, 50, 5, x.fadeIn / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeIn = v * 100);
         dial("Ausblenden", 0, 50, 5, x.fadeOut / 100, v -> v == 0 ? "aus" : String.format(Locale.GERMAN, "%.1f Sekunden", v / 10f), v -> x.fadeOut = v * 100);
@@ -2088,6 +2087,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (x.durationMs >= 0) x.durationMs = Math.min(x.durationMs, (long) ((x.sourceMs - x.startMs) / x.speed));
         });
         if (music) toggle("Bis zum Ende des Films", x.durationMs < 0, on -> { x.durationMs = on ? -1 : Math.max(200, x.length(shown.durationMs())); settle(); });
+        if (Tracks.of(x.uri) == null && project.material.stream().noneMatch(c -> c.uri.equals(x.uri)) && !Library.has(this, x)) panel.addView(button("In die Soundsammlung", v -> work("Wird in die Sammlung kopiert", (percent, stop) -> Library.copy(this, x, stop::get), () -> { toast("In der Sammlung, auch für andere Projekte"); if (panelFill != null) panelFill.run(); })));
     }
 
     // ---------- Markieren ----------

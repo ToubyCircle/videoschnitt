@@ -161,7 +161,7 @@ final class Tail {
             while (i + 1 < stock.times.size() && stock.times.get(i + 1) <= want) i++;
             if (i != now) {
                 Bitmap b = BitmapFactory.decodeFile(stock.files.get(i).getPath());
-                if (b != null) { draw(b, stock.times.get(i)); b.recycle(); shown++; }
+                if (b != null) { draw(b, stock.times.get(i)); b.recycle(); if (++shown == 2) Log.i("videoschnitt", "Nachlauf laeuft ab " + fromUs / 1000); }
                 now = i;
             }
             return shown == 0 ? 0 : textures[grade != null ? 2 : steady != null ? 1 : 0];

@@ -14,7 +14,7 @@ def kick(a):
 tap('Videos auswählen'); choose('flug-eins.mp4'); shows('Format des Films', 30); tap('Übernehmen'); check('Aufnahme', shows('/ 0:20,0', 30)); time.sleep(3); tap_tool('Video dazu'); choose('flug-zwei.mp4'); check('Zweite Aufnahme', shows('/ 0:32,0', 30)); time.sleep(3)
 # Startszene in der ersten Aufnahme, danach die zweite nach vorn: der Film muss trotzdem mit der Startszene beginnen
 for _ in range(9): pull(-900)
-pull(300); began = where(); tap_tool('Markieren'); pull(250); photo('32-startszene'); tap('Startszene'); tap('Beenden'); print('   Startszene ab', began)
+pull(900); pull(300); began = where(); tap_tool('Markieren'); pull(250); photo('32-startszene'); tap('Startszene'); tap('Beenden'); print('   Startszene ab', began)
 clear(); tap_tool('Reihenfolge'); time.sleep(3); photo('32-reihenfolge'); layout()
 g = [b for t, b in screen() if t.split(' / ')[-1] == 'flug-eins.mp4 ziehen']
 if g: x, y = str((g[0][0] + g[0][2]) // 2), (g[0][1] + g[0][3]) // 2; shell('input', 'swipe', x, str(y), x, str(y + int(1.2 * (g[0][3] - g[0][1]))), '1200'); time.sleep(2)
@@ -59,7 +59,7 @@ tap('Gestalten'); time.sleep(2); clear(); tap_tool('Theme'); check('Kacheln fuer
 print('   Stellen', places, 'Uebergaenge', kinds); check('Vorschau Sanft', logged('Vorschau bereit', 90)); 
 # In der Vorschau kurz vor den Uebergang und darueber hinweg spielen
 cut = next(sum(p[2] - p[1] for p in places[:i]) for i in range(1, len(places)) if kinds[i] == 11)
-enough = lambda seen: any(int(re.search(r'(\d+) Bilder', l)[1]) >= 2 for l in seen if 'Nachlauf ab' in l)
+enough = lambda seen: any('Nachlauf laeuft' in l for l in seen)
 for attempt in range(3): # langsame Rechner zeigen manchmal nur ein Bild
     for _ in range(9): pull(-900)
     for _ in range(40):
@@ -81,6 +81,7 @@ if r:
         if kinds[i] != 11 or old_to > (19.3 if 'eins' in old_name else 11.3): continue
         for after in (0.2, 0.3, 0.4):
             now, new = still('sanft.mp4', at + after + 0.01), still('ci/' + places[i][0], places[i][1] + after)
+            if np.abs(still('ci/' + old_name, old_to + after) - still('ci/' + old_name, old_to - 0.03)).mean() < 4: continue # dort bewegt sich in der Aufnahme nichts
             for old, out in ((still('ci/' + old_name, old_to + after), moving), (still('ci/' + old_name, old_to - 0.03), frozen)):
                 m = np.stack([old, new, np.ones_like(old)], 1); out.append(float(np.abs(now - m @ np.linalg.lstsq(m, now, rcond=None)[0]).mean()))
     print('   Abweichung bei laufendem altem Bild', [round(v, 1) for v in moving], 'bei stehendem', [round(v, 1) for v in frozen])
