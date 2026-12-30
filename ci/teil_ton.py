@@ -69,6 +69,16 @@ for attempt in range(3): # langsame Rechner zeigen manchmal nur ein Bild
     if enough(seen): break
     print('   Protokoll', *[l[-200:] for l in log()][-25:], sep='\n     ')
     time.sleep(4)
+if not enough(seen): # beim Abspielen fallen hier zu viele Bilder aus: Schritt fuer Schritt durch den Uebergang ziehen
+    for _ in range(9): pull(-900)
+    for _ in range(40):
+        if where() > cut - 0.5: break
+        pull(60)
+    clear()
+    for _ in range(14):
+        pull(40); at = where(); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]
+        if enough(seen) or at > cut + 0.8: break
+    print('   Von Hand durch den Uebergang bis', at, seen)
 check('Nachlauf in der Vorschau', enough(seen))
 r = export('sanft'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', tails)
 if r:
