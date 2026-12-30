@@ -30,9 +30,9 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     b = [b for t, b in screen() if t == 'Schnitttempo'][0]; y = str((b[1] + b[3]) // 2); shell('input', 'tap', str(b[0] + 50 + (b[2] - b[0] - 100) // 3), y); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith(('Länge', 'Schnitte'))])
     shell('input', 'swipe', '540', '1500', '540', '900', '600'); time.sleep(2); tap(['Szenen zufällig gemischt', 'Szenen in der Reihenfolge der Aufnahmen'][nr])
     if nr: slide('Zeit bis zur Musik', 0.12); photo('32-vorlauf'); layout(); said = [t for t, b in screen() if t.startswith('Die Musik setzt')]; print('  ', said); check('Vorlauf waehlbar', bool(said) and 'nach' in said[0]); lead = float(re.search(r'nach ([\d,]+)', said[0])[1].replace(',', '.'))
-    tap('Schneiden'); check('Taktschnitt ' + name, logged('Ton ab', 120)); time.sleep(4)
+    tap('Schneiden'); check('Taktschnitt ' + name, logged('Taktschnitt', 120)); time.sleep(4)
     stellen = [(p.split('@')[0], *[int(v) / 1000 for v in p.split('@')[1].split('-')]) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
-    start = [int(re.search(r'uebersprungen (\d+)', l)[1]) for l in log() if 'Ton ab' in l][-1] / 1000
+    start = [int(re.search(r'Liedbeginn (\d+)', l)[1]) for l in log() if 'Liedbeginn' in l][-1] / 1000
     print('   Stellen', stellen, [l.split('videoschnitt: ')[1] for l in log() if 'Musik ab' in l]); check('Film beginnt mit der Startszene ' + name, 'eins' in stellen[0][0] and abs(stellen[0][1] - began) < 0.15)
     check('Vorlauf und Reihenfolge ' + name, logged(f'Musik ab {round(lead * 1000)}, ' + ['gemischt', 'der Reihe nach'][nr], 5))
     # Beim ersten Film scheitert ein Durchgang mit Absicht: Der zweite Versuch muss denselben sauberen Film ergeben
