@@ -864,6 +864,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private boolean held; // Laden bis nach dem Export aufgeschoben
 
     /** Gibt die Vorschau und ihre Decoder frei. Erst vergessen, dann freigeben: Dauert das zu lange, meldet der Player dabei noch einen Fehler. */
+    /** Nur im automatischen Test zum Vergleich, setzen laesst es sich nur ueber adb. */
+    private boolean reuse() {
+        try { return instant == colouring && android.provider.Settings.Global.getInt(getContentResolver(), "gyrocut_alt", 0) == 1; }
+        catch (RuntimeException e) { return false; }
+    }
+
     private void drop() {
         CompositionPlayer old = player;
         player = null;
@@ -927,7 +933,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             });
             return;
         }
-        if (player != null && instant != colouring) drop();
+        // Immer ein frischer Player: Bekommt ein laufender einen neuen Film, zeichnet er den ersten Clip mitunter noch mit der
+        // Bearbeitung des zuletzt gezeigten, also mit fremder Stabilisierung und Farbe, bis zum naechsten Schnitt
+        if (player != null && !reuse()) drop();
         if (player == null) {
             instant = colouring;
             player = new CompositionPlayer.Builder(getApplicationContext()).setMediaSourceFactory(Film.sources(getApplicationContext())).experimentalSetEnableReplayableCache(instant)

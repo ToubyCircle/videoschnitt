@@ -53,6 +53,7 @@ final class Film {
 
     /** whole: Ansicht der Aufnahmen, alle Clips mit dem ganzen Kamerabild. overview: groesser als 1 zeigt um den Bildausschnitt herum auch, was abgeschnitten wird (nur fuer clip, nur Vorschau). */
     static Composition build(Project p, int shortSide, int maxFps, boolean export, boolean whole, float overview, Project.Clip shown) {
+        if (!export) TransitionEffect.films++;
         int[] size = size(p, shortSide);
         if (whole) { double a = canvas(p, true); size = new int[] {even(shortSide * Math.max(1, a)), even(shortSide * Math.max(1, 1 / a))}; }
         long[] beats = p.beatsInFilm();
