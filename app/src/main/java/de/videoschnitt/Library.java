@@ -91,6 +91,10 @@ final class Library {
         File f = Openverse.load(s, folder(c), test, percent, stop);
         Entry e = new Entry();
         e.file = f.getName(); e.name = s.title; e.credit = s.credit(); e.durationMs = s.durationMs; e.kind = s.effect ? NOISE : MUSIC;
+        if (e.durationMs <= 0) {
+            try { e.durationMs = Media.sound(c, Uri.fromFile(f)).sourceMs; }
+            catch (IOException | RuntimeException x) { f.delete(); throw new IOException("Die Datei ist kein lesbarer Ton", x); }
+        }
         keep(c, e);
         return e;
     }

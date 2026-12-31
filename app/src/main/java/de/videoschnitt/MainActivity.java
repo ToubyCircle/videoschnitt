@@ -186,6 +186,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         projectButton.setSingleLine();
         projectButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(projectButton, new LinearLayout.LayoutParams(0, dp(52), 1));
+        Button sounds = button("", v -> showLibrary(KEEP));
+        sounds.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.i_sound, 0, 0, 0);
+        sounds.setContentDescription("Soundsammlung");
+        bar.addView(sounds);
         undoButton = button("", v -> undo());
         undoButton.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.i_undo, 0, 0, 0);
         undoButton.setContentDescription("Rückgängig");
@@ -2940,7 +2944,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         rows.setPadding(dp(14), 0, dp(6), 0);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(rows);
-        box.addView(scroll, new LinearLayout.LayoutParams(-1, dp(Math.max(160, Math.min(380, getResources().getConfiguration().screenHeightDp - 400)))));
+        box.addView(scroll, new LinearLayout.LayoutParams(-1, dp(Math.max(160, Math.min(380, getResources().getConfiguration().screenHeightDp - 450)))));
         AlertDialog[] self = {null};
         LinearLayout add = new LinearLayout(this);
         add.setPadding(dp(14), 0, dp(14), 0);
@@ -2950,6 +2954,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             add.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         box.addView(add);
+        if (!missingNature().isEmpty()) {
+            Button b = button("Echte Naturgeräusche holen", v -> { self[0].dismiss(); askNature(); });
+            b.setTextColor(getColor(R.color.accent));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+            p.setMargins(dp(14), 0, dp(14), 0);
+            box.addView(b, p);
+        }
         Library.Entry[] chosen = {null};
         AlertDialog.Builder make = new AlertDialog.Builder(this).setTitle("Soundsammlung").setView(box).setNegativeButton(use == KEEP ? "Schliessen" : "Abbrechen", null).setOnDismissListener(x -> { mine.stop(); if (probe == mine) probe = null; });
         if (use != KEEP) make.setPositiveButton("Verwenden", (x, w) -> { Library.Entry e = chosen[0]; if (use == MUSIC) addMusic(e.uri(this), e.name, e.credit); else addSound(e.uri(this), e.name, e.credit); });
@@ -3014,6 +3025,45 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         d.show();
         if (use != KEEP) d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         Log.i("videoschnitt", "Sammlung offen: " + Library.list(this).size());
+    }
+
+    private List<Openverse.Song> missingNature() {
+        java.util.Set<String> there = new java.util.HashSet<>();
+        for (Library.Entry e : Library.list(this)) there.add(e.credit);
+        List<Openverse.Song> out = Nature.songs();
+        out.removeIf(s -> there.contains(s.credit()));
+        return out;
+    }
+
+    /** Fertige Auswahl gemeinfreier Naturaufnahmen, alles vorgewaehlt. */
+    private void askNature() {
+        List<Openverse.Song> all = missingNature();
+        String[] names = new String[all.size()];
+        boolean[] on = new boolean[names.length];
+        for (int i = 0; i < names.length; i++) { names[i] = all.get(i).title + "\n" + all.get(i).source; on[i] = true; }
+        LinearLayout head = column();
+        head.setPadding(dp(22), dp(18), dp(22), dp(6));
+        head.addView(label("Echte Naturgeräusche", 20));
+        head.addView(label("In Nationalparks der USA aufgenommen und gemeinfrei, eine Nennung ist nicht nötig. Lade sie am besten im WLAN.", 13));
+        new AlertDialog.Builder(this).setCustomTitle(head).setMultiChoiceItems(names, on, (d, i, now) -> on[i] = now).setNegativeButton("Abbrechen", (d, w) -> showLibrary(collecting)).setPositiveButton("Laden", (d, w) -> {
+            List<Openverse.Song> want = new ArrayList<>();
+            for (int i = 0; i < on.length; i++) if (on[i]) want.add(all.get(i));
+            if (want.isEmpty()) { showLibrary(collecting); return; }
+            int[] done = {0};
+            work("Naturgeräusche werden geladen", (percent, stop) -> {
+                IOException trouble = null;
+                for (int i = 0; i < want.size() && !stop.get(); i++) {
+                    int at = i;
+                    try { Library.load(this, want.get(i), "", p -> percent.accept((100 * at + p) / want.size()), stop::get); done[0]++; }
+                    catch (IOException e) { Log.w("videoschnitt", "Naturaufnahme " + want.get(i).title, e); trouble = e; if (done[0] == 0 && i == 1) break; }
+                }
+                if (done[0] == 0 && trouble != null) throw trouble;
+            }, () -> {
+                Log.i("videoschnitt", "Naturaufnahmen " + done[0] + " von " + want.size());
+                if (done[0] < want.size()) toast(done[0] + " von " + want.size() + " geladen. Den Rest kannst du später noch holen.");
+                showLibrary(collecting);
+            });
+        }).show();
     }
 
     private void keepEntry(Library.Entry e) {

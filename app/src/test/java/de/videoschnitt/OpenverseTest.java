@@ -26,6 +26,15 @@ public class OpenverseTest {
         assertFalse(new Openverse.Busy(Openverse.patience("40000")).soon());
     }
 
+    @Test public void naturaufnahmenSindFrei() {
+        java.util.Set<String> ids = new java.util.HashSet<>(), credits = new java.util.HashSet<>();
+        for (Openverse.Song s : Nature.songs()) {
+            assertTrue(s.url.startsWith("https://www.nps.gov/") && s.effect && !Openverse.owed(s.credit()));
+            assertTrue(ids.add(s.id) && credits.add(s.credit()));
+        }
+        assertEquals(25, ids.size());
+    }
+
     @Test public void geraeuscheDuerfenKurzSein() throws JSONException {
         String all = "{\"results\":[" + song("a-1", "by", "https://x.org/a.mp3", 900) + "]}";
         assertEquals(0, Openverse.parse(all, false, false).songs.size());
