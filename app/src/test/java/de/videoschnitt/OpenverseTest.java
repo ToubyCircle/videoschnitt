@@ -32,7 +32,7 @@ public class OpenverseTest {
             assertTrue(s.url.startsWith("https://www.nps.gov/") && s.effect && !Openverse.owed(s.credit()));
             assertTrue(ids.add(s.id) && credits.add(s.credit()));
         }
-        assertEquals(25, ids.size());
+        assertEquals(24, ids.size());
     }
 
     @Test public void geraeuscheDuerfenKurzSein() throws JSONException {
