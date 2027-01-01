@@ -323,6 +323,20 @@ final class Project {
         return sum;
     }
 
+    /** Wo unter den Aufnahmen diese Stelle des Clips liegt; -1: die Aufnahme ist nicht mehr dabei. */
+    long spot(Clip c, double sourceMs) {
+        long at = 0, near = -1;
+        for (Clip m : material) {
+            if (sameRecording(m, c)) {
+                long here = at + Math.max(0, Math.min(m.durationMs() - 1, Math.round((sourceMs - m.startMs) / m.speed)));
+                if (sourceMs >= m.startMs && sourceMs < m.endMs) return here;
+                if (near < 0) near = here;
+            }
+            at += m.durationMs();
+        }
+        return near;
+    }
+
     int clipAt(long ms) {
         long at = 0;
         for (int i = 0; i < clips.size(); i++) {

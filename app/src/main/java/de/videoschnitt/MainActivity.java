@@ -649,6 +649,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (selected >= 0) {
                 tool("Teilen", R.drawable.i_split, this::split);
                 tool("Tempo", R.drawable.i_speed, this::askSpeed);
+                tool("In der Aufnahme", R.drawable.i_video, this::toRecording);
                 tool("Kopieren", R.drawable.i_copy, () -> { shown.clips.add(selected + 1, clip().copy()); selected++; changed(); });
                 move();
                 tool("Löschen", R.drawable.i_trash, () -> { shown.clips.remove(selected); selected = -1; changed(); });
@@ -656,6 +657,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Musik", R.drawable.i_music, this::music);
                 tool("Zum Takt schneiden", R.drawable.i_beat, this::askBeat);
                 tool("Teile holen", R.drawable.i_parts, this::takeOver);
+                tool("In der Aufnahme", R.drawable.i_video, this::toRecording);
             }
         } else if (step == STYLE && some) {
             if (selected >= 0) {
@@ -666,6 +668,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Lautstärke", R.drawable.i_sound, this::askVolume);
                 tool("Ton ablösen", R.drawable.i_detach, this::detach);
+                tool("In der Aufnahme", R.drawable.i_video, this::toRecording);
             } else {
                 tool("Theme", R.drawable.i_theme, () -> pickTheme(project.theme, t -> { useTheme(t); changed(); }));
                 tool("Filmende", R.drawable.i_end, this::askEnd);
@@ -714,6 +717,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     /** Zeit im Original an der weissen Linie. */
     private double source() { Project.Clip c = clip(); return c.startMs + (position - shown.startOf(selected)) * (double) c.speed; }
+
+    /** Springt vom Bild im Film zur selben Stelle unter den Aufnahmen; zurueck im Schnitt geht es dort weiter, wo man war. */
+    private void toRecording() {
+        int i = selected >= 0 ? selected : shown.clipAt(position);
+        Project.Clip c = shown.clips.get(i);
+        long from = shown.startOf(i), in = Math.max(0, Math.min(c.durationMs() - 1, position - from));
+        long to = project.spot(c, c.startMs + in * (double) c.speed);
+        if (to < 0) { toast("Diese Aufnahme ist nicht mehr unter den Aufnahmen"); return; }
+        places[0] = to;
+        goTo(TAKES);
+        Log.i("videoschnitt", "Aufnahme bei " + to);
+    }
 
     private void go(long ms) { onScrub(ms); timeline.setPosition(position); }
 
@@ -3339,7 +3354,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
         private String said(long ms) {
             long rest = beats.times[beats.times.length - 1] - ms;
-            return "Das Lied beginnt bei " + clock(ms) + (rest < film.getAsLong() - 1000 ? ", danach bleiben nur " + clock(rest).replaceAll(",.*", "") : "");
+            return "Das Lied beginnt bei " + clock(ms) + (whole && rest < film.getAsLong() - 1000 ? ", danach bleiben nur " + clock(rest).replaceAll(",.*", "") : "");
         }
 
         private void play() {

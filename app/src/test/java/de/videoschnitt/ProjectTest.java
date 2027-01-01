@@ -127,4 +127,18 @@ public class ProjectTest {
         q.startMs = 10_100; // dahinter gibt es nichts mehr zu springen
         assertFalse(q.loops());
     }
+
+    @Test public void findetDieStelleInDerAufnahme() {
+        Project p = film();
+        Project.Clip one = p.material.get(0), two = one.copy();
+        one.startMs = 1000; one.endMs = 5000; one.speed = 2;
+        two.uri = "content://zwei"; two.name = "zwei.mp4"; two.startMs = 0; two.endMs = 3000; two.speed = 1;
+        p.material.add(two);
+        assertEquals(1000, p.spot(one, 3000));
+        assertEquals(2000 + 1500, p.spot(two, 1500));
+        assertEquals(1999, p.spot(one, 9000)); // hinter dem gewaehlten Stueck: so nah wie moeglich
+        Project.Clip gone = two.copy();
+        gone.uri = "content://weg"; gone.name = "weg.mp4";
+        assertEquals(-1, p.spot(gone, 0));
+    }
 }
