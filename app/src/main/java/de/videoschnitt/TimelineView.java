@@ -414,7 +414,7 @@ public class TimelineView extends View {
         canvas.drawRoundRect(x0, y, Math.max(x0 + 2 * dp, x1), y + h, 4 * dp, 4 * dp, paint);
         canvas.save();
         canvas.clipRect(x0, y, x1, y + h);
-        Beats beats = music ? project.music.beats : null;
+        Beats beats = music ? project.music.heard() : null;
         if (beats != null && beats.found()) {
             boolean dense = 60000 / beats.bpm * pxPerMs < 7 * dp;
             for (int i = 0; i < beats.times.length; i++) {

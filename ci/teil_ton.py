@@ -124,3 +124,16 @@ shell('am', 'force-stop', APP); shell('am', 'start', '-W', '-n', APP + '/.MainAc
 tap_tool('Theme'); time.sleep(4); check('Nach Neustart noch da', 'Mein Theme 1' in text()); photo('26-liste')
 tap('Mehr zu Mein Theme 1'); tap('Bearbeiten'); time.sleep(1); check('Bearbeiten zeigt die Auswahl', 'Schrift: Handschrift' in text() and 'Würfel' in text()); tap('Abbrechen')
 tap_tool('Theme'); time.sleep(3); tap('Mehr zu Mein Theme 1'); tap('Löschen'); time.sleep(1); tap('Löschen'); time.sleep(2); check('Theme geloescht', 'Mein Theme 1' not in text()); tap('Abbrechen')
+
+# Ein Lied von 9 Sekunden reicht fuer den Film nicht: Es muss sich im Takt wiederholen
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', 'ci/song.mp3', '-t', '9', '-c', 'copy', 'ci/kurz.mp3'], check=True)
+adb('push', 'ci/kurz.mp3', '/sdcard/Download/kurz.mp3', timeout=120); shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/kurz.mp3'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(3)
+tap('Schnitt'); time.sleep(3); clear(); tap('Musik'); time.sleep(1); tap('Anderes Lied'); tap('Eigene Datei'); choose('kurz.mp3'); check('Takt kurzes Lied', logged('Takt 120', 120)); time.sleep(4)
+clear(); tap_tool('Zum Takt schneiden'); check('Wiederholung wird angekuendigt', shows('Das Lied ist kürzer und wiederholt sich im Takt')); photo('35-laenge'); layout()
+b = [b for t, b in screen() if t == 'Filmlänge'][0]; shell('input', 'tap', str(b[2] - 45), str((b[1] + b[3]) // 2)); check('Grenze wird erklaert', shows('So lang sind deine Aufnahmen', 10)); print('  ', [t for t, b in screen() if t.startswith('Länge')]); photo('35-grenze'); layout()
+tap('Schneiden'); check('Lied springt', logged('Lied springt bei', 120)); print('  ', [l.split('videoschnitt: ')[1] for l in log() if 'Lied springt' in l or 'Musik ab' in l or 'Laengen' in l]); time.sleep(4)
+late = [int(re.search(r'Musik ab (\d+)', l)[1]) for l in log() if 'Musik ab' in l][-1] / 1000
+r = export('kurz')
+if r:
+    spots = [(t, kick(sound('kurz.mp4', late + t, 5))) for t in range(0, int(r[0] - late - 5), 3)]; whole = sound('kurz.mp4', late, r[0] - late - 3); parts = [round(float(np.abs(whole[i:i + RATE // 2]).mean())) for i in range(0, len(whole) - RATE // 2, RATE // 2)]
+    print('   Kicks neben dem Raster', spots, 'Ton je halbe Sekunde', parts, 'Laenge', r[0]); check('Wiederholung im Takt', len(spots) > 3 and all(abs(k) <= 35 for t, k in spots)); check('Wiederholung ohne Loch', r[0] > 20 and min(parts) > 0.2 * np.median(parts))

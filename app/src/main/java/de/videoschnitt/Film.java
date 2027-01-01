@@ -153,19 +153,20 @@ final class Film {
             // Der Encoder schiebt den Ton im fertigen Film etwas nach hinten; ein Lied setzt deshalb entsprechend spaeter ein
             long start = Math.max(0, Math.min(s.startMs + (export && s.beats != null && s.startMs > 0 ? ENCODER : 0), source - 200));
             if (gap > 0) b.addGap(gap * 1000);
+            long end = s.loops() && start < s.loopTo ? Math.min(source, s.loopTo) : source, again = end < source ? s.loopFrom : 0;
             while (done < length) {
-                // Ist das Original zu kurz, beginnt es wieder von vorn
-                long part = Math.min(length - done, (long) ((source - start) / s.speed));
+                // Ist das Original zu kurz, beginnt es wieder von vorn, nach einem Taktschnitt auf einer Eins
+                long part = Math.min(length - done, (long) ((end - start) / s.speed));
                 if (part < 1) break;
                 List<AudioProcessor> audio = new ArrayList<>();
-                EditedMediaItem.Builder e = new EditedMediaItem.Builder(item(uri, start, Math.min(source, start + Math.round(part * (double) s.speed)))).setRemoveVideo(true).setDurationUs(source * 1000);
+                EditedMediaItem.Builder e = new EditedMediaItem.Builder(item(uri, start, Math.min(end, start + Math.round(part * (double) s.speed)))).setRemoveVideo(true).setDurationUs(source * 1000);
                 if (s.speed != 1) {
                     if (export) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(s.speed); audio.add(sonic); } else e.setSpeed(new Speed(s.speed));
                 }
                 audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut, export ? 0 : Math.round(start / (double) s.speed), !export).until(filmMs - s.atMs, fade)));
                 b.addItem(e.setEffects(new Effects(audio, Collections.emptyList())).build());
                 done += part;
-                start = 0;
+                start = again;
             }
             ends.set(row, s.atMs + done);
         }

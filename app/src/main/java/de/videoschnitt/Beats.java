@@ -48,6 +48,29 @@ final class Beats {
     /** So viele gedachte Schlaege fuellen die Zeit vor der Musik; immer ganze Takte, damit sie auf einer Eins einsetzt. */
     int lead(long leadMs) { return leadMs <= 0 ? 0 : 4 * (int) Math.max(1, Math.round(leadMs * bpm / 240_000)); }
 
+    /**
+     * Bereich {von, bis} in Schlaegen, der sich nahtlos wiederholen laesst: ganze Takte, ohne leisen Anfang und ohne leises Ende.
+     * Er endet nach dem Schlag start; null: dahinter ist kein ganzer Takt mehr.
+     */
+    int[] loop(int start) {
+        int last = firstDownbeat + (times.length - 1 - firstDownbeat) / 4 * 4, from = firstDownbeat, to = last;
+        while (to > from && energy[to - 4] < 0.6f) to -= 4;
+        while (from < to && energy[from] < 0.6f) from += 4;
+        if (to - from < 32) { from = firstDownbeat; to = last; }
+        if (to <= start) to = last;
+        return to <= start || to - from < 4 ? null : new int[] {from, to};
+    }
+
+    /** Die Schlaege, wie sie nacheinander zu hoeren sind, wenn das Lied bei to immer wieder nach from springt; bis mindestens untilMs. */
+    Beats repeated(int from, int to, long untilMs) {
+        long once = times[to] - times[from];
+        int rounds = (int) Math.max(1, (untilMs - times[to]) / Math.max(1, once) + 1), n = to - from;
+        long[] t = Arrays.copyOf(times, to + rounds * n);
+        float[] e = Arrays.copyOf(energy, t.length);
+        for (int i = to; i < t.length; i++) { t[i] = t[i - n] + once; e[i] = e[i - n]; }
+        return new Beats(t, e, firstDownbeat, bpm);
+    }
+
     int nearest(long ms) {
         int i = Arrays.binarySearch(times, ms);
         if (i >= 0) return i;

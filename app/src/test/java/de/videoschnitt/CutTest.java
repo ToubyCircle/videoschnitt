@@ -387,4 +387,30 @@ public class CutTest {
         assertTrue(onsets > leads * 0.6);
         assertTrue(moved > films * 0.9);
     }
+
+    @Test public void kurzesLiedWiederholtSichImTakt() {
+        Beats b = song(120, 0.35, 40, 44100, 6);
+        int start = b.strongestStart(300_000);
+        int[] l = b.loop(start);
+        assertEquals(0, (l[1] - l[0]) % 4);
+        assertTrue(b.isDownbeat(l[0]) && b.isDownbeat(l[1]) && b.energy[l[0]] >= 0.6f);
+        Beats r = b.repeated(l[0], l[1], 900_000);
+        assertTrue(r.times[r.times.length - 1] >= 900_000);
+        for (int i = 1; i < r.times.length; i++) assertEquals("Schlag " + i, 500, r.times[i] - r.times[i - 1], 30);
+        for (int i = l[1]; i < r.times.length; i++) assertEquals(r.energy[l[0] + (i - l[0]) % (l[1] - l[0])], r.energy[i], 0);
+        assertNull(b.loop(b.times.length - 1));
+
+        // Eine Stunde Material, 15 Minuten Film
+        List<AutoCut.Source> src = new ArrayList<>();
+        for (int i = 0; i < 12; i++) src.add(new AutoCut.Source(0, 300_000, scenes(300, 100, 200)));
+        Beats grid = r.after(start, 10_000);
+        for (int pace : new int[] {2, 8, 32}) {
+            long began = System.nanoTime();
+            AutoCut.Result out = AutoCut.cut(grid, 0, 900_000, pace, 0, 2, src, b.lead(10_000), -1, null, null);
+            assertTrue("Laenge " + out.durationMs, out.durationMs > 800_000 && out.durationMs <= 900_000);
+            assertTrue("zu langsam", System.nanoTime() - began < 10_000_000_000L);
+            long at = 0;
+            for (AutoCut.Piece p : out.pieces) { at += p.durationMs; assertEquals(at, grid.times[grid.nearest(at)], 1); }
+        }
+    }
 }

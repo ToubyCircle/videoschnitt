@@ -3116,6 +3116,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private static String seconds(double s) { return s < 9.5 ? String.format(Locale.GERMAN, "%.1f Sekunden", s) : Math.round(s) + " Sekunden"; }
 
+    private static final long LONGEST_CUT = 900_000;
+
     private void askBeat() {
         if (project.music == null) {
             new AlertDialog.Builder(this).setTitle("Zuerst ein Lied").setMessage("Wähle die Musik aus. Die App sucht darin den Takt und legt die Schnitte darauf.")
@@ -3127,12 +3129,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Project.Clip> material = project.material;
         long total = 0;
         for (Project.Clip c : material) for (Parts.Part p : project.parts(c)) if (p.kind != Parts.BANNED) total += p.to - p.from;
-        int most = (int) Math.max(1, Math.min(300_000, Math.min(total, project.music.sourceMs)) / 5000);
+        int most = (int) Math.max(1, Math.min(LONGEST_CUT, total) / 5000);
+        long free = total;
 
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
         Runnable[] longer = {null};
         SeekBar length = slider(box, most - 1, Math.min(most, kept("takt.laenge", 12)) - 1, i -> { if (longer[0] != null) longer[0].run(); return "Länge höchstens " + clock((i + 1) * 5000L).replaceAll(",.*", ""); });
+        length.setContentDescription("Filmlänge");
+        TextView limit = label("", 13);
+        box.addView(limit);
         EditText title = new EditText(this);
         title.setHint("Titel am Anfang (freiwillig)");
         title.setSingleLine();
@@ -3162,6 +3168,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         SeekBar shortest = slider(box, 40, kept("takt.mindest", 0), i -> {
             least[0] = i / 2.0;
             paceText.setText(often.apply(pace.getProgress()));
+            if (longer[0] != null) longer[0].run();
             return "Mindestlänge je Clip: " + (i == 0 ? "aus" : seconds(i / 2.0));
         });
         shortest.setContentDescription("Mindestlänge");
@@ -3179,7 +3186,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         // Wer die Stelle selbst verschiebt, will nicht mehr die staerkste
         SongStart start = new SongStart(project.music, () -> (length.getProgress() + 1) * 5000L - wait.getAsLong(), false, () -> strong.setChecked(false));
         start.strongest(strong.isChecked());
-        longer[0] = start::tell;
+        longer[0] = () -> {
+            start.tell();
+            long film = (length.getProgress() + 1) * 5000L;
+            StringBuilder says = new StringBuilder();
+            if (length.getProgress() == length.getMax()) says.append(free < LONGEST_CUT ? "Mehr geht nicht: So lang sind deine Aufnahmen ohne die gesperrten Stellen. " : "Mehr als " + LONGEST_CUT / 60_000 + " Minuten gehen nicht. ");
+            if (film - wait.getAsLong() > beats.times[beats.times.length - 1] - start.ms()) says.append("Das Lied ist kürzer und wiederholt sich im Takt. ");
+            long clips = Math.round(film / Math.max(least[0] * 1000, (2 << pace.getProgress()) * 60_000 / beats.bpm));
+            if (clips > 300) says.append("Das werden etwa ").append(clips).append(" Clips, Vorschau und Export brauchen dann länger.");
+            limit.setText(says.toString().trim());
+            limit.setVisibility(says.length() == 0 ? View.GONE : View.VISIBLE);
+        };
+        longer[0].run();
         box.addView(start);
         strong.setOnCheckedChangeListener((v, on) -> start.strongest(on));
         CheckBox ramps = check(box, "Einzelne Teile passend zur Musik beschleunigen");
@@ -3248,9 +3266,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 @Override protected void onDraw(android.graphics.Canvas c) {
                     int n = beats.times.length;
                     float left = dp(16), wide = (getWidth() - 2 * left) / n;
-                    long from = ms(), to = from + SongStart.this.film.getAsLong();
+                    long from = ms(), to = from + SongStart.this.film.getAsLong(), over = to - beats.times[n - 1]; // was ueber das Ende reicht, beginnt wieder vorn
                     for (int i = 0; i < n; i++) {
-                        pen.setColor(getColor(beats.times[i] >= from && beats.times[i] < to ? R.color.accent : R.color.muted));
+                        pen.setColor(getColor(beats.times[i] >= from && beats.times[i] < to || beats.times[i] < over ? R.color.accent : R.color.muted));
                         float high = Math.max(dp(2), getHeight() * beats.energy[i] / full);
                         c.drawRect(left + i * wide, getHeight() - high, left + (i + 0.8f) * wide, getHeight(), pen);
                     }
@@ -3384,8 +3402,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             int start = strong ? song.strongestStart(length - lead) : song.nearest(plan.fromMs >= 0 ? plan.fromMs : music.startMs);
             plan.fromMs = -1;
             while (start < song.times.length - 1 && !song.isDownbeat(start)) start++;
+            // Ist das Lied zu kurz, springt es an einem Taktanfang zurueck
+            int[] loop = length - lead > song.times[song.times.length - 1] - song.times[start] ? song.loop(start) : null;
+            Beats heard = loop == null ? song : song.repeated(loop[0], loop[1], song.times[start] + length + 30_000);
             // Ab hier zaehlen die Schlaege ab dem Anfang des Films, vor der Musik sind es gedachte
-            Beats beats = song.after(start, lead);
+            Beats beats = heard.after(start, lead);
             int first = 0;
             List<AutoCut.Source> sources = new ArrayList<>();
             for (Project.Clip c : source) {
@@ -3403,7 +3424,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, plan.ramps ? plan.fastest : 1, sources, lead > 0 ? song.lead(lead) : -1,
                     in, in < 0 ? null : new long[] {(long) (opening.from / source.get(in).speed), (long) Math.ceil(opening.to / source.get(in).speed)}, plan.mixed ? new java.util.Random() : null);
             List<AutoCut.Piece> pieces = result.pieces;
-            if (pieces.isEmpty()) { toast("Das freie Material oder das Lied ist dafür zu kurz"); return; }
+            if (pieces.isEmpty()) { toast("Das freie Material ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
             for (AutoCut.Piece p : pieces) {
                 Project.Clip c = source.get(p.source).copy();
@@ -3420,6 +3441,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             shown.clips.addAll(made);
             music.startMs = song.times[start];
             music.atMs = lead;
+            music.loopFrom = loop == null ? 0 : song.times[loop[0]];
+            music.loopTo = loop == null ? 0 : song.times[loop[1]];
             music.durationMs = -1;
             Project.Text old = null;
             for (int i = project.texts.size() - 1; i >= 0; i--) if (project.texts.get(i).title) old = project.texts.remove(i);
@@ -3447,6 +3470,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             for (Project.Clip c : made) top = Math.max(top, c.speed);
             Log.i("videoschnitt", "Liedbeginn " + music.startMs + ", Tempo bis " + top);
             Log.i("videoschnitt", "Musik ab " + music.atMs + ", " + (plan.mixed ? "gemischt" : "der Reihe nach") + (in < 0 ? "" : ", Startszene " + opening.from));
+            if (loop != null) Log.i("videoschnitt", "Lied springt bei " + music.loopTo + " nach " + music.loopFrom);
             Log.i("videoschnitt", "Taktschnitt " + made.size());
             StringBuilder lengths = new StringBuilder();
             for (Project.Clip c : made) lengths.append(' ').append(c.durationMs());
@@ -3454,7 +3478,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             lengths.setLength(0);
             for (Project.Clip c : made) lengths.append(' ').append(c.name.replace(' ', '_')).append('@').append(c.startMs).append('-').append(c.endMs);
             Log.i("videoschnitt", "Stellen" + lengths);
-            if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Nimm ein längeres Lied.");
+            if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Stelle den Film länger ein.");
             else toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");
         });
     }

@@ -212,11 +212,31 @@ final class Project {
         /** null, solange der Takt noch nicht gesucht wurde. */
         Beats beats;
 
+        /** Reicht das Lied nicht, springt es bei loopTo nach loopFrom zurueck (Stellen im Original); loopTo 0: vom Ende an den Anfang. */
+        long loopFrom, loopTo;
+        /** Weiter reicht kein Film, den die App selbst schneidet; laengere bekommen dahinter nur keine Schlaege mehr. */
+        private static final long LONGEST = 1_200_000;
+        private Beats known, told;
+        private long toldFrom, toldTo;
+
+        boolean loops() { return loopTo > loopFrom + 1000 && startMs < loopTo && loopTo <= sourceMs; }
+
+        /** Die Schlaege in der Folge, in der sie zu hoeren sind, also mit Wiederholungen. Zeiten wie im Original, danach einfach weiter. */
+        Beats heard() {
+            if (beats == null || !beats.found() || !loops()) return beats;
+            if (known != beats || toldFrom != loopFrom || toldTo != loopTo) {
+                int a = beats.nearest(loopFrom), b = beats.nearest(loopTo);
+                told = b > a ? beats.repeated(a, b, loopTo + LONGEST) : beats;
+                known = beats; toldFrom = loopFrom; toldTo = loopTo;
+            }
+            return told;
+        }
+
         /** Setzt das Lied erst nach dem Anfang des Films auf einem Schlag ein? Dann zaehlen davor gedachte Schlaege. */
         boolean late() { return atMs > 0 && beats != null && beats.found() && Math.abs(beats.times[beats.nearest(startMs)] - startMs) < 50; }
 
         /** Raster fuer Schnitte und Uebergaenge: Schlag b liegt im Film bei times[b] - shift(). */
-        Beats grid() { return late() ? beats.after(beats.nearest(startMs), atMs) : beats; }
+        Beats grid() { return late() ? heard().after(beats.nearest(startMs), atMs) : heard(); }
 
         long shift() { return late() ? 0 : startMs - atMs; }
 
@@ -225,6 +245,7 @@ final class Project {
         JSONObject write() throws JSONException {
             JSONObject m = new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("volume", volume)
                     .put("at", atMs).put("length", durationMs).put("in", fadeIn).put("out", fadeOut).put("speed", speed);
+            if (loopTo > 0) m.put("loopFrom", loopFrom).put("loopTo", loopTo);
             if (!credit.isEmpty()) m.put("credit", credit);
             if (beats != null) {
                 JSONArray times = new JSONArray(), energy = new JSONArray();
@@ -241,6 +262,7 @@ final class Project {
             s.sourceMs = Math.max(1, m.getLong("source")); s.startMs = Math.max(0, m.getLong("start")); s.volume = within(m.getInt("volume"), 0, 100);
             s.atMs = Math.max(0, m.optLong("at")); s.durationMs = m.optLong("length", -1); s.fadeIn = m.optInt("in"); s.fadeOut = m.optInt("out", 2000);
             s.speed = pace(m.optDouble("speed", 1));
+            s.loopFrom = Math.max(0, m.optLong("loopFrom")); s.loopTo = Math.max(0, m.optLong("loopTo"));
             s.credit = m.optString("credit");
             JSONArray t = m.optJSONArray("times");
             if (t != null) {
@@ -539,7 +561,7 @@ final class Project {
         if (music == null || music.beats == null || !music.beats.found()) return new long[0];
         long end = music.atMs + music.length(durationMs()), shift = music.atMs - music.startMs;
         java.util.stream.LongStream.Builder out = java.util.stream.LongStream.builder();
-        for (long b : music.beats.times) if (b + shift >= music.atMs && b + shift < end) out.add(b + shift);
+        for (long b : music.heard().times) if (b + shift >= music.atMs && b + shift < end) out.add(b + shift);
         return out.build().toArray();
     }
 

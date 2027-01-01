@@ -110,4 +110,21 @@ public class ProjectTest {
         assertTrue(Project.natural("a", "a1") < 0);
         assertEquals(0, Project.natural("a1", "a1"));
     }
+
+    @Test public void wiederholtesLiedBehaeltDasRaster() throws Exception {
+        Project p = film();
+        Project.Sound m = p.music = new Project.Sound();
+        m.uri = "content://m"; m.name = "m"; m.sourceMs = 10_200; m.startMs = 2000; m.atMs = 4000;
+        long[] t = new long[21]; float[] e = new float[21];
+        for (int i = 0; i < 21; i++) { t[i] = i * 500; e[i] = 1; }
+        m.beats = new Beats(t, e, 0, 120);
+        assertSame(m.beats, m.heard());
+        m.loopFrom = 2000; m.loopTo = 10_000;
+        Project.Sound q = Project.read(p.write()).music;
+        assertTrue(q.loops());
+        assertEquals(60_000, q.heard().times[120]);
+        assertEquals(4000 + 58_000, q.grid().times[8 + 116]);
+        q.startMs = 10_100; // dahinter gibt es nichts mehr zu springen
+        assertFalse(q.loops());
+    }
 }
