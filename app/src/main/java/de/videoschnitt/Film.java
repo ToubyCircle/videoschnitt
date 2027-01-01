@@ -164,7 +164,7 @@ final class Film {
                 if (s.speed != 1) {
                     if (export) { SonicAudioProcessor sonic = new SonicAudioProcessor(); sonic.setSpeed(s.speed); audio.add(sonic); } else e.setSpeed(new Speed(s.speed));
                 }
-                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut, export ? 0 : Math.round(start / (double) s.speed), !export).until(filmMs - s.atMs, fade)));
+                audio.add(new GainProcessor(new Volume(s.volume, done, length, s.fadeIn, s.fadeOut, export ? 0 : Math.round(start / (double) s.speed), !export).until(filmMs - s.atMs, fade).along(s.levels)));
                 b.addItem(e.setEffects(new Effects(audio, Collections.emptyList())).build());
                 done += part;
                 start = again;
@@ -252,6 +252,9 @@ final class Film {
         private final int in, out;
         private boolean note;
         private float film, fade;
+        private double[][] levels = {};
+
+        Volume along(List<double[]> points) { levels = points.toArray(new double[0][]); return this; }
 
         /** Mit dem Bild ausklingen: Der Film endet nach film ms, gerechnet ab dem Anfang dieses Tons, und wird in den letzten fade ms leiser. */
         Volume until(long film, long fade) { this.film = film; this.fade = fade; return this; }
@@ -263,7 +266,7 @@ final class Film {
             if (in > 0) g = Math.min(g, t / Math.min(in, length / 2f));
             if (out > 0) g = Math.min(g, (length - t) / Math.min(out, length / 2f));
             if (note) { note = false; android.util.Log.i("videoschnitt", "Ton ab " + Math.round(t) + " ms, uebersprungen " + skipped + ", Pegel " + Math.round(100 * Math.max(0, Math.min(1, g)))); }
-            return gain * Math.max(0, Math.min(1, g));
+            return Math.min(0.999f, gain * (levels.length == 0 ? 1 : (float) Curve.at(levels, t) / 100)) * Math.max(0, Math.min(1, g));
         }
         @Override public long isUnityUntil(long position, int rate) { return C.TIME_UNSET; } // nie genau 1
     }

@@ -137,3 +137,32 @@ r = export('kurz')
 if r:
     spots = [(t, kick(sound('kurz.mp4', late + t, 5))) for t in range(0, int(r[0] - late - 5), 3)]; whole = sound('kurz.mp4', late, r[0] - late - 3); parts = [round(float(np.abs(whole[i:i + RATE // 2]).mean())) for i in range(0, len(whole) - RATE // 2, RATE // 2)]
     print('   Kicks neben dem Raster', spots, 'Ton je halbe Sekunde', parts, 'Laenge', r[0]); check('Wiederholung im Takt', len(spots) > 3 and all(abs(k) <= 35 for t, k in spots) and max(k for t, k in spots) - min(k for t, k in spots) <= 10); check('Wiederholung ohne Loch', r[0] > 20 and min(parts) > 0.2 * np.median(parts))
+
+# Tonspur antippen: Sie wird als Kurve gezeigt, und die Lautstaerke laesst sich darin ziehen
+tap('Gestalten'); time.sleep(3); dp = int(re.findall(r'(\d+)', shell('wm', 'density'))[-1]) / 160
+def spot(dx, dy): x1, y1, x2, y2 = timeline(); return (x1 + x2) // 2 + int(dx * dp), y1 + int(dy * dp)
+def verlauf(): found = [re.search(r'Verlauf (\d+) ein (\d+) aus (\d+):(.*)', l) for l in log()]; found = [m for m in found if m]; return (int(found[-1][1]), int(found[-1][2]), int(found[-1][3]), [tuple(int(v) for v in p.split('=')) for p in found[-1][4].split()]) if found else None
+def swipe(a, b): shell('input', 'swipe', str(a[0]), str(a[1]), str(b[0]), str(b[1]), '900'); time.sleep(4)
+for _ in range(9): pull(-900)
+for _ in range(20):
+    if where() > late + 6: break
+    pull(300)
+flat = timeline(); clear(); shell('input', 'tap', *map(str, spot(20, 90))); time.sleep(2); tall = timeline()
+check('Tonspur wird gross', tall[3] - tall[1] > flat[3] - flat[1] + 50 * dp and shows('Hier leiser')); check('Ton wird gezeichnet', logged('Tonbild ', 60)); time.sleep(2); photo('36-kurve'); layout()
+dip = where() - late; clear(); tap_tool('Hier leiser'); time.sleep(4); v = verlauf(); print('   Abgesenkt bei', dip, v); check('Absenkung', bool(v) and len(v[3]) == 4 and abs(v[3][0][0] / 1000 - dip) < 0.15 and v[3][1][1] == 30); photo('36-leiser'); layout()
+r = export('leiser')
+if r:
+    loud = [round(float(np.abs(sound('leiser.mp4', late + dip + a, 1)).mean())) for a in (-2, 1, 4)]; print('   Pegel davor, darin, danach', loud); check('Absenkung ist zu hoeren', 0.2 < loud[1] / loud[0] < 0.42 and loud[2] > 0.8 * loud[0])
+# Punkt setzen und ziehen, ganze Linie ziehen, einblenden
+tap('Gestalten'); time.sleep(3)
+if 'Hier leiser' not in text(): shell('input', 'tap', *map(str, spot(20, 90))); time.sleep(2)
+for _ in range(9): pull(-900)
+for _ in range(20):
+    if where() > late + 1.5: break
+    pull(200)
+low = 78 + 20 + (92 if tall[3] - tall[1] > flat[3] - flat[1] + 80 * dp else 60); top = 78 + 27 + 11
+clear(); shell('input', 'tap', *map(str, spot(40, low - 20))); time.sleep(4); v = verlauf(); print('   Neuer Punkt', v); check('Punkt auf der Linie', bool(v) and len(v[3]) == 5 and v[3][0][1] == 100 and shows('Punkt löschen')); photo('36-punkt')
+clear(); swipe(spot(40, top), spot(40, (top + low - 5) / 2)); v = verlauf(); print('   Gezogen', v); check('Punkt gezogen', bool(v) and len(v[3]) == 5 and 35 <= v[3][0][1] <= 65); photo('36-gezogen')
+clear(); tap('Punkt löschen'); time.sleep(4); v = verlauf(); check('Punkt geloescht', bool(v) and len(v[3]) == 4)
+clear(); swipe(spot(40, top), spot(40, top + 25)); v = verlauf(); print('   Linie', v); check('Ganze Lautstaerke gezogen', bool(v) and 20 < v[0] < 90 and len(v[3]) == 4); photo('36-linie')
+clear(); tap('Gleich laut'); time.sleep(4); v = verlauf(); check('Wieder gleich laut', bool(v) and not v[3])

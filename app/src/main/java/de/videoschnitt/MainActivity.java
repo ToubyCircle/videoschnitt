@@ -498,6 +498,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
         else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : "Markiere, was unbedingt hinein muss und was gesperrt ist. Das ist freiwillig.";
         else if (!film) text = "Wie möchtest du schneiden?";
+        else if (picked instanceof Project.Sound) text = "Ziehe die gelbe Linie für die ganze Lautstärke. Tippe darauf für einen Punkt und ziehe ihn. Die weissen Ecken blenden ein und aus.";
         else if (picked != null) text = "Halte und ziehe den Balken, um ihn zu verschieben, oder kürze ihn an den Griffen.";
         else if (step == CUT) text = selected >= 0 ? "Kürze den Clip an den Griffen. Geteilt wird an der weissen Linie." : "Tippe einen Clip an, um ihn zu bearbeiten.";
         else if (step == STYLE) text = selected >= 0 ? "Gestalte diesen Clip." : "Wähle ein Theme, ergänze Text und Ton oder tippe einen Clip an.";
@@ -642,7 +643,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool("Löschen", R.drawable.i_trash, () -> { project.texts.remove(t); picked = null; changed(); });
         } else if (picked != null) {
             Project.Sound s = (Project.Sound) picked;
+            int point = timeline.point();
+            if (point >= 0) tool("Punkt löschen", R.drawable.i_clear, () -> { if (point < s.levels.size()) s.levels.remove(point); timeline.forgetPoint(); onMoved(); });
             tool("Bearbeiten", R.drawable.i_edit, this::openSound);
+            tool("Hier leiser", R.drawable.i_sound, () -> duck(s));
+            if (!s.levels.isEmpty()) tool("Gleich laut", R.drawable.i_undo, () -> { s.levels.clear(); timeline.forgetPoint(); onMoved(); });
             if (s == project.music) tool("Anderes Lied", R.drawable.i_music, this::chooseMusic); else tool("Teilen", R.drawable.i_split, this::splitSound);
             tool("Löschen", R.drawable.i_trash, () -> { if (s == project.music) project.music = null; else project.sounds.remove(s); picked = null; changed(); });
         } else if (step == CUT) {
@@ -1071,7 +1076,28 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     @Override public void onPick(Object item) { if (step == EXPORT || aiming) return; picked = item; selected = -1; refresh(); }
 
-    @Override public void onMoved() { pause(); changed(); }
+    @Override public void onMoved() {
+        pause();
+        changed();
+        if (picked instanceof Project.Sound) shape((Project.Sound) picked);
+    }
+
+    @Override public void onPointed() { refresh(); }
+
+    private void shape(Project.Sound s) {
+        StringBuilder points = new StringBuilder();
+        for (double[] p : s.levels) points.append(' ').append(Math.round(p[0])).append('=').append(Math.round(p[1]));
+        Log.i("videoschnitt", "Verlauf " + s.volume + " ein " + s.fadeIn + " aus " + s.fadeOut + ":" + points);
+    }
+
+    /** Senkt den gewaehlten Ton ab der weissen Linie fuer einen Moment ab, etwa damit man das Original hoert. */
+    private void duck(Project.Sound s) {
+        long length = s.durationMs < 0 ? s.length(shown.durationMs()) : s.durationMs;
+        if (position < s.atMs || position > s.atMs + length - 200) { toast("Schiebe die weisse Linie an die Stelle, an der es leiser werden soll"); return; }
+        Curve.duck(s.levels, position - s.atMs, length);
+        timeline.forgetPoint();
+        onMoved();
+    }
 
     @Override public void onTrimmed(long ms) { pause(); position = ms; changed(); }
 
@@ -2089,6 +2115,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         b.startMs = a.startMs + Math.round(inside * (double) a.speed);
         b.durationMs = a.durationMs - inside;
         b.fadeIn = 0;
+        b.levels = Curve.shifted(a.levels, -inside);
         a.durationMs = inside;
         a.fadeOut = 0;
         project.sounds.add(b);

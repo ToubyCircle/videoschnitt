@@ -32,6 +32,8 @@ public class TimelineView extends View {
         void onTrimmed(long positionMs);
         /** Text oder Ton wurde verschoben oder gekuerzt. */
         void onMoved();
+        /** Ein Punkt der Lautstaerke wurde angetippt. */
+        void onPointed();
     }
 
     /** Ein Balken unter dem Video. */
@@ -41,7 +43,7 @@ public class TimelineView extends View {
         Bar(Object item, int row) { this.item = item; this.row = row; }
     }
 
-    private static final int START = 1, END = 2, BODY = 3;
+    private static final int START = 1, END = 2, BODY = 3, POINT = 4, LINE = 5, FADE_IN = 6, FADE_OUT = 7;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float dp;
@@ -69,6 +71,12 @@ public class TimelineView extends View {
     private float gripX;
     private long gripStart, gripEnd, gripAt;
     private double gripPosition;
+    /** Gewaehlter Punkt auf der Lautstaerke des gewaehlten Tons, -1: keiner. */
+    private int point = -1;
+    /** Zeile des gewaehlten Tons; sie ist hoeher und zeigt ihn als Kurve. */
+    private int open = Integer.MAX_VALUE;
+    private float gripY;
+    private boolean byLine, dragged;
 
     public TimelineView(Context c) {
         super(c);
@@ -85,6 +93,10 @@ public class TimelineView extends View {
         gestures = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { scroller.forceFinished(true); return true; }
             @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                if (byLine && a != null) {
+                    byLine = false;
+                    if (Math.abs(b.getY() - a.getY()) > Math.abs(b.getX() - a.getX()) && !pinch.isInProgress()) { grip = LINE; gripY = a.getY(); gripStart = ((Project.Sound) picked).volume; return true; }
+                }
                 if (!pinch.isInProgress()) move(position + dx / pxPerMs);
                 return true;
             }
@@ -106,12 +118,21 @@ public class TimelineView extends View {
                     listener.onSelect(hit == selected ? -1 : hit);
                     return true;
                 }
+                if (inWave(e)) {
+                    Project.Sound s = (Project.Sound) picked;
+                    if (ms <= from(s) || ms >= to(s)) return true;
+                    int before = s.levels.size();
+                    point = Curve.add(s.levels, ms - s.atMs);
+                    if (s.levels.size() != before) listener.onMoved(); else listener.onPointed();
+                    return true;
+                }
                 Object hit = null;
                 for (Bar b : bars) if (e.getY() >= rowTop(b.row) - 2 * dp && e.getY() < rowTop(b.row) + 26 * dp && ms >= from(b.item) - 6 * dp / pxPerMs && ms <= to(b.item) + 6 * dp / pxPerMs) hit = b.item;
                 listener.onPick(hit == picked ? null : hit);
                 return true;
             }
         });
+        gestures.setIsLongpressEnabled(false); // auch nach langem Halten laesst sich noch ziehen
         setContentDescription("Zeitleiste");
     }
 
@@ -127,13 +148,19 @@ public class TimelineView extends View {
     void show(Project p, int selected, Object picked, long markFrom, boolean raw) {
         project = p;
         this.raw = raw;
+        if (picked != this.picked) point = -1;
         this.selected = selected;
         this.picked = picked;
         this.markFrom = markFrom;
         position = Math.max(0, Math.min(p.durationMs(), position));
-        int before = rows;
+        int before = rows, was = open;
         arrange();
-        if (rows != before) requestLayout();
+        open = Integer.MAX_VALUE;
+        if (!raw && picked instanceof Project.Sound) {
+            for (Bar b : bars) if (b.item == picked) open = b.row;
+            if (point >= ((Project.Sound) picked).levels.size()) point = -1;
+        }
+        if (rows != before || open != was) requestLayout();
         invalidate();
     }
 
@@ -211,10 +238,20 @@ public class TimelineView extends View {
 
     private float top() { return 14 * dp; }
     private float bottom() { return top() + 58 * dp; }
-    private float rowTop(int row) { return bottom() + (6 + 28 * row) * dp; }
+    private float rowTop(int row) { return bottom() + (6 + 28 * row) * dp + (row > open ? extra() : 0); }
+    /** So viel hoeher ist die Zeile des gewaehlten Tons. */
+    private float extra() { return (getResources().getConfiguration().screenHeightDp < 600 ? 60 : 92) * dp; }
+    private float waveTop() { return rowTop(open) + 27 * dp; }
+    private float waveBottom() { return rowTop(open) + 20 * dp + extra(); }
+    private float level(double loud) { return (float) (waveBottom() - 5 * dp - loud * (waveBottom() - waveTop() - 16 * dp)); }
+    private double loudAt(float y) { return (waveBottom() - 5 * dp - y) / (waveBottom() - waveTop() - 16 * dp); }
+    private boolean inWave(MotionEvent e) { return open < Integer.MAX_VALUE && picked instanceof Project.Sound && e.getY() >= waveTop() && e.getY() < waveBottom() + 4 * dp; }
+    /** Gewaehlter Punkt der Lautstaerke oder -1. */
+    int point() { return point; }
+    void forgetPoint() { point = -1; }
     private float x(double ms) { return (float) (getWidth() / 2f + (ms - position) * pxPerMs); }
 
-    @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), (int) (bottom() + (12 + 28 * (raw ? 0 : Math.max(1, rows))) * dp)); }
+    @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), (int) (bottom() + (12 + 28 * (raw ? 0 : Math.max(1, rows))) * dp + (open < Integer.MAX_VALUE ? extra() : 0))); }
 
     private int gripAt(MotionEvent e, float a, float b, boolean body) {
         // Die Griffe liegen aussen, damit sie auch kurze Stuecke nicht verdecken
@@ -227,7 +264,9 @@ public class TimelineView extends View {
         if (project.clips.isEmpty()) return false;
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN && markFrom < 0) {
             grip = 0;
-            if (picked instanceof Project.Mark) {
+            byLine = false;
+            if (inWave(e)) gripWave(e);
+            else if (picked instanceof Project.Mark) {
                 long[] at = film((Project.Mark) picked);
                 if (at != null && e.getY() > top() - 8 * dp && e.getY() < bottom() + 3 * dp) grip = gripAt(e, x(at[0]), x(at[1]), false);
                 gripStart = ((Project.Mark) picked).from; gripEnd = ((Project.Mark) picked).to;
@@ -251,7 +290,7 @@ public class TimelineView extends View {
         }
         if (grip != 0) {
             boolean up = e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL;
-            if (picked instanceof Project.Mark) dragMark(e, up); else if (selected >= 0) dragClip(e, up); else dragItem(e, up);
+            if (grip >= POINT) dragWave(e, up); else if (picked instanceof Project.Mark) dragMark(e, up); else if (selected >= 0) dragClip(e, up); else dragItem(e, up);
             invalidate();
             return true;
         }
@@ -313,6 +352,7 @@ public class TimelineView extends View {
         }
         if (!up) return;
         boolean changed = from(picked) != gripAt || to(picked) != gripEnd;
+        if (grip == START && s != null) s.levels = Curve.shifted(s.levels, gripAt - s.atMs); // der Verlauf bleibt an seiner Stelle im Lied
         grip = 0;
         if (changed) listener.onMoved();
     }
@@ -378,7 +418,10 @@ public class TimelineView extends View {
         }
         if (selected >= 0 && selected < project.clips.size() && markFrom < 0) grips(canvas, x(project.startOf(selected)), x(project.startOf(selected + 1)), t, b);
         if (picked instanceof Project.Mark && film((Project.Mark) picked) != null) { long[] m = film((Project.Mark) picked); grips(canvas, x(m[0]), x(m[1]), t, b); }
-        if (picked != null) for (Bar bar : bars) if (bar.item == picked) grips(canvas, x(from(picked)), x(to(picked)), rowTop(bar.row), rowTop(bar.row) + 24 * dp);
+        if (picked != null) for (Bar bar : bars) if (bar.item == picked) {
+            if (bar.row == open) drawWave(canvas, (Project.Sound) picked);
+            grips(canvas, x(from(picked)), x(to(picked)), rowTop(bar.row), rowTop(bar.row) + 24 * dp);
+        }
         paint.setColor(0xFFFFFFFF);
         canvas.drawRect(getWidth() / 2f - dp, 4 * dp, getWidth() / 2f + dp, getHeight() - 4 * dp, paint);
     }
@@ -431,6 +474,100 @@ public class TimelineView extends View {
             canvas.drawText(name, Math.max(x0, 0) + 8 * dp, y + 16 * dp, paint);
         }
         canvas.restore();
+    }
+
+    /** Was liegt unter dem Finger: ein Griff zum Blenden, ein Punkt oder die Linie? */
+    private void gripWave(MotionEvent e) {
+        Project.Sound s = (Project.Sound) picked;
+        float a = x(from(s)), z = x(to(s)), x = e.getX(), y = e.getY();
+        long length = to(s) - from(s);
+        getParent().requestDisallowInterceptTouchEvent(true);
+        double near = 24 * dp;
+        int hit = -1;
+        for (int i = 0; i < s.levels.size(); i++) {
+            double[] p = s.levels.get(i);
+            if (p[0] < 0 || p[0] > length) continue;
+            double d = Math.hypot(x(s.atMs + p[0]) - x, level(Math.min(1, s.volume * p[1] / 10_000)) - y);
+            if (d < near) { near = d; hit = i; }
+        }
+        if (hit >= 0) { grip = POINT; point = hit; }
+        else if (y < waveTop() + 20 * dp && Math.abs(x - (a + Math.min(s.fadeIn, length / 2) * pxPerMs)) < 18 * dp) { grip = FADE_IN; gripStart = Math.min(s.fadeIn, length / 2); }
+        else if (y < waveTop() + 20 * dp && Math.abs(x - (z - Math.min(s.fadeOut, length / 2) * pxPerMs)) < 18 * dp) { grip = FADE_OUT; gripStart = Math.min(s.fadeOut, length / 2); }
+        else byLine = Math.abs(y - level(Math.min(1, s.volume * Curve.at(s.levels, position + (x - getWidth() / 2f) / pxPerMs - s.atMs) / 10_000))) < 22 * dp;
+        gripX = x;
+        gripY = y;
+        dragged = false;
+    }
+
+    private void dragWave(MotionEvent e, boolean up) {
+        Project.Sound s = (Project.Sound) picked;
+        long length = to(s) - from(s);
+        dragged |= Math.hypot(e.getX() - gripX, e.getY() - gripY) > 6 * dp;
+        if (dragged) {
+            double d = (e.getX() - gripX) / pxPerMs;
+            if (grip == POINT && point < s.levels.size()) {
+                if (s.volume == 0) { s.volume = 100; for (double[] p : s.levels) p[1] = 0; }
+                Curve.move(s.levels, point, position + (e.getX() - getWidth() / 2f) / pxPerMs - s.atMs, loudAt(e.getY()) * 10_000 / s.volume, length, 10_000.0 / s.volume);
+            } else if (grip == LINE) s.volume = (int) Math.max(0, Math.min(100, Math.round(gripStart + 100 * (loudAt(e.getY()) - loudAt(gripY)))));
+            else if (grip == FADE_IN) s.fadeIn = (int) Math.max(0, Math.min(Math.min(5000, length / 2), Math.round((gripStart + d) / 100) * 100));
+            else if (grip == FADE_OUT) s.fadeOut = (int) Math.max(0, Math.min(Math.min(5000, length / 2), Math.round((gripStart - d) / 100) * 100));
+        }
+        if (!up) return;
+        grip = 0;
+        if (dragged) listener.onMoved(); else listener.onPointed();
+    }
+
+    /** Der gewaehlte Ton als Kurve: hell, was zu hoeren ist, dunkel das Original. */
+    private void drawWave(Canvas canvas, Project.Sound s) {
+        float a = x(from(s)), z = x(to(s)), t = waveTop(), b = waveBottom(), left = Math.max(0, a), right = Math.min(getWidth(), z);
+        if (right <= left) return;
+        double length = to(s) - from(s);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(getContext().getColor(R.color.panel));
+        canvas.drawRoundRect(a, t, z, b, 4 * dp, 4 * dp, paint);
+        byte[] wave = Wave.get(getContext(), s.uri, this::invalidate);
+        int tone = getContext().getColor(s == project.music ? R.color.music : R.color.sound);
+        float middle = (t + b) / 2, half = (b - t) / 2 - 3 * dp, step = 2 * dp;
+        if (wave != null && wave.length > 0) {
+            // Auf dem Raster des Tons, damit die Balken beim Schieben nicht flimmern
+            for (float x = a + (float) Math.floor((left - a) / step) * step; x < right; x += step) {
+                double at = (x - a) / pxPerMs;
+                if (at < 0 || at >= length) continue;
+                int from = (int) (s.original(at) / Wave.STEP), n = (int) Math.max(1, step / pxPerMs * s.speed / Wave.STEP), top = 0;
+                for (int i = from; i < Math.min(wave.length, from + n); i++) top = Math.max(top, wave[i] & 255);
+                float full = Math.max(dp / 2, half * top / 255), now = full * (float) s.loud(at, length);
+                paint.setColor(tone & 0x00FFFFFF | 0x80000000);
+                canvas.drawRect(x, middle - full, x + 1.4f * dp, middle + full, paint);
+                paint.setColor(0xFFC9D6E8);
+                if (now > 0.3f) canvas.drawRect(x, middle - now, x + 1.4f * dp, middle + now, paint);
+            }
+        } else label(canvas, wave == null ? "Ton wird gelesen …" : "Dieser Ton lässt sich nicht darstellen", left + 4 * dp, b - 4 * dp);
+        int accent = getContext().getColor(R.color.accent);
+        paint.setColor(accent);
+        paint.setStrokeWidth(2 * dp);
+        float before = 0;
+        for (float x = left; x <= right; x += step) {
+            float y = level(s.loud(Math.max(0, Math.min(length, (x - a) / pxPerMs)), length));
+            if (x > left) canvas.drawLine(x - step, before, x, y, paint);
+            before = y;
+        }
+        for (boolean in : new boolean[] {true, false}) {
+            float x = in ? a + (float) (Math.min(s.fadeIn, length / 2) * pxPerMs) : z - (float) (Math.min(s.fadeOut, length / 2) * pxPerMs);
+            paint.setColor(grip == (in ? FADE_IN : FADE_OUT) ? accent : 0xFFFFFFFF);
+            canvas.drawRect(x - 5 * dp, t, x + 5 * dp, t + 10 * dp, paint);
+            if (grip == (in ? FADE_IN : FADE_OUT)) label(canvas, String.format(java.util.Locale.GERMAN, "%.1f s", (in ? s.fadeIn : s.fadeOut) / 1000f), Math.max(0, Math.min(getWidth() - 50 * dp, x + 8 * dp)), t + 18 * dp);
+        }
+        for (int i = 0; i < s.levels.size(); i++) {
+            double[] p = s.levels.get(i);
+            if (p[0] < 0 || p[0] > length) continue;
+            float x = x(s.atMs + p[0]), y = level(Math.min(1, s.volume * p[1] / 10_000));
+            paint.setColor(0xFF000000);
+            canvas.drawCircle(x, y, 8 * dp, paint);
+            paint.setColor(i == point ? 0xFFFFFFFF : accent);
+            canvas.drawCircle(x, y, 6 * dp, paint);
+            if (i == point) label(canvas, Math.round(s.volume * p[1] / 100) + " %", Math.max(0, Math.min(getWidth() - 50 * dp, x + 10 * dp)), Math.max(t + 17 * dp, y));
+        }
+        if (grip == LINE) label(canvas, "Lautstärke " + s.volume + " %", left + 4 * dp, b - 4 * dp);
     }
 
     private void drawThumbs(Canvas canvas, Project.Clip c, float x0, float x1, float t, float b) {

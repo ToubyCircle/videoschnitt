@@ -141,7 +141,7 @@ if done: tap_start(done[0])
 check('Zwei Videos aus der Galerie', shows('Format des Films', 60)); tap('Übernehmen'); check('Beide Videos da', logged('Aufnahmen gelesen: 2', 20) and shows('Video dazu')); photo('35-beide')
 inserted = [l.split('eingefuegt ')[1].split() for l in log() if 'Nach Zeit eingefuegt' in l]; print('   Laengen der Reihe nach', inserted); check('Nach Aufnahmezeit eingefuegt', bool(inserted) and len(inserted[-1]) == 2 and int(inserted[-1][0]) < 11000 < int(inserted[-1][1]))
 def row(): return [l.split('Reihenfolge ')[1].split() for l in log() if ': Reihenfolge ' in l][-1:]
-clear(); tap_tool('Reihenfolge'); time.sleep(3); photo('35-ordnen'); layout(); tap([t for t, b in screen() if t.endswith(' nach unten')][0]); tap('Übernehmen'); time.sleep(3); turned = row()
+clear(); tap_tool('Reihenfolge'); time.sleep(3); photo('35-ordnen'); layout(); tap([t for t, b in screen() if t.endswith(' nach unten')][0].split(' / ')[-1]); tap('Übernehmen'); time.sleep(3); turned = row()
 clear(); tap_tool('Reihenfolge'); time.sleep(3); tap('Nach Aufnahmezeit'); time.sleep(3); tap('Übernehmen'); time.sleep(3); again = row(); print('   Vertauscht', turned, 'geordnet', again); check('Nach Aufnahmezeit geordnet', bool(turned) and bool(again) and again[0] == turned[0][::-1])
 # Das offene Projekt loeschen: Das andere oeffnet sich an seiner eigenen Stelle, und seine Aufnahmen sind noch da
 time.sleep(3); clear(); doomed = [t for t, b in screen() if t.endswith('▾')][0]; tap(doomed); time.sleep(1); tap('Mehr zu ' + doomed.replace(' ▾', '')); tap('Löschen'); time.sleep(1); photo('35-loeschen'); tap('Projekt löschen')

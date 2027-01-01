@@ -209,6 +209,8 @@ final class Project {
         long atMs, durationMs = -1;
         int volume = 100, fadeIn, fadeOut = 2000;
         float speed = 1;
+        /** Verlauf der Lautstaerke, siehe Curve; leer: gleichbleibend. Gilt zusaetzlich zu volume. */
+        List<double[]> levels = new ArrayList<>();
         /** null, solange der Takt noch nicht gesucht wurde. */
         Beats beats;
 
@@ -240,6 +242,20 @@ final class Project {
 
         long shift() { return late() ? 0 : startMs - atMs; }
 
+        /** Stelle im Original, die t ms nach dem Beginn im Film zu hoeren ist; zu kurze Lieder wiederholen sich wie in Film. */
+        long original(double t) {
+            long end = loops() ? loopTo : sourceMs, again = loops() ? loopFrom : 0, at = startMs + (long) (t * speed);
+            return at < end ? at : again + (at - end) % Math.max(1, end - again);
+        }
+
+        /** Lautstaerke von 0 bis 1 zu dieser Zeit ab dem Beginn im Film, samt Ein- und Ausblenden. */
+        double loud(double t, double length) {
+            double g = 1;
+            if (fadeIn > 0) g = Math.min(g, t / Math.min(fadeIn, length / 2));
+            if (fadeOut > 0) g = Math.min(g, (length - t) / Math.min(fadeOut, length / 2));
+            return Math.min(1, volume / 100.0 * Curve.at(levels, t) / 100) * Math.max(0, Math.min(1, g));
+        }
+
         long length(long film) { return Math.max(0, durationMs < 0 ? film - atMs : Math.min(durationMs, film - atMs)); }
 
         JSONObject write() throws JSONException {
@@ -247,6 +263,7 @@ final class Project {
                     .put("at", atMs).put("length", durationMs).put("in", fadeIn).put("out", fadeOut).put("speed", speed);
             if (loopTo > 0) m.put("loopFrom", loopFrom).put("loopTo", loopTo).put("loopMs", loopMs);
             if (!credit.isEmpty()) m.put("credit", credit);
+            if (!levels.isEmpty()) { JSONArray l = new JSONArray(); for (double[] p : levels) l.put(Math.round(p[0])).put(Math.round(p[1] * 10) / 10.0); m.put("levels", l); }
             if (beats != null) {
                 JSONArray times = new JSONArray(), energy = new JSONArray();
                 for (long t : beats.times) times.put(t);
@@ -264,6 +281,9 @@ final class Project {
             s.speed = pace(m.optDouble("speed", 1));
             s.loopFrom = Math.max(0, m.optLong("loopFrom")); s.loopTo = Math.max(0, m.optLong("loopTo")); s.loopMs = Math.max(0, Math.min(86_400_000, m.optLong("loopMs", s.loopMs)));
             s.credit = m.optString("credit");
+            JSONArray l = m.optJSONArray("levels");
+            for (int i = 0; l != null && i + 1 < l.length(); i += 2) s.levels.add(new double[] {l.getDouble(i), Math.max(0, Math.min(10_000, l.getDouble(i + 1)))});
+            s.levels.sort((a, b) -> Double.compare(a[0], b[0]));
             JSONArray t = m.optJSONArray("times");
             if (t != null) {
                 long[] times = new long[t.length()];

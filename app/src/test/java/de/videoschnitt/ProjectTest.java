@@ -141,4 +141,20 @@ public class ProjectTest {
         gone.uri = "content://weg"; gone.name = "weg.mp4";
         assertEquals(-1, p.spot(gone, 0));
     }
+
+    @Test public void verlaufDerLautstaerke() throws Exception {
+        Project p = film();
+        Project.Sound m = p.music = new Project.Sound();
+        m.uri = "content://m"; m.name = "m"; m.sourceMs = 10_000; m.startMs = 9000; m.volume = 50; m.fadeOut = 1000;
+        m.levels.add(new double[] {1000, 100}); m.levels.add(new double[] {2000, 20});
+        m = Project.read(p.write()).music;
+        assertEquals(2, m.levels.size());
+        assertEquals(0.5, m.loud(0, 8000), 1e-9);
+        assertEquals(0.3, m.loud(1500, 8000), 1e-9);
+        assertEquals(0.05, m.loud(7500, 8000), 1e-9);
+        assertEquals(9500, m.original(500));
+        assertEquals(500, m.original(1500)); // von vorn
+        m.loopFrom = 2000; m.loopTo = 9500;
+        assertEquals(2500, m.original(1000));
+    }
 }
