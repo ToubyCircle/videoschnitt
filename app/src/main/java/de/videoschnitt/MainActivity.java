@@ -2534,7 +2534,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             more.setContentDescription("Mehr zu " + e.name);
             more.setOnClickListener(v -> {
                 android.widget.PopupMenu m = new android.widget.PopupMenu(this, more);
-                m.getMenu().add("Umbenennen").setOnMenuItemClickListener(i -> { d.dismiss(); askName("Projekt umbenennen", e.name, n -> { Projects.rename(this, e.id, n); refresh(); }); return true; });
+                m.getMenu().add("Umbenennen").setOnMenuItemClickListener(i -> { d.dismiss(); askProject("Projekt umbenennen", e.name, e.id, (n, old) -> { Projects.rename(this, e.id, n); replace(e.id, old); }); return true; });
                 m.getMenu().add("Duplizieren").setOnMenuItemClickListener(i -> { d.dismiss(); switchTo(Projects.copy(this, e.id)); return true; });
                 m.getMenu().add("Als Datei speichern").setOnMenuItemClickListener(i -> { d.dismiss(); askFile(e.id); return true; });
                 m.getMenu().add("Löschen").setOnMenuItemClickListener(i -> { d.dismiss(); askDelete(e); return true; });
@@ -2643,10 +2643,49 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private void openFile(Uri from) {
         String[] id = {null};
-        work("Projektdatei wird geöffnet", (percent, stop) -> id[0] = ProjectFile.load(this, from, percent, stop::get), () -> { switchTo(id[0]); toast("„" + Projects.name(this, id[0]) + "“ ist geöffnet"); });
+        work("Projektdatei wird geöffnet", (percent, stop) -> id[0] = ProjectFile.load(this, from, percent, stop::get), () -> {
+            switchTo(id[0]);
+            String wish = Projects.wished;
+            if (Projects.named(this, wish, id[0]) == null) { toast("„" + Projects.name(this, id[0]) + "“ ist geöffnet"); return; }
+            // Der Name war vergeben: vorerst mit Nummer, der Nutzer entscheidet
+            settleName(wish, id[0], (n, old) -> { Projects.rename(this, id[0], n); replace(id[0], old); });
+        });
     }
 
-    private void newProject() { askName("Neues Projekt", Projects.suggestion(), n -> switchTo(Projects.create(this, n))); }
+    private void newProject() {
+        askProject("Neues Projekt", Projects.free(this, Projects.suggestion(), null), null, (n, old) -> {
+            String id = Projects.create(this, n);
+            switchTo(id);
+            replace(id, old);
+        });
+    }
+
+    private interface Named { void take(String name, String replaced); }
+
+    /** Fragt nach einem Projektnamen; replaced ist die Nummer des Projekts, das ueberschrieben werden soll, oder null. */
+    private void askProject(String title, String proposal, String self, Named done) {
+        askName(title, proposal, n -> {
+            if (Projects.named(this, n, self) == null) done.take(n, null); else settleName(n, self, done);
+        });
+    }
+
+    private void settleName(String name, String self, Named done) {
+        Projects.Entry old = Projects.named(this, name, self);
+        if (old == null) { done.take(name, null); return; }
+        Log.i("videoschnitt", "Projektname vergeben: " + name);
+        new AlertDialog.Builder(this).setTitle("„" + old.name + "“ gibt es schon").setMessage("Möchtest du das vorhandene Projekt überschreiben oder einen anderen Namen wählen?\n\nBeim Überschreiben wird das vorhandene Projekt mit allen Versionen gelöscht. Deine Videos und fertigen Filme bleiben erhalten.")
+                .setNegativeButton("Abbrechen", null).setNeutralButton("Überschreiben", (d, w) -> done.take(name, old.id))
+                .setPositiveButton("Name ändern", (d, w) -> askProject("Anderer Name", Projects.free(this, name, self), self, done)).show();
+    }
+
+    /** Loescht das ueberschriebene Projekt; ist es gerade offen, oeffnet sich vorher das neue. */
+    private void replace(String id, String old) {
+        if (old != null) {
+            if (old.equals(Projects.current(this))) switchTo(id);
+            Projects.delete(this, old);
+        }
+        refresh();
+    }
 
     private void askName(String title, String old, java.util.function.Consumer<String> done) {
         LinearLayout box = column();

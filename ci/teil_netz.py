@@ -82,4 +82,9 @@ tap('Schnitt'); time.sleep(2); tap('Soundsammlung'); tap('Echte Naturgeräusche 
 got = [re.search(r'Naturaufnahmen (\d+) von (\d+)', l) for l in log()]; got = [(int(m[1]), int(m[2])) for m in got if m]; print('   Natur', got, [l.split('videoschnitt: ')[1][:200] for l in log() if 'Naturaufnahme ' in l])
 check('Naturaufnahmen geladen', bool(got) and got[0][0] >= got[0][1] - 3); time.sleep(3); photo('34-geladen'); layout(); tap('Geräusche'); time.sleep(1); print('  ', [t for t, b in screen()][:30])
 clear(); tap_start('Bach im Wald'); check('Naturaufnahme zu hoeren', logged('Vorhoeren laeuft', 30)); tap('Schliessen')
+# Ein vorhandenes Projekt ueberschreiben, auch wenn es gerade offen ist
+for again in (False, True):
+    tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'Weg']; time.sleep(1); tap('Übernehmen'); time.sleep(2)
+    if again: check('Name vergeben', shows('„Weg“ gibt es schon')); tap('Überschreiben'); time.sleep(2)
+check('Neues Projekt offen', shows('Weg ▾') and shows('Videos auswählen')); tap('Weg ▾'); time.sleep(1); layout(); print('  ', [t for t, b in screen() if 'Mehr zu' in t]); check('Nur noch eines', sum('Mehr zu Weg' in t for t, b in screen()) == 1); tap('Mehr zu Weg'); tap('Löschen'); time.sleep(1); tap('Projekt löschen'); time.sleep(3)
 shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('settings', 'put', 'system', 'user_rotation', '1'); time.sleep(5); photo('13-quer'); layout()

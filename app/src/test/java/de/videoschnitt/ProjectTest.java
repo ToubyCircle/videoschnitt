@@ -157,4 +157,14 @@ public class ProjectTest {
         m.loopFrom = 2000; m.loopTo = 9500;
         assertEquals(2500, m.original(1000));
     }
+
+    @Test public void freierNameMitNummer() {
+        java.util.List<String> have = java.util.Arrays.asList("Bach", "Meer", "meer (2)", "Berg (7)");
+        assertEquals("Wald", Projects.free("Wald", have));
+        assertEquals("Bach (2)", Projects.free("Bach", have));
+        assertEquals("bach (2)", Projects.free("bach", have));
+        assertEquals("Meer (3)", Projects.free("Meer", have));
+        assertEquals("Meer (3)", Projects.free("Meer (2)", have));
+        assertEquals("Berg (8)", Projects.free("Berg (7)", have));
+    }
 }

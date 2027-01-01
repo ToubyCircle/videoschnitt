@@ -132,7 +132,7 @@ tap_start('Test'); tap('Versionen'); tap_start('Version 1'); check('Version 1 au
 pull(500); time.sleep(1); place = where(); print('   Stelle', place)
 for n, (src, day) in {'spaet': ('flug-zwei', '02'), 'frueh': ('wackel', '01')}.items(): # die Galerie zeigt das spaetere zuerst
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'ci/{src}.mp4', '-c', 'copy', '-metadata', f'creation_time=2030-01-{day}T10:00:00Z', f'ci/{n}.mp4'], check=True); adb('push', f'ci/{n}.mp4', f'/sdcard/Download/{n}.mp4', timeout=120)
-tap_start('Test'); tap('Neues Projekt'); tap('Übernehmen'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(4)
+tap_start('Test'); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'test']; time.sleep(1); tap('Übernehmen'); check('Name schon vergeben', shows('„Test“ gibt es schon')); photo('35-vergeben'); layout(); tap('Name ändern'); check('Vorschlag mit Nummer', shows('(2)')); tap('Übernehmen'); check('Projekt mit Nummer', shows('(2) ▾')); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(4)
 tap('Videos auswählen'); photo('35-wege'); layout(); tap('Galerie'); time.sleep(8); photo('35-galerie'); layout()
 found = [b for t, b in screen() if re.search(r'(?i)video|media', t) and 150 < b[2] - b[0] < 700 and b[3] - b[1] > 150][:2]; print('   Kacheln', found)
 for b in found: shell('input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); time.sleep(2)

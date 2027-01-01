@@ -55,6 +55,30 @@ final class Projects {
 
     static String suggestion() { return "Film vom " + new SimpleDateFormat("d. MMMM", Locale.GERMAN).format(new Date()); }
 
+    /** Ein anderes Projekt mit diesem Namen oder null; Gross- und Kleinschreibung zaehlt nicht. */
+    static Entry named(Context c, String name, String except) {
+        for (Entry e : list(c)) if (!e.id.equals(except) && e.name.trim().equalsIgnoreCase(name.trim())) return e;
+        return null;
+    }
+
+    /** Der Name selbst, wenn er frei ist, sonst mit der naechsten freien Nummer: Name (2), Name (3) und so weiter. */
+    static String free(Context c, String name, String except) {
+        List<String> have = new ArrayList<>();
+        for (Entry e : list(c)) if (!e.id.equals(except)) have.add(e.name);
+        return free(name, have);
+    }
+
+    static String free(String name, List<String> have) {
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (String h : have) taken.add(h.trim().toLowerCase(Locale.ROOT));
+        if (!taken.contains(name.trim().toLowerCase(Locale.ROOT))) return name;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(.*\\S) \\((\\d{1,6})\\)").matcher(name.trim());
+        String base = m.matches() ? m.group(1) : name.trim();
+        int n = m.matches() ? Math.max(2, Integer.parseInt(m.group(2)) + 1) : 2;
+        while (taken.contains((base + " (" + n + ")").toLowerCase(Locale.ROOT))) n++;
+        return base + " (" + n + ")";
+    }
+
     static void open(Context c, String id) { prefs(c).edit().putString("current", id).apply(); }
 
     static String create(Context c, String name) {
@@ -156,13 +180,13 @@ final class Projects {
         catch (org.json.JSONException e) { Log.w("videoschnitt", "Version", e); }
     }
 
+    /** Name in der zuletzt geoeffneten Projektdatei; war er vergeben, traegt das Projekt eine Nummer. */
+    static volatile String wished = "";
+
     /** Projekt aus einer Datei. */
     static String adopt(Context c, String name, java.util.TreeMap<Integer, String> versions, int active) throws IOException {
-        List<String> have = new ArrayList<>();
-        for (Entry e : list(c)) have.add(e.name);
-        String unique = name;
-        for (int n = 2; have.contains(unique); n++) unique = name + " (" + n + ")";
-        String id = create(c, unique);
+        String id = create(c, free(c, name, null));
+        wished = name;
         slots(c, id).mkdirs();
         for (java.util.Map.Entry<Integer, String> v : versions.entrySet()) if (!write(v.getKey() == active ? file(c, id) : slot(c, id, v.getKey()), v.getValue())) { delete(c, id); throw new IOException("Kein Platz zum Speichern."); }
         return id;
@@ -175,7 +199,7 @@ final class Projects {
     static File songs(Context c) { return new File(c.getFilesDir(), "musik"); }
 
     static String copy(Context c, String id) {
-        String made = create(c, name(c, id) + " (Kopie)");
+        String made = create(c, free(c, name(c, id) + " (Kopie)", null));
         write(c, made, read(c, id).write());
         for (Version v : versions(c, id)) if (!v.open) { slots(c, made).mkdirs(); write(slot(c, made, v.number), v.project.write()); }
         SharedPreferences.Editor e = kit(c, made).edit();
