@@ -85,6 +85,29 @@ final class Media {
         return "Datei";
     }
 
+    /** Alle Angaben zur Aufnahmezeit, siehe Taken. */
+    static long[] taken(Context c, String uri, String name) {
+        String date = null;
+        long file = 0;
+        try (MediaMetadataRetriever r = open(c, Uri.parse(uri))) { date = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE); }
+        catch (IOException | RuntimeException e) { android.util.Log.w("videoschnitt", "Aufnahmezeit", e); }
+        try (Cursor q = c.getContentResolver().query(Uri.parse(uri), null, null, null, null)) {
+            if (q != null && q.moveToFirst()) for (String k : new String[] {"datetaken", "last_modified"}) {
+                int i = q.getColumnIndex(k);
+                if (file <= 0 && i >= 0 && !q.isNull(i)) file = q.getLong(i);
+            }
+        } catch (RuntimeException e) { android.util.Log.w("videoschnitt", "Aufnahmezeit", e); }
+        return Taken.of(date, name, file);
+    }
+
+    /** Die Aufnahmen nach ihrer Aufnahmezeit, aelteste zuerst. */
+    static java.util.List<Project.Clip> byTime(Context c, java.util.List<Project.Clip> in) {
+        java.util.Map<Project.Clip, long[]> times = new java.util.IdentityHashMap<>();
+        java.util.Map<Project.Clip, String> names = new java.util.IdentityHashMap<>();
+        for (Project.Clip x : in) { times.put(x, taken(c, x.uri, x.name)); names.put(x, x.name); }
+        return Taken.sorted(in, times, names);
+    }
+
     /** Schaut sich das Video in Abstaenden von mindestens einer Sekunde an. */
     static Scenes scenes(Context c, String uri, long durationMs, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
         long step = Math.max(1000, durationMs / 180);

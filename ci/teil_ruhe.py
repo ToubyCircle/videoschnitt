@@ -130,6 +130,8 @@ tap_start('Test'); tap('Versionen'); tap_start('Version 1'); check('Version 1 au
 
 # Galerie: mehrere Videos auf einmal, mit Vorschaubildern
 pull(500); time.sleep(1); place = where(); print('   Stelle', place)
+for n, (src, day) in {'spaet': ('flug-zwei', '02'), 'frueh': ('wackel', '01')}.items(): # die Galerie zeigt das spaetere zuerst
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'ci/{src}.mp4', '-c', 'copy', '-metadata', f'creation_time=2030-01-{day}T10:00:00Z', f'ci/{n}.mp4'], check=True); adb('push', f'ci/{n}.mp4', f'/sdcard/Download/{n}.mp4', timeout=120)
 tap_start('Test'); tap('Neues Projekt'); tap('Übernehmen'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(4)
 tap('Videos auswählen'); photo('35-wege'); layout(); tap('Galerie'); time.sleep(8); photo('35-galerie'); layout()
 found = [b for t, b in screen() if re.search(r'(?i)video|media', t) and 150 < b[2] - b[0] < 700 and b[3] - b[1] > 150][:2]; print('   Kacheln', found)
@@ -137,6 +139,10 @@ for b in found: shell('input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3])
 photo('35-gewaehlt'); print('  ', text()[:900]); done = [t for t, b in screen() if re.match(r'(?i)(add|done)\b', t)]
 if done: tap_start(done[0])
 check('Zwei Videos aus der Galerie', shows('Format des Films', 60)); tap('Übernehmen'); check('Beide Videos da', logged('Aufnahmen gelesen: 2', 20) and shows('Video dazu')); photo('35-beide')
+inserted = [l.split('eingefuegt ')[1].split() for l in log() if 'Nach Zeit eingefuegt' in l]; print('   Laengen der Reihe nach', inserted); check('Nach Aufnahmezeit eingefuegt', bool(inserted) and len(inserted[-1]) == 2 and int(inserted[-1][0]) < 11000 < int(inserted[-1][1]))
+def row(): return [l.split('Reihenfolge ')[1].split() for l in log() if ': Reihenfolge ' in l][-1:]
+clear(); tap_tool('Reihenfolge'); time.sleep(3); photo('35-ordnen'); layout(); tap([t for t, b in screen() if t.endswith(' nach unten')][0]); tap('Übernehmen'); time.sleep(3); turned = row()
+clear(); tap_tool('Reihenfolge'); time.sleep(3); tap('Nach Aufnahmezeit'); time.sleep(3); tap('Übernehmen'); time.sleep(3); again = row(); print('   Vertauscht', turned, 'geordnet', again); check('Nach Aufnahmezeit geordnet', bool(turned) and bool(again) and again[0] == turned[0][::-1])
 # Das offene Projekt loeschen: Das andere oeffnet sich an seiner eigenen Stelle, und seine Aufnahmen sind noch da
 time.sleep(3); clear(); doomed = [t for t, b in screen() if t.endswith('▾')][0]; tap(doomed); time.sleep(1); tap('Mehr zu ' + doomed.replace(' ▾', '')); tap('Löschen'); time.sleep(1); photo('35-loeschen'); tap('Projekt löschen')
 check('Zurueck im Projekt', shows('Test ▾')); check('Aufnahmen nach dem Loeschen noch da', logged('Vorschau bereit', 60) and 'gelöscht oder verschoben' not in text())

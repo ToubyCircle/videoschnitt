@@ -1163,6 +1163,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 try { added.add(Media.clip(this, u)); } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Video", e); bad[0]++; }
                 percent.accept(100 * (added.size() + bad[0]) / uris.size());
             }
+            if (added.size() > 1) {
+                List<Project.Clip> order = Media.byTime(this, added);
+                added.clear();
+                added.addAll(order);
+                StringBuilder lengths = new StringBuilder();
+                for (Project.Clip c : added) lengths.append(' ').append(c.sourceMs);
+                Log.i("videoschnitt", "Nach Zeit eingefuegt" + lengths);
+            }
         }, () -> {
             if (bad[0] > 0) toast(bad[0] == 1 ? "Eine Datei konnte nicht gelesen werden" : bad[0] + " Dateien konnten nicht gelesen werden");
             if (added.isEmpty()) return;
@@ -1291,21 +1299,41 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         pause();
         LinearLayout box = column();
         box.setPadding(dp(16), dp(4), dp(8), 0);
-        TextView hint = label("Ziehe eine Aufnahme am Griff an ihren Platz oder nimm die Pfeile.", 13);
+        TextView hint = label("Ziehe eine Aufnahme am Griff an ihren Platz oder nimm die Pfeile. Oder lass alle ordnen:", 13);
         hint.setPadding(dp(6), 0, 0, dp(6));
         box.addView(hint);
+        LinearLayout sorts = new LinearLayout(this);
+        box.addView(sorts);
         LinearLayout rows = column();
         box.addView(rows);
         java.util.concurrent.ExecutorService loader = Executors.newSingleThreadExecutor();
+        java.util.concurrent.ExecutorService clock = Executors.newSingleThreadExecutor(); // wartet nicht auf die Vorschaubilder
         for (Project.Clip c : shown.clips) rows.addView(orderRow(c, rows, loader), new LinearLayout.LayoutParams(-1, dp(60)));
-        Button names = button("Nach Dateinamen ordnen", v -> {
+        Button names = button("Nach Dateinamen", v -> {
             List<View> all = new ArrayList<>();
             for (int i = 0; i < rows.getChildCount(); i++) all.add(rows.getChildAt(i));
             all.sort((a, b) -> Project.natural(((Project.Clip) a.getTag()).name, ((Project.Clip) b.getTag()).name));
             rows.removeAllViews();
             for (View r : all) rows.addView(r);
         });
-        box.addView(names);
+        Button[] time = {null};
+        time[0] = button("Nach Aufnahmezeit", v -> {
+            v.setEnabled(false);
+            List<Project.Clip> all = new ArrayList<>();
+            for (int i = 0; i < rows.getChildCount(); i++) all.add((Project.Clip) rows.getChildAt(i).getTag());
+            clock.execute(() -> {
+                List<Project.Clip> order = Media.byTime(this, all);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    v.setEnabled(true);
+                    List<View> views = new ArrayList<>();
+                    for (Project.Clip c : order) for (int i = 0; i < rows.getChildCount(); i++) if (rows.getChildAt(i).getTag() == c) views.add(rows.getChildAt(i));
+                    rows.removeAllViews();
+                    for (View r : views) rows.addView(r);
+                });
+            });
+        });
+        for (Button b : new Button[] {time[0], names}) { b.setTextColor(getColor(R.color.accent)); sorts.addView(b, new LinearLayout.LayoutParams(0, -2, 1)); }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
         new AlertDialog.Builder(this).setTitle("Reihenfolge der Aufnahmen").setView(scroll).setNegativeButton("Abbrechen", null).setPositiveButton("Übernehmen", (d, w) -> {
@@ -1320,7 +1348,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             StringBuilder order = new StringBuilder();
             for (Project.Clip c : now) order.append(' ').append(c.name.replace(' ', '_'));
             Log.i("videoschnitt", "Reihenfolge" + order);
-        }).setOnDismissListener(d -> loader.shutdownNow()).show();
+        }).setOnDismissListener(d -> { loader.shutdownNow(); clock.shutdownNow(); }).show();
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility") // fuer Bedienungshilfen gibt es die Pfeile
