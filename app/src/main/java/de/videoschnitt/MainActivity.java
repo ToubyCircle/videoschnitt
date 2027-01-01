@@ -3131,7 +3131,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     private static String seconds(double s) { return s < 9.5 ? String.format(Locale.GERMAN, "%.1f Sekunden", s) : Math.round(s) + " Sekunden"; }
 
-    private static final long LONGEST_CUT = 900_000;
+    /** Filmlaenge zur Stellung des Reglers: bis 15 Minuten in Schritten von 5 Sekunden, darueber von 30. */
+    private static long filmOf(int step) { return step < 180 ? (step + 1) * 5000L : 900_000 + (step - 179) * 30_000L; }
 
     private void askBeat() {
         if (project.music == null) {
@@ -3144,13 +3145,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         List<Project.Clip> material = project.material;
         long total = 0;
         for (Project.Clip c : material) for (Parts.Part p : project.parts(c)) if (p.kind != Parts.BANNED) total += p.to - p.from;
-        int most = (int) Math.max(1, Math.min(LONGEST_CUT, total) / 5000);
-        long free = total;
+        int most = (int) Math.max(1, total <= 900_000 ? total / 5000 : 180 + (total - 900_000) / 30_000);
 
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
         Runnable[] longer = {null};
-        SeekBar length = slider(box, most - 1, Math.min(most, kept("takt.laenge", 12)) - 1, i -> { if (longer[0] != null) longer[0].run(); return "Länge höchstens " + clock((i + 1) * 5000L).replaceAll(",.*", ""); });
+        SeekBar length = slider(box, most - 1, Math.min(most, kept("takt.laenge", 12)) - 1, i -> { if (longer[0] != null) longer[0].run(); return "Länge höchstens " + clock(filmOf(i)).replaceAll(",.*", ""); });
         length.setContentDescription("Filmlänge");
         TextView limit = label("", 13);
         box.addView(limit);
@@ -3190,22 +3190,22 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         RadioGroup order = radios(new String[] {"Szenen in der Reihenfolge der Aufnahmen", "Szenen zufällig gemischt"}, kept("takt.folge", 0));
         box.addView(order);
         SeekBar lead = slider(box, 60, kept("takt.vorlauf", 0), i -> {
-            long ms = Math.min(i * 500L, (length.getProgress() + 1) * 2500L);
+            long ms = Math.min(i * 500L, filmOf(length.getProgress()) / 2);
             if (longer[0] != null) longer[0].run();
             return i == 0 ? "Die Musik setzt sofort ein" : "Die Musik setzt nach " + seconds(ms / 1000.0) + " ein" + (ms < i * 500L ? ", höchstens zur Hälfte des Films" : "");
         });
         lead.setContentDescription("Zeit bis zur Musik");
-        java.util.function.LongSupplier wait = () -> Math.min(lead.getProgress() * 500L, (length.getProgress() + 1) * 2500L);
+        java.util.function.LongSupplier wait = () -> Math.min(lead.getProgress() * 500L, filmOf(length.getProgress()) / 2);
         CheckBox strong = check(box, "Mit der stärksten Stelle des Liedes beginnen");
         strong.setChecked(kept("takt.stark", 1) == 1);
         // Wer die Stelle selbst verschiebt, will nicht mehr die staerkste
-        SongStart start = new SongStart(project.music, () -> (length.getProgress() + 1) * 5000L - wait.getAsLong(), false, () -> strong.setChecked(false));
+        SongStart start = new SongStart(project.music, () -> filmOf(length.getProgress()) - wait.getAsLong(), false, () -> strong.setChecked(false));
         start.strongest(strong.isChecked());
         longer[0] = () -> {
             start.tell();
-            long film = (length.getProgress() + 1) * 5000L;
+            long film = filmOf(length.getProgress());
             StringBuilder says = new StringBuilder();
-            if (length.getProgress() == length.getMax()) says.append(free < LONGEST_CUT ? "Mehr geht nicht: So lang sind deine Aufnahmen ohne die gesperrten Stellen. " : "Mehr als " + LONGEST_CUT / 60_000 + " Minuten gehen nicht. ");
+            if (length.getProgress() == length.getMax()) says.append("Mehr geht nicht: So lang sind deine Aufnahmen ohne die gesperrten Stellen. ");
             if (film - wait.getAsLong() > beats.times[beats.times.length - 1] - start.ms()) says.append("Das Lied ist kürzer und wiederholt sich im Takt. ");
             long clips = Math.round(film / Math.max(least[0] * 1000, (2 << pace.getProgress()) * 60_000 / beats.bpm));
             if (clips > 300) says.append("Das werden etwa ").append(clips).append(" Clips, Vorschau und Export brauchen dann länger.");
@@ -3231,7 +3231,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 .setNeutralButton("Nur ausrichten", (d, w) -> align())
                 .setPositiveButton("Schneiden", (d, w) -> {
                     Project.CutPlan plan = new Project.CutPlan();
-                    plan.lengthMs = (length.getProgress() + 1) * 5000L;
+                    plan.lengthMs = filmOf(length.getProgress());
                     plan.pace = 2 << pace.getProgress();
                     plan.leastMs = shortest.getProgress() * 500L;
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
@@ -3456,6 +3456,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             shown.clips.addAll(made);
             music.startMs = song.times[start];
             music.atMs = lead;
+            music.loopMs = Math.max(1_200_000, length + 60_000);
             music.loopFrom = loop == null ? 0 : song.times[loop[0]];
             music.loopTo = loop == null ? 0 : song.times[loop[1]];
             music.durationMs = -1;

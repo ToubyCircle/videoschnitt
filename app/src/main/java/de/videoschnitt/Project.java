@@ -214,20 +214,20 @@ final class Project {
 
         /** Reicht das Lied nicht, springt es bei loopTo nach loopFrom zurueck (Stellen im Original); loopTo 0: vom Ende an den Anfang. */
         long loopFrom, loopTo;
-        /** Weiter reicht kein Film, den die App selbst schneidet; laengere bekommen dahinter nur keine Schlaege mehr. */
-        private static final long LONGEST = 1_200_000;
+        /** So weit hinter loopTo sind die Schlaege der Wiederholungen bekannt; der Taktschnitt verlaengert es fuer laengere Filme. */
+        long loopMs = 1_200_000;
         private Beats known, told;
-        private long toldFrom, toldTo;
+        private long toldFrom, toldTo, toldMs;
 
         boolean loops() { return loopTo > loopFrom + 1000 && startMs < loopTo && loopTo <= sourceMs; }
 
         /** Die Schlaege in der Folge, in der sie zu hoeren sind, also mit Wiederholungen. Zeiten wie im Original, danach einfach weiter. */
         Beats heard() {
             if (beats == null || !beats.found() || !loops()) return beats;
-            if (known != beats || toldFrom != loopFrom || toldTo != loopTo) {
+            if (known != beats || toldFrom != loopFrom || toldTo != loopTo || toldMs != loopMs) {
                 int a = beats.nearest(loopFrom), b = beats.nearest(loopTo);
-                told = b > a ? beats.repeated(a, b, loopTo + LONGEST) : beats;
-                known = beats; toldFrom = loopFrom; toldTo = loopTo;
+                told = b > a ? beats.repeated(a, b, loopTo + loopMs) : beats;
+                known = beats; toldFrom = loopFrom; toldTo = loopTo; toldMs = loopMs;
             }
             return told;
         }
@@ -245,7 +245,7 @@ final class Project {
         JSONObject write() throws JSONException {
             JSONObject m = new JSONObject().put("uri", uri).put("name", name).put("source", sourceMs).put("start", startMs).put("volume", volume)
                     .put("at", atMs).put("length", durationMs).put("in", fadeIn).put("out", fadeOut).put("speed", speed);
-            if (loopTo > 0) m.put("loopFrom", loopFrom).put("loopTo", loopTo);
+            if (loopTo > 0) m.put("loopFrom", loopFrom).put("loopTo", loopTo).put("loopMs", loopMs);
             if (!credit.isEmpty()) m.put("credit", credit);
             if (beats != null) {
                 JSONArray times = new JSONArray(), energy = new JSONArray();
@@ -262,7 +262,7 @@ final class Project {
             s.sourceMs = Math.max(1, m.getLong("source")); s.startMs = Math.max(0, m.getLong("start")); s.volume = within(m.getInt("volume"), 0, 100);
             s.atMs = Math.max(0, m.optLong("at")); s.durationMs = m.optLong("length", -1); s.fadeIn = m.optInt("in"); s.fadeOut = m.optInt("out", 2000);
             s.speed = pace(m.optDouble("speed", 1));
-            s.loopFrom = Math.max(0, m.optLong("loopFrom")); s.loopTo = Math.max(0, m.optLong("loopTo"));
+            s.loopFrom = Math.max(0, m.optLong("loopFrom")); s.loopTo = Math.max(0, m.optLong("loopTo")); s.loopMs = Math.max(0, Math.min(86_400_000, m.optLong("loopMs", s.loopMs)));
             s.credit = m.optString("credit");
             JSONArray t = m.optJSONArray("times");
             if (t != null) {
