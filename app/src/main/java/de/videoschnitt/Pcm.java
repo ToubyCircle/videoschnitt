@@ -12,7 +12,7 @@ import java.util.Arrays;
 import java.util.UUID;
 
 /**
- * Unkomprimierte Fassungen von MP3-Liedern. In einer MP3 laesst sich nicht auf die Millisekunde genau einsetzen;
+ * Unkomprimierte Fassungen der Lieder. In MP3 oder AAC laesst sich nicht auf die Millisekunde genau einsetzen oder wiederholen;
  * so laeuft genau der Ton, in dem auch der Takt gemessen wurde.
  */
 final class Pcm {

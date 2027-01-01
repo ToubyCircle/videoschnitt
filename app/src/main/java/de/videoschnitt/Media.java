@@ -139,7 +139,7 @@ final class Media {
         MediaExtractor ex = new MediaExtractor();
         try {
             ex.setDataSource(c, Uri.parse(uri), null);
-            for (int i = 0; i < ex.getTrackCount(); i++) if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME))) return true;
+            for (int i = 0; i < ex.getTrackCount(); i++) if (String.valueOf(ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)).startsWith("audio/")) return true;
         } catch (IOException | IllegalArgumentException e) { android.util.Log.w("videoschnitt", "Lied", e); }
         finally { ex.release(); }
         return false;
@@ -163,7 +163,7 @@ final class Media {
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
             codec.configure(format, null, null, 0);
             codec.start();
-            if (MediaFormat.MIMETYPE_AUDIO_MPEG.equals(format.getString(MediaFormat.KEY_MIME))) pcm = new Pcm(uri);
+            pcm = new Pcm(uri);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             Beats.Analyzer analyzer = null;
             int channels = 1, rate = 0;

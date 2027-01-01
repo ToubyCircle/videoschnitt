@@ -3457,8 +3457,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             music.startMs = song.times[start];
             music.atMs = lead;
             music.loopMs = Math.max(1_200_000, length + 60_000);
-            music.loopFrom = loop == null ? 0 : song.times[loop[0]];
-            music.loopTo = loop == null ? 0 : song.times[loop[1]];
+            music.loopFrom = loop == null ? 0 : Grains.round(song.times[loop[0]]);
+            music.loopTo = loop == null ? 0 : music.loopFrom + Grains.round(song.times[loop[1]] - song.times[loop[0]]);
             music.durationMs = -1;
             Project.Text old = null;
             for (int i = project.texts.size() - 1; i >= 0; i--) if (project.texts.get(i).title) old = project.texts.remove(i);

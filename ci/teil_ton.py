@@ -136,4 +136,4 @@ late = [int(re.search(r'Musik ab (\d+)', l)[1]) for l in log() if 'Musik ab' in 
 r = export('kurz')
 if r:
     spots = [(t, kick(sound('kurz.mp4', late + t, 5))) for t in range(0, int(r[0] - late - 5), 3)]; whole = sound('kurz.mp4', late, r[0] - late - 3); parts = [round(float(np.abs(whole[i:i + RATE // 2]).mean())) for i in range(0, len(whole) - RATE // 2, RATE // 2)]
-    print('   Kicks neben dem Raster', spots, 'Ton je halbe Sekunde', parts, 'Laenge', r[0]); check('Wiederholung im Takt', len(spots) > 3 and all(abs(k) <= 35 for t, k in spots)); check('Wiederholung ohne Loch', r[0] > 20 and min(parts) > 0.2 * np.median(parts))
+    print('   Kicks neben dem Raster', spots, 'Ton je halbe Sekunde', parts, 'Laenge', r[0]); check('Wiederholung im Takt', len(spots) > 3 and all(abs(k) <= 35 for t, k in spots) and max(k for t, k in spots) - min(k for t, k in spots) <= 10); check('Wiederholung ohne Loch', r[0] > 20 and min(parts) > 0.2 * np.median(parts))

@@ -81,7 +81,7 @@ final class Film {
     }
 
     /** Verzoegerung durch den AAC-Encoder in ms, gemessen am fertigen Film. */
-    private static final long ENCODER = 33;
+    private static final long ENCODER = 30;
 
     /**
      * Der ganze Ton des Films fuer den Export, null bei einem stummen Film. Getrennt vom Bild, weil sich die Encoder fuer Ton und
@@ -152,6 +152,7 @@ final class Film {
             long source = exact == null ? s.sourceMs : Pcm.durationMs(exact);
             // Der Encoder schiebt den Ton im fertigen Film etwas nach hinten; ein Lied setzt deshalb entsprechend spaeter ein
             long start = Math.max(0, Math.min(s.startMs + (export && s.beats != null && s.startMs > 0 ? ENCODER : 0), source - 200));
+            if (exact != null) start = Grains.round(start);
             if (gap > 0) b.addGap(gap * 1000);
             long end = s.loops() && start < s.loopTo ? Math.min(source, s.loopTo) : source, again = end < source ? s.loopFrom : 0;
             while (done < length) {
@@ -178,8 +179,8 @@ final class Film {
      * damit ein mitten im Stueck beginnendes Lied im Takt liegt, wird dort genau gezaehlt.
      */
     static androidx.media3.exoplayer.source.MediaSource.Factory sources(android.content.Context c) {
-        return new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(c, new androidx.media3.extractor.DefaultExtractorsFactory()
-                .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING));
+        return new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(c, new Grains(new androidx.media3.extractor.DefaultExtractorsFactory()
+                .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)));
     }
 
     private static MediaItem item(String uri, long startMs, long endMs) {

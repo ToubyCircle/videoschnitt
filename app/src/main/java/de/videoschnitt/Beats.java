@@ -63,7 +63,7 @@ final class Beats {
 
     /** Die Schlaege, wie sie nacheinander zu hoeren sind, wenn das Lied bei to immer wieder nach from springt; bis mindestens untilMs. */
     Beats repeated(int from, int to, long untilMs) {
-        long once = times[to] - times[from];
+        long once = Math.round((times[to] - times[from]) / 10.0) * 10; // in Stuecken von 10 ms laesst sich der Ton genau wiederholen
         int rounds = (int) Math.max(1, (untilMs - times[to]) / Math.max(1, once) + 1), n = to - from;
         long[] t = Arrays.copyOf(times, to + rounds * n);
         float[] e = Arrays.copyOf(energy, t.length);

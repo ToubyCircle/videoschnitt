@@ -407,7 +407,7 @@ public class CutTest {
         for (int pace : new int[] {2, 8, 32}) {
             long began = System.nanoTime();
             AutoCut.Result out = AutoCut.cut(grid, 0, 900_000, pace, 0, 2, src, b.lead(10_000), -1, null, null);
-            assertTrue("Laenge " + out.durationMs, out.durationMs > 800_000 && out.durationMs <= 900_000);
+            assertTrue("Laenge " + out.durationMs, out.durationMs > 800_000 && out.durationMs <= 900_050);
             assertTrue("zu langsam", System.nanoTime() - began < 10_000_000_000L);
             long at = 0;
             for (AutoCut.Piece p : out.pieces) { at += p.durationMs; assertEquals(at, grid.times[grid.nearest(at)], 1); }
