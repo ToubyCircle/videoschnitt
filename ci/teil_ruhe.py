@@ -151,7 +151,7 @@ print('   Stelle nachher', where()); check('Eigene Stelle behalten', place > 0.3
 # Schreibmaschine: die Buchstaben erscheinen nacheinander, und jeder ist im selben Moment zu hoeren (die Aufnahme selbst ist stumm)
 tap('Gestalten'); time.sleep(2)
 for _ in range(4): pull(-900)
-tap_tool('Text'); shell('input', 'text', 'Hallo%sdu'); time.sleep(1); tap('Übernehmen'); clear(); tap_start('Bewegung'); tap('Schreibmaschine')
+tap_tool('Text dazu'); shell('input', 'text', 'Hallo%sdu'); time.sleep(1); tap('Übernehmen'); clear(); tap_start('Bewegung'); tap('Schreibmaschine')
 check('Schreibmaschine einstellbar', shows('Tipptempo: 9 Anschläge pro Sekunde') and shows('Tippgeräusch: 80 %')); check('Tippen in der Vorschau', logged('Tippen ab 0 ms', 60)); photo('32-tippen'); layout(); time.sleep(6)
 for _ in range(4):
     if 'Maschine: Büromaschine' in text(): break

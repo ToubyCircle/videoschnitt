@@ -109,6 +109,12 @@ def frame_line():
 def slide(name, share):
     b = [b for t, b in screen() if t == name][0]; y = str((b[1] + b[3]) // 2)
     shell('input', 'swipe', str((b[0] + b[2]) // 2), y, str(int(b[0] + share * (b[2] - b[0]))), y, '900'); time.sleep(2)
+def reach(name):
+    """Schiebt einen langen Dialog nach oben, bis der Eintrag zu sehen ist."""
+    for _ in range(8):
+        if any(name in t.split(' / ') for t, b in screen()): return
+        shell('input', 'swipe', '540', '1500', '540', '1150', '600'); time.sleep(1)
+    print('nicht gefunden:', name, '|', text())
 def tap_tool(name):
     """Schiebt die Werkzeugleiste, bis der Knopf zu sehen ist."""
     y = None
@@ -165,7 +171,9 @@ def clip_tap(dx=60):
     x1, y1, x2, y2 = timeline()
     shell('input', 'tap', str((x1 + x2) // 2 + dx), str(y1 + 120)); time.sleep(2)
 def takeover(hard=True):
-    tap('Weiter zum Schnitt'); check('Auswahl der Schnittart', shows('Automatisch') and shows('Von Hand')); photo('schnittart'); layout(); tap('Von Hand'); photo('uebernehmen'); tap('Übernehmen'); time.sleep(3)
+    tap('Weiter zum Schnitt'); check('Auswahl der Schnittart', shows('Automatisch') and shows('Von Hand')); photo('schnittart'); layout(); tap('Von Hand'); photo('uebernehmen')
+    if 'In den Schnitt übernehmen' in text(): tap('Übernehmen') # fragt nur, wenn etwas markiert ist
+    time.sleep(3)
     if hard:
         end_with('Harter Schluss'); tap('Schnitt'); time.sleep(2)
         for _ in range(12): # die Vorschau steht jetzt am Schluss

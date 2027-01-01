@@ -28,8 +28,9 @@ for nr, name in enumerate(('lied.m4a', 'song.mp3')):
     row = [b for t, b in screen() if t.startswith('Länge höchstens')][0]; shell('input', 'tap', '420', str(row[3] + 55)); time.sleep(1)
     # Einstellungen von zwei Takten: jeder Wechsel bekommt dann einen Uebergang
     b = [b for t, b in screen() if t == 'Schnitttempo'][0]; y = str((b[1] + b[3]) // 2); shell('input', 'tap', str(b[0] + 50 + (b[2] - b[0] - 100) // 3), y); time.sleep(1); print('  ', [t for t, b in screen() if t.startswith(('Länge', 'Schnitte'))])
-    shell('input', 'swipe', '540', '1500', '540', '900', '600'); time.sleep(2); tap(['Szenen zufällig gemischt', 'Szenen in der Reihenfolge der Aufnahmen'][nr])
-    if nr: slide('Zeit bis zur Musik', 0.12); photo('32-vorlauf'); layout(); said = [t for t, b in screen() if t.startswith('Die Musik setzt')]; print('  ', said); check('Vorlauf waehlbar', bool(said) and 'nach' in said[0]); lead = float(re.search(r'nach ([\d,]+)', said[0])[1].replace(',', '.'))
+    if not nr: tap('Weitere Einstellungen') # bleibt danach offen
+    way = ['Szenen zufällig gemischt', 'Szenen in der Reihenfolge der Aufnahmen'][nr]; reach(way); tap(way)
+    if nr: reach('Zeit bis zur Musik'); slide('Zeit bis zur Musik', 0.12); photo('32-vorlauf'); layout(); said = [t for t, b in screen() if t.startswith('Die Musik setzt')]; print('  ', said); check('Vorlauf waehlbar', bool(said) and 'nach' in said[0]); lead = float(re.search(r'nach ([\d,]+)', said[0])[1].replace(',', '.'))
     tap('Schneiden'); check('Taktschnitt ' + name, logged('Taktschnitt', 120)); time.sleep(4)
     stellen = [(p.split('@')[0], *[int(v) / 1000 for v in p.split('@')[1].split('-')]) for p in [l for l in log() if 'Stellen ' in l][-1].split('Stellen ')[1].split()]
     start = [int(re.search(r'Liedbeginn (\d+)', l)[1]) for l in log() if 'Liedbeginn' in l][-1] / 1000
@@ -165,4 +166,4 @@ clear(); shell('input', 'tap', *map(str, spot(40, low - 20))); time.sleep(4); v 
 clear(); swipe(spot(40, top), spot(40, (top + low - 5) / 2)); v = verlauf(); print('   Gezogen', v); check('Punkt gezogen', bool(v) and len(v[3]) == 5 and 35 <= v[3][0][1] <= 65); photo('36-gezogen')
 clear(); tap('Punkt löschen'); time.sleep(4); v = verlauf(); check('Punkt geloescht', bool(v) and len(v[3]) == 4)
 clear(); swipe(spot(40, top), spot(40, top + 25)); v = verlauf(); print('   Linie', v); check('Ganze Lautstaerke gezogen', bool(v) and 20 < v[0] < 90 and len(v[3]) == 4); photo('36-linie')
-clear(); tap('Gleich laut'); time.sleep(4); v = verlauf(); check('Wieder gleich laut', bool(v) and not v[3])
+clear(); tap_tool('Wieder gleich laut'); time.sleep(4); v = verlauf(); check('Wieder gleich laut', bool(v) and not v[3])

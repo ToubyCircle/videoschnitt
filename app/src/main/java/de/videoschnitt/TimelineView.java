@@ -246,6 +246,9 @@ public class TimelineView extends View {
     private float level(double loud) { return (float) (waveBottom() - 5 * dp - loud * (waveBottom() - waveTop() - 16 * dp)); }
     private double loudAt(float y) { return (waveBottom() - 5 * dp - y) / (waveBottom() - waveTop() - 16 * dp); }
     private boolean inWave(MotionEvent e) { return open < Integer.MAX_VALUE && picked instanceof Project.Sound && e.getY() >= waveTop() && e.getY() < waveBottom() + 4 * dp; }
+    /** Haelt das Ausrollen an. */
+    void halt() { scroller.forceFinished(true); }
+
     /** Gewaehlter Punkt der Lautstaerke oder -1. */
     int point() { return point; }
     void forgetPoint() { point = -1; }

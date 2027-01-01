@@ -4,7 +4,7 @@ check('Format wird gleich gefragt', shows('Format des Films', 30) and shows('Hoc
 check('Erster Clip', shows('/ 0:20,0', 30)); check('Vorschau bereit', logged('Vorschau bereit', 40)); photo('2-ein-clip')
 clear(); tap_tool('Video dazu'); choose('flug-zwei.mp4')
 check('Zweiter Clip', shows('/ 0:32,0', 30)); check('Vorschau mit Clip ohne Ton', logged('Vorschau bereit 2', 40)); photo('3-zwei-aufnahmen'); layout()
-takeover(); check('Teile im Schnitt', shows('Teile holen') and shows('/ 0:32,0')); photo('3-schnitt'); layout()
+takeover(); check('Teile im Schnitt', shows('Aufnahmen einfügen') and shows('/ 0:32,0')); photo('3-schnitt'); layout()
 for _ in range(9): pull(-900)
 for _ in range(3): pull(900)
 
@@ -56,7 +56,7 @@ deselect(); pull(-700)
 for _ in range(20): # nicht ueber der Ueberblendung bei 20,0
     if where() > 21.3: break
     pull(100)
-tap_tool('Text'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
+tap_tool('Text dazu'); shell('input', 'text', 'FLUG'); time.sleep(1); tap('Übernehmen')
 check('Textfeld offen', shows('Zum Theme')); layout(); photo('6-text')
 tap_start('Bewegung'); tap('In den Buchstaben zoomen'); time.sleep(6); check('Buchstabe waehlbar', shows('Buchstabe: 1. F')); photo('6-text-zoom')
 tap('Fertig'); layout(); photo('6-spuren')
@@ -182,12 +182,12 @@ pace = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', pace)
 clear(); tap('Schneiden'); check('Ruhiger Taktschnitt', logged('Taktschnitt', 120)); calm = [int(l.split('Taktschnitt ')[1]) for l in log() if 'Taktschnitt ' in l]; print('   Teile', calm); check('Wenige Teile', calm and calm[-1] <= 4)
 # Schnellster Schnitt, aber mit Mindestlaenge
 time.sleep(4); tap_tool('Zum Takt schneiden')
-slide('Schnitttempo', 0.01); slide('Mindestlänge', 0.25)
-least = [t for t, b in screen() if t.startswith('Mindestlänge je Clip')]; often = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', least, often); layout(); photo('24-mindest')
+check('Seltenes ist zugeklappt', 'Mindestlänge' not in text()); slide('Schnitttempo', 0.01); tap('Weitere Einstellungen'); photo('24-weitere'); reach('Mindestlänge'); slide('Mindestlänge', 0.25)
+least = [t for t, b in screen() if t.startswith('Mindestlänge je Clip')]; layout(); [(shell('input', 'swipe', '540', '900', '540', '1600', '300'), time.sleep(1)) for _ in range(3)]; often = [t for t, b in screen() if t.startswith('Schnitte: ')]; print('  ', least, often); layout(); photo('24-mindest')
 number = float(re.search(r'([\d,]+) Sekunden', least[0])[1].replace(',', '.')); check('Mindestlaenge waehlbar', 1 <= number <= 9 and least[0].split(': ')[1] in often[0])
 clear(); tap('Schneiden'); check('Schnitt mit Mindestlaenge', logged('Laengen', 120)); cuts = [int(x) for x in [l for l in log() if 'Laengen' in l][-1].split('Laengen ')[1].split()]; print('  ', cuts); check('Kein Clip unter der Mindestlaenge', bool(cuts) and min(cuts) >= number * 1000 - 5)
 # Beginn im Lied und hoechstes Tempo selbst waehlen
-time.sleep(4); tap_tool('Zum Takt schneiden'); slide('Mindestlänge', 0)
+time.sleep(4); tap_tool('Zum Takt schneiden'); reach('Mindestlänge'); slide('Mindestlänge', 0)
 for _ in range(4): shell('input', 'swipe', '540', '1500', '540', '700', '400'); time.sleep(1)
 strong = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; photo('31-staerkste'); print('   Staerkste Stelle', strong); check('Bild auch bei der staerksten Stelle', bool(strong) and shows('Beginn im Lied'))
 # Verschieben von Hand schaltet die staerkste Stelle ab

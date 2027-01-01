@@ -66,14 +66,14 @@ tap_tool('Musiknachweis'); check('Nachweis im Reiter Export', shows('Musik: „N
 r = export('netz', nachweis='Musik: „Nachtlauf“ von Anna Beispiel, https://example.org/lied, Lizenz: CC BY 4.0')
 if r: check('Lied aus dem Netz ist zu hoeren', r[3] > -40)
 # Soundsammlung: aus dem Internet und aus einer Datei fuellen, dann ohne Dienst benutzen
-tap('Gestalten'); time.sleep(3); tap_tool('Ton'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab etwa', 30)); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
+tap('Gestalten'); time.sleep(3); tap_tool('Ton dazu'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab etwa', 30)); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
 clear(); tap_start('Vorbeizug'); check('Geraeusch vorhoeren', logged('Vorhoeren laeuft', 60)); clear(); tap('In die Sammlung'); check('In die Sammlung geladen', logged('Sammlung: Vorbeizug', 60) and shows('Vorbeizug')); tap('Abbrechen'); time.sleep(2)
 shell('setprop', 'debug.gyrocut.musik', '""'); before = len(asked)
-tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Soundsammlung für alle Projekte'); check('Sammlung zeigt den Fund', shows('1 Sound, zum Anhören antippen') and shows('Vorbeizug')); clear()
+tap('Soundsammlung'); check('Sammlung zeigt den Fund', shows('1 Sound, zum Anhören antippen') and shows('Vorbeizug')); clear()
 tap('Aus Dateien'); choose('lied.m4a'); check('Datei in der Sammlung', logged('Sammlung: 1 Dateien', 60) and shows('2 Sounds, zum Anhören antippen') and 'lied' in text()); photo('33-sammlung'); layout(); tap('Schliessen')
 # In einem anderen Projekt steht sie auch bereit
 tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); tap('Übernehmen'); time.sleep(2); tap('Soundsammlung'); check('Sammlung ohne Film', shows('2 Sounds, zum Anhören antippen')); photo('33-leer'); layout(); tap('Schliessen'); time.sleep(1); tap('Videos auswählen'); choose('wackel.mp4'); shows('Format des Films', 60); tap('Übernehmen'); shows('Video dazu', 60); takeover(hard=False)
-tap('Gestalten'); time.sleep(3); tap_tool('Ton'); tap('Aus der Soundsammlung'); time.sleep(1); clear(); tap_start('Vorbeizug'); check('Aus der Sammlung zu hoeren', logged('Vorhoeren laeuft', 30)); photo('33-waehlen'); tap('Verwenden'); time.sleep(5); photo('33-verwendet'); layout()
+tap('Gestalten'); time.sleep(3); tap_tool('Ton dazu'); tap('Aus der Soundsammlung'); time.sleep(1); clear(); tap_start('Vorbeizug'); check('Aus der Sammlung zu hoeren', logged('Vorhoeren laeuft', 30)); photo('33-waehlen'); tap('Verwenden'); time.sleep(5); photo('33-verwendet'); layout()
 tap('Export'); time.sleep(2); tap_tool('Musiknachweis'); check('Nachweis auch fuer Geraeusche', shows('Geräusch: „Vorbeizug“ von Anna Beispiel')); tap('Schliessen'); check('Ohne Internet benutzt', len(asked) == before)
 r = export('sammlung', nachweis='Geräusch: „Vorbeizug“ von Anna Beispiel, https://example.org/lied, Lizenz: CC BY 4.0')
 if r: check('Geraeusch ist zu hoeren', r[3] > -60)
@@ -82,6 +82,15 @@ tap('Schnitt'); time.sleep(2); tap('Soundsammlung'); tap('Echte Naturgeräusche 
 got = [re.search(r'Naturaufnahmen (\d+) von (\d+)', l) for l in log()]; got = [(int(m[1]), int(m[2])) for m in got if m]; print('   Natur', got, [l.split('videoschnitt: ')[1][:200] for l in log() if 'Naturaufnahme ' in l])
 check('Naturaufnahmen geladen', bool(got) and got[0][0] >= got[0][1] - 3); time.sleep(3); photo('34-geladen'); layout(); tap('Geräusche'); time.sleep(1); print('  ', [t for t, b in screen()][:30])
 clear(); tap_start('Bach im Wald'); check('Naturaufnahme zu hoeren', logged('Vorhoeren laeuft', 30)); tap('Schliessen')
+# Stumme Aufnahme: kein Ton zum Abloesen. Danach Rueckgaengig und Wiederholen, und ein Text hinter dem neuen Filmende rueckt herein
+films = lambda: (re.search(r' / (\d+:\d\d,\d)', text()) or ['', ''])[1]
+tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); tap('Übernehmen'); time.sleep(2); tap('Videos auswählen'); choose('flug-zwei.mp4'); shows('Format des Films', 60); tap('Übernehmen'); shows('Video dazu', 60); takeover(hard=False)
+check('Von Hand ohne Rueckfrage', shows('/ 0:12,0') and 'In den Schnitt' not in text()); check('Nichts zu wiederholen', 'Wiederholen' not in text())
+tap('Gestalten'); time.sleep(2); clip_tap(); clear(); tap_tool('Ton ablösen'); check('Stummes wird erkannt', logged('Kein Ton zum Abloesen', 20) and 'Teilen' not in text()); deselect()
+pull(900); pull(900); pull(900); tap_tool('Text dazu'); shell('input', 'text', 'Ende'); time.sleep(1); tap('Übernehmen'); time.sleep(3); tap('Fertig'); deselect(); late = where()
+tap('Schnitt'); time.sleep(2); [pull(-900) for _ in range(5)]; pull(300); cut_at = where(); clip_tap(-20); tap_tool('Teilen'); time.sleep(3); tap_tool('Löschen'); time.sleep(3); short = films(); print('   Text bei', late, 'geteilt bei', cut_at, 'Film jetzt', short)
+tap('Rückgängig'); time.sleep(3); back = films(); check('Rueckgaengig', back.startswith('0:12') and shows('Wiederholen')); tap('Wiederholen'); time.sleep(3); check('Wiederholen', films() == short and short != back and 'Wiederholen' not in text()); photo('37-wiederholt'); layout()
+tap('Gestalten'); time.sleep(2); [pull(900) for _ in range(3)]; x1, y1, x2, y2 = timeline(); shell('input', 'tap', str((x1 + x2) // 2 - 15), str(y1 + int((y2 - y1) * 0.8))); time.sleep(2); check('Spaeter Text bleibt erreichbar', late > cut_at + 1 and shows('Bearbeiten', 8)); photo('37-text'); deselect()
 # Ein vorhandenes Projekt ueberschreiben, auch wenn es gerade offen ist
 for again in (False, True):
     tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'Weg']; time.sleep(1); tap('Übernehmen'); time.sleep(2)

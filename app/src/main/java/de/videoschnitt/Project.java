@@ -337,6 +337,15 @@ final class Project {
         return sum;
     }
 
+    /** Texte und Toene, die nach dem Kuerzen ganz hinter dem Filmende laegen, ruecken an den Schluss; sonst waeren sie weder zu sehen noch zu erreichen. */
+    void pullIn() {
+        long film = durationMs();
+        if (film == 0) return; // ohne Schnitt bleibt alles fuer den naechsten, wo es war
+        for (Text t : texts) if (t.atMs > film - 300) t.atMs = Math.max(0, film - Math.max(300, t.durationMs));
+        for (Sound x : sounds) if (x.atMs > film - 300) x.atMs = Math.max(0, film - 1000);
+        if (music != null && music.atMs > film - 300) music.atMs = Math.max(0, film - 1000);
+    }
+
     long startOf(int index) {
         long sum = 0;
         for (int i = 0; i < index; i++) sum += clips.get(i).durationMs();
