@@ -38,6 +38,20 @@ final class AutoCut {
         long durationMs;
         /** Einstellungen: erster und letzter Schlag, erstes Stueck und Zahl der Stuecke. */
         private final List<int[]> shots = new ArrayList<>();
+
+        /** Filmzeiten, zu denen eine neue Einstellung beginnt, ohne die erste; dazu 1, wenn dort dieselbe Aufnahme ohne Sprung weiterlaeuft. */
+        List<long[]> cuts() {
+            java.util.Set<Integer> first = new java.util.HashSet<>();
+            for (int[] s : shots) first.add(s[2]);
+            List<long[]> out = new ArrayList<>();
+            long at = 0;
+            for (int i = 0; i < pieces.size(); i++) {
+                Piece p = pieces.get(i), last = i == 0 ? null : pieces.get(i - 1);
+                if (last != null && first.contains(i)) out.add(new long[] {at, last.source == p.source && Math.abs(last.startMs + last.sourceMs() - p.startMs) < 5 ? 1 : 0});
+                at += p.durationMs;
+            }
+            return out;
+        }
     }
 
     static final class Piece {

@@ -3924,21 +3924,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, plan.ramps ? plan.fastest : 1, sources, lead > 0 ? song.lead(lead) : -1,
                     in, in < 0 ? null : new long[] {(long) (opening.from / source.get(in).speed), (long) Math.ceil(opening.to / source.get(in).speed)}, plan.mixed ? new java.util.Random() : null, marks);
             List<AutoCut.Piece> pieces = result.pieces;
-            int hit = 0, more = 0;
+            int hit = 0, more = 0, same = 0;
             if (marks != null) {
                 java.util.Set<Long> wanted = new java.util.HashSet<>();
                 for (int i = 0; i < marks.at.length; i++) if (marks.at[i] && marks.beats.times[i] < result.durationMs - 40) wanted.add(marks.beats.times[i]);
-                long t = 0;
-                AutoCut.Piece last = null;
-                for (AutoCut.Piece p : pieces) {
-                    boolean goesOn = last != null && last.source == p.source && Math.abs(last.startMs + last.sourceMs() - p.startMs) < 5; // nur ein Tempowechsel
-                    if (last != null && !goesOn) { if (wanted.remove(t)) hit++; else more++; }
-                    t += p.durationMs;
-                    last = p;
-                }
+                for (long[] c : result.cuts()) { if (wanted.remove(c[0])) hit++; else more++; same += c[1]; }
                 Log.i("videoschnitt", "Schnittstellen " + hit + " von " + (hit + wanted.size()) + ", weitere " + more + (plan.only ? ", nur diese" : ""));
             }
-            int struck = hit, left = marks == null ? 0 : marks.count, extra = more;
+            int struck = hit, left = marks == null ? 0 : marks.count, extra = more, smooth = same;
             if (pieces.isEmpty()) { toast("Das freie Material ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
             for (AutoCut.Piece p : pieces) {
@@ -3997,7 +3990,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             Log.i("videoschnitt", "Stellen" + lengths);
             if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Stelle den Film länger ein.");
             else if (left > 0) toast(made.size() + (made.size() == 1 ? " Clip, " : " Clips, ") + (struck >= left ? "alle deine Schnittstellen sitzen" : struck + " von " + left + " deiner Schnittstellen sitzen. Sonst war der Film oder eine Aufnahme zu kurz")
-                    + (plan.only && extra > 0 ? ". " + extra + (extra == 1 ? " weiterer Schnitt war" : " weitere Schnitte waren") + " nötig, weil keine Aufnahme lang genug ist" : ""));
+                    + (plan.only && extra > 0 ? ". " + extra + (extra == 1 ? " weiterer Schnitt war" : " weitere Schnitte waren") + " nötig, weil keine Aufnahme lang genug ist" : "")
+                    + (smooth > 0 ? ". Bei " + smooth + " davon läuft das Bild ohne Sprung weiter, weil fast alles Material gebraucht wird. Ein kürzerer Film hilft" : ""));
             else toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");
         });
     }
