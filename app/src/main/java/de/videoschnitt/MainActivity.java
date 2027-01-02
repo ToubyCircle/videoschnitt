@@ -548,6 +548,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (lost) checkFiles(); // vielleicht ist der Clip dazu gerade weggefallen
     }
 
+    /** Der Schnitt entsteht gerade von Grund auf neu. */
+    private boolean recut;
+
     private void save() {
         if (raw) { shown.format = project.format; shown.fill = project.fill; }
         String now = project.write();
@@ -556,6 +559,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 Project before = Project.read(saved);
                 int touched = project.follow(before);
                 if (touched > 0) toast(touched == 1 ? "Ein Clip im Schnitt wurde angepasst" : touched + " Clips im Schnitt wurden angepasst");
+                // Nach einem ganz neuen Schnitt gibt es die alten Szenen so nicht mehr, dann bleiben die Zeiten
+                int carried = recut ? 0 : project.carry(before);
+                if (carried > 0) Log.i("videoschnitt", "Mitgewandert " + carried);
                 if (project.durationMs() < before.durationMs()) project.pullIn();
                 now = project.write();
             } catch (org.json.JSONException e) { Log.w("videoschnitt", "Markierungen", e); }
@@ -563,6 +569,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             redo.clear();
             if (undo.size() > 60) undo.removeLast();
             saved = now;
+            recut = false;
             if (!Project.save(this, now)) toast("Dein Projekt konnte nicht gespeichert werden. Ist der Speicher voll?");
         }
     }
@@ -2290,7 +2297,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         }
         if (made.isEmpty()) { toast("Es gibt keinen Teil zum Übernehmen"); return; }
         long at = 0;
-        if (replace && !project.clips.isEmpty()) { project.clips.clear(); project.stale = false; } else at = project.durationMs();
+        if (replace && !project.clips.isEmpty()) { project.clips.clear(); project.stale = false; recut = true; } else at = project.durationMs();
         project.clips.addAll(made);
         position = at;
         changed();
@@ -3664,6 +3671,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             }
             project.plan = plan;
             project.stale = false;
+            recut = true;
             shown.clips.clear();
             shown.clips.addAll(made);
             music.startMs = song.times[start];

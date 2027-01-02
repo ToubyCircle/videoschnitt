@@ -337,6 +337,57 @@ final class Project {
         return sum;
     }
 
+    /**
+     * Texte und Toene wandern mit der Szene, auf der sie im Film before beginnen. Der Titel, die Musik und Toene, die ab dem Anfang
+     * ueber mehrere Clips laufen, gehoeren zum ganzen Film und bleiben stehen. Gibt zurueck, wie viele sich verschoben haben.
+     */
+    int carry(Project before) {
+        boolean same = clips.size() == before.clips.size();
+        for (int i = 0; same && i < clips.size(); i++) {
+            Clip a = clips.get(i), b = before.clips.get(i);
+            same = a.uri.equals(b.uri) && a.startMs == b.startMs && a.endMs == b.endMs && a.speed == b.speed;
+        }
+        if (same || clips.isEmpty() || before.clips.isEmpty()) return 0;
+        int moved = 0;
+        long first = before.clips.get(0).durationMs();
+        for (Text t : texts) {
+            if (t.title) continue;
+            long at = follow(before, t.atMs);
+            if (at != t.atMs) { t.atMs = at; moved++; }
+        }
+        for (Sound s : sounds) {
+            if (s.atMs < 50 && s.atMs + s.durationMs > first + 500) continue;
+            long at = follow(before, s.atMs);
+            if (at != s.atMs) { s.atMs = at; moved++; }
+        }
+        return moved;
+    }
+
+    /** Wo das, was im Film before bei ms zu sehen war, jetzt liegt. Ist die Szene weg, zaehlt die naechste, die es noch gibt. */
+    private long follow(Project before, long ms) {
+        if (ms >= before.durationMs()) return ms;
+        int i = before.clipAt(ms);
+        long from = before.startOf(i);
+        Clip c = before.clips.get(i);
+        long at = find(c, c.startMs + (ms - from) * (double) c.speed, ms);
+        while (at < 0 && ++i < before.clips.size()) { c = before.clips.get(i); at = find(c, c.startMs, before.startOf(i)); }
+        return at < 0 ? durationMs() : at;
+    }
+
+    /** Stelle dieses Originals im Film, bei mehreren die naechste zu near; ist nur sie weggeschnitten, der Rand des Clips. -1: nicht mehr da. */
+    private long find(Clip old, double sourceMs, long near) {
+        long at = 0, hit = -1, edge = -1;
+        for (Clip c : clips) {
+            if (c.uri.equals(old.uri)) {
+                long here = at + Math.max(0, Math.min(c.durationMs() - 1, Math.round((sourceMs - c.startMs) / c.speed)));
+                if (sourceMs >= c.startMs - 0.5 && sourceMs < c.endMs) { if (hit < 0 || Math.abs(here - near) < Math.abs(hit - near)) hit = here; }
+                else if (c.startMs < old.endMs && c.endMs > old.startMs && (edge < 0 || Math.abs(here - near) < Math.abs(edge - near))) edge = here;
+            }
+            at += c.durationMs();
+        }
+        return hit >= 0 ? hit : edge;
+    }
+
     /** Texte und Toene, die nach dem Kuerzen ganz hinter dem Filmende laegen, ruecken an den Schluss; sonst waeren sie weder zu sehen noch zu erreichen. */
     void pullIn() {
         long film = durationMs();
