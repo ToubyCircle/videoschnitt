@@ -2994,8 +2994,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         box.addView(state);
         TextView loading = label("", 13);
         loading.setTextColor(getColor(R.color.accent));
-        loading.setPadding(dp(22), 0, dp(22), dp(4));
-        box.addView(loading);
+        loading.setPadding(dp(22), dp(6), dp(22), 0);
         probe = new Probe(this, state);
         probe.setPadding(dp(8), 0, dp(22), 0);
         box.addView(probe);
@@ -3009,7 +3008,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         TextView note = label("Alles hier darf in Videos verwendet und veröffentlicht werden. Bei CC BY musst du den Urheber nennen, den Text dafür bekommst du beim Export. Bei CC0 und Gemeinfreiem ist keine Nennung nötig. " + Openverse.NOTE, 12);
         note.setTextColor(getColor(R.color.muted));
         note.setPadding(dp(22), dp(6), dp(22), 0);
-        box.addView(note);
+        // Am selben Platz: kaeme beim Laden eine Zeile dazu, rutschten die Knoepfe aus dem Bild
+        FrameLayout foot = new FrameLayout(this);
+        foot.addView(note);
+        foot.addView(loading);
+        box.addView(foot);
         Openverse.Song[] pick = {null};
         Openverse.Search[] search = {null};
         // laeuft gerade ein Abruf; darf beim Blaettern von selbst weitergeladen werden
@@ -3122,6 +3125,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             int open = Downloads.open(), sum = 0;
             for (Downloads.Item i : Downloads.all()) if (i.state != Downloads.FAILED) sum += i.percent;
             loading.setVisibility(open == 0 ? View.GONE : View.VISIBLE);
+            note.setVisibility(open == 0 ? View.VISIBLE : View.INVISIBLE);
             loading.setText(open == 0 ? "" : "↓ " + open + (open == 1 ? " Sound lädt" : " Sounds laden") + " in die Sammlung, " + sum / open + " %");
         };
         queueView.run();
