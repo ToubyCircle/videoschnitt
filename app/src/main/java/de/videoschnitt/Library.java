@@ -141,7 +141,7 @@ final class Library {
         if (files == null) return;
         List<Entry> all = list(c);
         for (File f : files) {
-            boolean needed = used.contains(Uri.fromFile(f).toString()) || System.currentTimeMillis() - f.lastModified() < 60_000 && f.getName().endsWith(".teil");
+            boolean needed = used.contains(Uri.fromFile(f).toString()) || System.currentTimeMillis() - f.lastModified() < 60_000; // laedt vielleicht gerade
             for (Entry e : all) needed |= e.file.equals(f.getName());
             if (!needed && !f.delete()) Log.w("videoschnitt", "Sammlung: nicht geloescht");
         }

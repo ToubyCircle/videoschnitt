@@ -190,7 +190,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         projectButton.setSingleLine();
         projectButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(projectButton, new LinearLayout.LayoutParams(0, dp(52), 1));
-        Button sounds = button("", v -> showLibrary(KEEP));
+        sounds = button("", v -> showLibrary(KEEP));
         sounds.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.i_sound, 0, 0, 0);
         sounds.setContentDescription("Soundsammlung");
         bar.addView(sounds);
@@ -1197,12 +1197,17 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        Downloads.listen(queue);
+        showQueue();
+        int ready = Downloads.unseen();
+        if (ready > 0) { toast(ready == 1 ? "Ein Sound ist inzwischen in der Sammlung" : ready + " Sounds sind inzwischen in der Sammlung"); if (libraryView != null) libraryView.run(); }
         load();
         handler.post(watchExport);
     }
 
     @Override protected void onStop() {
         visible = false;
+        Downloads.listen(null);
         places[raw ? 0 : 1] = position;
         kit().edit().putInt("stelle0", (int) places[0]).putInt("stelle1", (int) places[1]).putFloat("zoom", timeline.zoom()).apply();
         handler.removeCallbacksAndMessages(null);
@@ -1417,7 +1422,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         });
     }
 
-    private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+    private Toast told;
+
+    /** Eine neue Meldung loest die vorige ab, sonst stauten sie sich. */
+    private void toast(String text) {
+        if (told != null) told.cancel();
+        told = Toast.makeText(this, text, Toast.LENGTH_LONG);
+        told.show();
+    }
 
     // ---------- Clip bearbeiten ----------
 
@@ -2979,6 +2991,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         TextView state = label("Suche nach einem Stil oder tippe einen an.", 13);
         state.setPadding(dp(22), dp(4), dp(22), dp(4));
         box.addView(state);
+        TextView loading = label("", 13);
+        loading.setTextColor(getColor(R.color.accent));
+        loading.setPadding(dp(22), 0, dp(22), dp(4));
+        box.addView(loading);
         probe = new Probe(this, state);
         probe.setPadding(dp(8), 0, dp(22), 0);
         box.addView(probe);
@@ -2998,7 +3014,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         // laeuft gerade ein Abruf; darf beim Blaettern von selbst weitergeladen werden
         boolean[] busy = {false}, flow = {false};
         AlertDialog d = new AlertDialog.Builder(this).setTitle(use == MUSIC ? "Freie Musik" : "Freie Musik und Geräusche").setView(box).setPositiveButton(use == KEEP ? "In die Sammlung" : "Verwenden", (x, w) -> fetch(pick[0], use))
-                .setNegativeButton(use == KEEP ? "Fertig" : "Abbrechen", (x, w) -> x.cancel()).setOnCancelListener(x -> { if (use == KEEP) showLibrary(collecting); }).setNeutralButton(use == KEEP ? null : "In die Sammlung", null).setOnDismissListener(x -> { asked++; mine.stop(); if (probe == mine) probe = null; }).create();
+                .setNegativeButton(use == KEEP ? "Fertig" : "Abbrechen", (x, w) -> x.cancel()).setOnCancelListener(x -> { if (use == KEEP) showLibrary(collecting); }).setNeutralButton(use == KEEP ? null : "In die Sammlung", null).create();
         Runnable[] again = {null};
         int[] tries = {0};
         Runnable next = again[0] = () -> {
@@ -3033,13 +3049,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     if (result != null) tries[0] = 0;
                     busy[0] = false;
                     flow[0] = result != null && !result.isEmpty();
-                    if (result == null) { state.setText(wait != null ? "Der Musikdienst nimmt aus deinem Netz erst wieder ab etwa " + java.time.LocalTime.now().plusSeconds(wait.waitMs / 1000 + 59).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " Uhr Anfragen an. In einem anderen Netz, etwa im WLAN, geht es oft sofort." : trouble == null ? "Die Suche hat nicht geklappt" : trouble); }
+                    if (result == null) { state.setText(wait != null ? (wait.waitMs > 3_600_000 ? "Der Musikdienst erlaubt pro Tag nur eine begrenzte Zahl an Suchen, für dein Netz ist sie erreicht. " : "") + "Neue Suchen gehen erst wieder ab " + Openverse.when(java.time.LocalDateTime.now(), wait.waitMs) + ". In einem anderen Netz geht es oft sofort, etwa mit mobilen Daten statt WLAN. Deine Soundsammlung und die mitgelieferten Lieder gehen immer." : trouble == null ? "Die Suche hat nicht geklappt" : trouble); }
                     if (adapter.getCount() > songs.size()) adapter.remove(adapter.getItem(songs.size()));
                     if (result != null) for (Openverse.Song s : result) {
                         songs.add(s);
                         adapter.add(twoLines(s.title, s.artist + ", " + s.durationMs / 60000 + String.format(Locale.ROOT, ":%02d", s.durationMs / 1000 % 60) + ", " + s.license + ", " + s.source));
                     }
-                    if (now.more() || result == null) adapter.add(twoLines("Mehr anzeigen", "Weitere Treffer laden"));
+                    if (now.more() || result == null) adapter.add(result == null ? twoLines("Erneut versuchen", "Dieselbe Suche noch einmal") : twoLines("Mehr anzeigen", "Weitere Treffer laden"));
                     // Beim Vorhoeren bleibt der Name des Lieds stehen
                     if (result != null && pick[0] == null) state.setText(songs.isEmpty() ? now.more() ? "Hier ist nichts Passendes dabei. Lade weitere Treffer." : now.free ? "Nichts ohne Nennungspflicht gefunden. Versuche ein anderes Wort oder schalte den Filter aus." : "Nichts gefunden. Versuche ein anderes Wort."
                             : songs.size() + (now.more() ? "+" : "") + (now.effects ? songs.size() == 1 && !now.more() ? " Geräusch zu „" : " Geräusche zu „" : songs.size() == 1 && !now.more() ? " Lied zu „" : " Lieder zu „") + now.queries.get(0) + "“" + (now.wider() ? " und Ähnlichem" : "") + ", zum Anhören antippen");
@@ -3100,33 +3116,98 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
         // Beim Sammeln bleibt die Suche offen, damit gleich mehreres hineinkommt
-        d.getButton(use == KEEP ? AlertDialog.BUTTON_POSITIVE : AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> gather(pick[0], (Button) v, d));
+        d.getButton(use == KEEP ? AlertDialog.BUTTON_POSITIVE : AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> gather(pick[0]));
+        Runnable mineToo = queueView = () -> {
+            int open = Downloads.open(), sum = 0;
+            for (Downloads.Item i : Downloads.all()) if (i.state != Downloads.FAILED) sum += i.percent;
+            loading.setVisibility(open == 0 ? View.GONE : View.VISIBLE);
+            loading.setText(open == 0 ? "" : "↓ " + open + (open == 1 ? " Sound lädt" : " Sounds laden") + " in die Sammlung, " + sum / open + " %");
+        };
+        queueView.run();
+        d.setOnDismissListener(x -> { asked++; mine.stop(); if (probe == mine) probe = null; if (queueView == mineToo) queueView = null; });
     }
 
     private static final String[][] NOISES = {{"Zischen", "whoosh"}, {"Aufprall", "impact"}, {"Anschwellen", "riser"}, {"Drohne", "drone"}, {"Motor", "engine"}, {"Wind", "wind"}, {"Meer", "ocean"}, {"Regen", "rain"}, {"Donner", "thunder"}, {"Vögel", "birds"}, {"Stadt", "city"}, {"Applaus", "applause"}, {"Klick", "click"}, {"Kamera", "camera shutter"}, {"Störung", "glitch"}, {"Explosion", "explosion"}, {"Herzschlag", "heartbeat"}, {"Countdown", "countdown"}};
 
-    /** Laedt einen Fund in die Sammlung, waehrend die Suche weiterlaeuft. */
-    private void gather(Openverse.Song s, Button b, AlertDialog d) {
+    /** Stellt einen Fund fuer die Sammlung an; gesucht und gesammelt wird weiter. */
+    private void gather(Openverse.Song s) {
         if (s == null) return;
         if (Library.find(this, s) != null) { toast("„" + s.title + "“ ist schon in der Sammlung"); return; }
-        CharSequence was = b.getText();
-        b.setEnabled(false);
-        b.setText("Lädt …");
-        new Thread(() -> {
-            String problem = null;
-            int[] last = {-10};
-            try {
-                Library.load(this, s, testService(), p -> { if (p >= last[0] + 10) { last[0] = p; runOnUiThread(() -> { if (!b.isEnabled()) b.setText("Lädt " + p + " %"); }); } }, () -> !d.isShowing());
-                Log.i("videoschnitt", "Sammlung: " + s.title);
-            } catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Sammlung", e); problem = e.getMessage() == null ? "Das hat nicht geklappt" : e.getMessage(); }
-            String trouble = problem;
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                b.setText(was);
-                b.setEnabled(true);
-                if (d.isShowing() || trouble == null) toast(trouble == null ? "„" + s.title + "“ ist jetzt in der Sammlung" : trouble);
-            });
-        }, "Sammlung").start();
+        if (!Downloads.add(this, s, testService())) { toast("„" + s.title + "“ wird schon geladen"); return; }
+        toast("„" + s.title + "“ wird geladen. Du kannst weitersuchen.");
+    }
+
+    private Button sounds;
+    /** Zeigt im offenen Dialog den Stand der Warteschlange, sonst null. */
+    private Runnable queueView;
+    /** Liste der offenen Sammlung, sonst null. */
+    private Runnable libraryView;
+
+    private final Downloads.Listener queue = new Downloads.Listener() {
+        @Override public void onQueue() { showQueue(); }
+        @Override public void onLoaded(Downloads.Item i, String trouble) {
+            int left = Downloads.open();
+            toast(trouble != null ? "„" + i.song.title + "“ konnte nicht geladen werden: " + trouble : "„" + i.song.title + "“ ist in der Sammlung" + (left == 0 ? "" : left == 1 ? ", noch ein Sound" : ", noch " + left + " Sounds"));
+            if (trouble == null && libraryView != null) libraryView.run();
+        }
+    };
+
+    /** Neben dem Lautsprecher steht, wie viele Sounds noch laden; ein Ausrufezeichen heisst, dass etwas nicht geklappt hat. */
+    private void showQueue() {
+        int open = Downloads.open(), bad = Downloads.all().size() - open;
+        sounds.setText(open > 0 ? "↓ " + open : bad > 0 ? "!" : "");
+        int colour = getColor(open > 0 || bad > 0 ? R.color.accent : R.color.text);
+        sounds.setTextColor(colour);
+        sounds.setCompoundDrawableTintList(open > 0 || bad > 0 ? android.content.res.ColorStateList.valueOf(colour) : null);
+        sounds.setCompoundDrawablePadding(open > 0 || bad > 0 ? dp(4) : 0);
+        if (Build.VERSION.SDK_INT >= 30) sounds.setStateDescription(open > 0 ? open + " werden geladen" : bad > 0 ? bad + " nicht geladen" : null);
+        if (queueView != null) queueView.run();
+    }
+
+    /** Die Warteschlange in der Sammlung: je Sound eine Zeile mit Stand und Abbrechen oder neuem Versuch. */
+    private void fillQueue(LinearLayout box) {
+        List<Downloads.Item> all = Downloads.all();
+        // Solange dieselben Zeilen dastehen, nur den Stand aendern; sonst ginge ein Tippen auf die Knoepfe verloren
+        StringBuilder key = new StringBuilder();
+        for (Downloads.Item i : all) key.append(i.song.credit()).append(i.state);
+        if (key.toString().equals(box.getTag())) {
+            for (Downloads.Item i : all) if (i.state == Downloads.RUNNING) {
+                View row = box.getChildAt(1 + all.indexOf(i));
+                ((TextView) ((LinearLayout) row).getChildAt(0)).setText(twoLines(i.song.title, "lädt, " + i.percent + " %"));
+                ((ProgressBar) ((LinearLayout) row).getChildAt(1)).setProgress(i.percent);
+            }
+            return;
+        }
+        box.setTag(key.toString());
+        box.removeAllViews();
+        box.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+        if (all.isEmpty()) return;
+        int open = Downloads.open();
+        TextView title = label(open > 0 ? "Warteschlange: " + open + (open == 1 ? " Sound" : " Sounds") : "Nicht geladen", 13);
+        title.setTextColor(getColor(R.color.accent));
+        title.setPadding(dp(8), dp(4), 0, 0);
+        box.addView(title);
+        for (Downloads.Item i : all) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = label("", 15);
+            name.setText(twoLines(i.song.title, i.state == Downloads.FAILED ? i.trouble : i.state == Downloads.WAITING ? "wartet" : "lädt, " + i.percent + " %"));
+            name.setPadding(dp(8), dp(4), dp(4), dp(4));
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            if (i.state == Downloads.FAILED) {
+                Button again = button("Erneut", v -> Downloads.retry(this, i));
+                again.setTextColor(getColor(R.color.accent));
+                row.addView(again);
+            } else if (i.state == Downloads.RUNNING) {
+                ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                bar.setProgress(i.percent);
+                row.addView(bar, new LinearLayout.LayoutParams(dp(90), -2));
+            }
+            Button stop = button("✕", v -> Downloads.remove(i));
+            stop.setContentDescription(i.song.title + " abbrechen");
+            row.addView(stop);
+            box.addView(row);
+        }
     }
 
     private void fetch(Openverse.Song s, int use) {
@@ -3185,7 +3266,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         LinearLayout rows = column();
         rows.setPadding(dp(14), 0, dp(6), 0);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(rows);
+        LinearLayout both = column(), line = column();
+        line.setPadding(dp(14), 0, dp(6), 0);
+        both.addView(line);
+        both.addView(rows);
+        scroll.addView(both);
         box.addView(scroll, new LinearLayout.LayoutParams(-1, dp(Math.max(160, Math.min(380, getResources().getConfiguration().screenHeightDp - 450)))));
         AlertDialog[] self = {null};
         LinearLayout add = new LinearLayout(this);
@@ -3204,7 +3289,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             box.addView(b, p);
         }
         Library.Entry[] chosen = {null};
-        AlertDialog.Builder make = new AlertDialog.Builder(this).setTitle("Soundsammlung").setView(box).setNegativeButton(use == KEEP ? "Schliessen" : "Abbrechen", null).setOnDismissListener(x -> { mine.stop(); if (probe == mine) probe = null; });
+        AlertDialog.Builder make = new AlertDialog.Builder(this).setTitle("Soundsammlung").setView(box).setNegativeButton(use == KEEP ? "Schliessen" : "Abbrechen", null);
         if (use != KEEP) make.setPositiveButton("Verwenden", (x, w) -> { Library.Entry e = chosen[0]; if (use == MUSIC) addMusic(e.uri(this), e.name, e.credit); else addSound(e.uri(this), e.name, e.credit); });
         AlertDialog d = self[0] = make.create();
         int[] group = {use == MUSIC ? 1 : use == SOUND && Library.list(this).stream().anyMatch(e -> e.kind == Library.NOISE) ? 2 : 0};
@@ -3264,6 +3349,9 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (chosen[0] == null) state.setText(all.isEmpty() ? "Noch leer" : all.size() == 1 ? "1 Sound, zum Anhören antippen" : all.size() + " Sounds, zum Anhören antippen");
         };
         fill[0].run();
+        Runnable list = libraryView = fill[0], shown = queueView = () -> fillQueue(line);
+        queueView.run();
+        d.setOnDismissListener(x -> { mine.stop(); if (probe == mine) probe = null; if (libraryView == list) libraryView = null; if (queueView == shown) queueView = null; });
         d.show();
         if (use != KEEP) d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         Log.i("videoschnitt", "Sammlung offen: " + Library.list(this).size());
@@ -3273,7 +3361,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         java.util.Set<String> there = new java.util.HashSet<>();
         for (Library.Entry e : Library.list(this)) there.add(e.credit);
         List<Openverse.Song> out = Nature.songs();
-        out.removeIf(s -> there.contains(s.credit()));
+        out.removeIf(s -> there.contains(s.credit()) || Downloads.find(s) != null);
         return out;
     }
 
@@ -3291,20 +3379,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             List<Openverse.Song> want = new ArrayList<>();
             for (int i = 0; i < on.length; i++) if (on[i]) want.add(all.get(i));
             if (want.isEmpty()) { showLibrary(collecting); return; }
-            int[] done = {0};
-            work("Naturgeräusche werden geladen", (percent, stop) -> {
-                IOException trouble = null;
-                for (int i = 0; i < want.size() && !stop.get(); i++) {
-                    int at = i;
-                    try { Library.load(this, want.get(i), "", p -> percent.accept((100 * at + p) / want.size()), stop::get); done[0]++; }
-                    catch (IOException e) { Log.w("videoschnitt", "Naturaufnahme " + want.get(i).title, e); trouble = e; if (done[0] == 0 && i == 1) break; }
-                }
-                if (done[0] == 0 && trouble != null) throw trouble;
-            }, () -> {
-                Log.i("videoschnitt", "Naturaufnahmen " + done[0] + " von " + want.size());
-                if (done[0] < want.size()) toast(done[0] + " von " + want.size() + " geladen. Den Rest kannst du später noch holen.");
-                showLibrary(collecting);
-            });
+            for (Openverse.Song x : want) Downloads.add(this, x, "");
+            showLibrary(collecting);
         }).show();
     }
 

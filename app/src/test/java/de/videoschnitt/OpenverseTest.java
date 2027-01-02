@@ -74,4 +74,10 @@ public class OpenverseTest {
         p.songs.get(0).title = "x, Lizenz: CC0";
         assertTrue(Openverse.owed(p.songs.get(0).credit()));
     }
+
+    @org.junit.Test public void zeitpunktMitTag() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.of(2027, 1, 2, 18, 24, 0);
+        org.junit.Assert.assertEquals("morgen, 3. Januar, etwa 18:19 Uhr", Openverse.when(now, 86_041_000));
+        org.junit.Assert.assertEquals("heute, 2. Januar, etwa 20:24 Uhr", Openverse.when(now, 7_200_000));
+    }
 }

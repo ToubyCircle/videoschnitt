@@ -1,7 +1,7 @@
 tap('Videos auswählen'); choose('wackel.mp4'); shows('Format des Films', 60); tap('Übernehmen'); check('Aufnahme da', shows('Video dazu', 60)); takeover()
 # Musik aus dem Internet: ein Dienst auf diesem Rechner antwortet wie Openverse
 import http.server, threading, urllib.parse
-asked = []
+asked = []; pace = [0.2]
 class Service(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -10,7 +10,7 @@ class Service(http.server.BaseHTTPRequestHandler):
         if u.path == '/traege': # langsam und ohne Spruenge
             body = open('ci/lied.m4a', 'rb').read(); self.send_response(200); self.send_header('Content-Type', 'audio/mp4'); self.send_header('Content-Length', str(len(body))); self.end_headers()
             try:
-                for i in range(0, len(body), 4000): self.wfile.write(body[i:i + 4000]); time.sleep(0.2)
+                for i in range(0, len(body), 4000): self.wfile.write(body[i:i + 4000]); time.sleep(pace[0])
             except OSError: pass
             return
         if u.path == '/datei/lied.m4a':
@@ -69,8 +69,17 @@ if r: check('Lied aus dem Netz ist zu hoeren', r[3] > -40)
 shell('am', 'force-stop', APP); shell('pm', 'trim-caches', '4096G'); time.sleep(3); clear(); shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
 check('Lied nach geleertem Zwischenspeicher', logged('Lied wieder vorbereitet', 90) and logged('Vorschau bereit', 60)); print('  ', [l.split('videoschnitt: ')[1] for l in log() if 'Aufgebaut' in l])
 # Soundsammlung: aus dem Internet und aus einer Datei fuellen, dann ohne Dienst benutzen
-tap('Gestalten'); time.sleep(3); tap_tool('Ton dazu'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab etwa', 30)); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
-clear(); tap_start('Vorbeizug'); check('Geraeusch vorhoeren', logged('Vorhoeren laeuft', 60)); clear(); tap('In die Sammlung'); check('In die Sammlung geladen', logged('Sammlung: Vorbeizug', 60) and shows('Vorbeizug')); tap('Abbrechen'); time.sleep(2)
+tap('Gestalten'); time.sleep(3); tap_tool('Ton dazu'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab ', 30) and bool(re.search(r'(heute|morgen), \d+\. \w+, etwa \d\d:\d\d Uhr', text())) and 'Erneut versuchen' in text()); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
+clear(); tap_start('Vorbeizug'); check('Geraeusch vorhoeren', logged('Vorhoeren laeuft', 60)); clear(); tap('In die Sammlung'); check('In die Sammlung geladen', logged('Sammlung: Vorbeizug', 60) and shows('Vorbeizug'))
+# Mehrere zugleich: weitersuchen, waehrend geladen wird; oben steht, wie viele es noch sind
+tap('Abbrechen'); time.sleep(1); tap_tool('Musik'); time.sleep(1); tap('Anderes Lied'); tap('Freie Musik im Internet suchen'); time.sleep(1); tap('Drum and Bass'); shows('Nachtlauf', 60); clear(); pace[0] = 1.0
+for song in ('Freiflug', 'Nachtlauf', 'Stueck 1-0', 'Stueck 1-1'): tap_start(song); tap('In die Sammlung')
+print('  ', [t for t, b in screen() if '↓' in t]); check('Mehrere laden zugleich', logged('Sammlung: Nachtlauf', 10) and not any('Sammlung: Freiflug' in l for l in log())); photo('33-parallel'); tap('Abbrechen'); time.sleep(1)
+if 'Fertig' in text(): tap('Fertig')
+mark = [t for t, b in screen() if 'Soundsammlung' in t]; print('   Oben', mark); photo('33-oben'); tap('Soundsammlung'); time.sleep(1); print('   Schlange', [t for t, b in screen() if 'lädt, ' in t or 'wartet' in t or 'Warteschlange' in t]); photo('33-schlange'); layout()
+check('Warteschlange wird leer', logged('Warteschlange leer, 0 gescheitert', 200) and all(logged('Sammlung: ' + s, 5) for s in ('Freiflug', 'Nachtlauf', 'Stueck 1-0', 'Stueck 1-1')) and shows('5 Sounds, zum Anhören antippen')); check('Oben wieder leer', bool(mark) and '↓' in mark[0])
+for song in ('Freiflug', 'Nachtlauf', 'Stueck 1-0', 'Stueck 1-1'): tap('Mehr zu ' + song); tap('Löschen'); time.sleep(1); tap('Löschen'); time.sleep(1)
+tap('Schliessen'); time.sleep(2)
 shell('setprop', 'debug.gyrocut.musik', '""'); before = len(asked)
 tap('Soundsammlung'); check('Sammlung zeigt den Fund', shows('1 Sound, zum Anhören antippen') and shows('Vorbeizug')); clear()
 tap('Aus Dateien'); choose('lied.m4a'); check('Datei in der Sammlung', logged('Sammlung: 1 Dateien', 60) and shows('2 Sounds, zum Anhören antippen') and 'lied' in text()); photo('33-sammlung'); layout(); tap('Schliessen')
@@ -81,8 +90,8 @@ tap('Export'); time.sleep(2); tap_tool('Musiknachweis'); check('Nachweis auch fu
 r = export('sammlung', nachweis='Geräusch: „Vorbeizug“ von Anna Beispiel, https://example.org/lied, Lizenz: CC BY 4.0')
 if r: check('Geraeusch ist zu hoeren', r[3] > -60)
 # Die echten Naturaufnahmen kommen vom National Park Service; dort darf einmal etwas fehlen, aber nicht viel
-tap('Schnitt'); time.sleep(2); tap('Soundsammlung'); tap('Echte Naturgeräusche holen'); time.sleep(2); photo('34-natur'); layout(); clear(); tap('Laden'); logged('Naturaufnahmen ', 420)
-got = [re.search(r'Naturaufnahmen (\d+) von (\d+)', l) for l in log()]; got = [(int(m[1]), int(m[2])) for m in got if m]; print('   Natur', got, [l.split('videoschnitt: ')[1][:200] for l in log() if 'Naturaufnahme ' in l])
+tap('Schnitt'); time.sleep(2); tap('Soundsammlung'); tap('Echte Naturgeräusche holen'); time.sleep(2); photo('34-natur'); layout(); clear(); tap('Laden'); time.sleep(3); photo('34-schlange'); layout(); logged('Warteschlange leer', 420)
+got = [(24 - int(m[1]), 24) for m in (re.search(r'Warteschlange leer, (\d+) gescheitert', l) for l in log()) if m]; print('   Natur', got, [l.split('videoschnitt: ')[1][:200] for l in log() if ' W videoschnitt: Sammlung' in l])
 check('Naturaufnahmen geladen', bool(got) and got[0][0] >= got[0][1] - 3); time.sleep(3); photo('34-geladen'); layout(); tap('Geräusche'); time.sleep(1); print('  ', [t for t, b in screen()][:30])
 clear(); tap_start('Bach im Wald'); check('Naturaufnahme zu hoeren', logged('Vorhoeren laeuft', 30)); tap('Schliessen')
 # Stumme Aufnahme: kein Ton zum Abloesen. Danach Rueckgaengig und Wiederholen, und ein Text hinter dem neuen Filmende rueckt herein

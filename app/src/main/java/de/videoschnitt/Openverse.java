@@ -149,6 +149,13 @@ final class Openverse {
         synchronized void block(long now, long waitMs) { if (waitMs <= 90_000) until = now + waitMs; }
     }
 
+    /** Zeitpunkt in waitMs, mit Tag und Datum: Lange Sperren reichen bis morgen. */
+    static String when(java.time.LocalDateTime now, long waitMs) {
+        java.time.LocalDateTime then = now.plusSeconds(waitMs / 1000 + 59);
+        long days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), then.toLocalDate());
+        return (days == 0 ? "heute" : days == 1 ? "morgen" : then.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN))) + then.format(java.time.format.DateTimeFormatter.ofPattern(", d. MMMM, 'etwa' HH:mm 'Uhr'", Locale.GERMAN));
+    }
+
     /** Wartezeit aus der Kopfzeile Retry-After in Sekunden, sonst eine Minute. */
     static long patience(String header) {
         try { return Math.max(1, Math.min(86_400, Long.parseLong(header.trim()))) * 1000; } catch (RuntimeException e) { return 60_000; }
