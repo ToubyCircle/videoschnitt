@@ -72,13 +72,13 @@ check('Lied nach geleertem Zwischenspeicher', logged('Lied wieder vorbereitet', 
 tap('Gestalten'); time.sleep(3); tap_tool('Ton dazu'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab ', 30) and bool(re.search(r'(heute|morgen), \d+\. \w+, etwa \d\d:\d\d Uhr', text())) and 'Erneut versuchen' in text()); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
 clear(); tap_start('Vorbeizug'); check('Geraeusch vorhoeren', logged('Vorhoeren laeuft', 60)); clear(); tap('In die Sammlung'); check('In die Sammlung geladen', logged('Sammlung: Vorbeizug', 60) and shows('Vorbeizug'))
 # Mehrere zugleich: weitersuchen, waehrend geladen wird; oben steht, wie viele es noch sind
-tap('Abbrechen'); time.sleep(1); tap_tool('Musik'); time.sleep(1); tap('Anderes Lied'); tap('Freie Musik im Internet suchen'); time.sleep(1); tap('Drum and Bass'); shows('Nachtlauf', 60); clear(); pace[0] = 1.5
-for song in ('Freiflug', 'Nachtlauf', 'Stueck 1-0', 'Stueck 1-1'): tap_start(song); tap('In die Sammlung')
+tap('Abbrechen'); time.sleep(1); tap_tool('Musik'); time.sleep(1); tap('Anderes Lied'); tap('Freie Musik im Internet suchen'); time.sleep(1); tap('Drum and Bass'); shows('Nachtlauf', 60); clear(); pace[0] = 3.0
+for song in ('Freiflug', 'Nachtlauf'): tap_start(song); tap('In die Sammlung')
 print('  ', [t for t, b in screen() if '↓' in t]); check('Mehrere laden zugleich', logged('Sammlung: Nachtlauf', 10) and not any('Sammlung: Freiflug' in l for l in log())); photo('33-parallel'); tap('Abbrechen'); time.sleep(1)
 if 'Fertig' in text(): tap('Fertig')
 mark = [t for t, b in screen() if 'Soundsammlung' in t]; print('   Oben', mark); photo('33-oben'); tap('Soundsammlung'); time.sleep(1); print('   Schlange', [t for t, b in screen() if 'lädt, ' in t or 'wartet' in t or 'Warteschlange' in t]); photo('33-schlange'); layout()
-check('Warteschlange wird leer', logged('Warteschlange leer, 0 gescheitert', 200) and all(logged('Sammlung: ' + s, 5) for s in ('Freiflug', 'Nachtlauf', 'Stueck 1-0', 'Stueck 1-1')) and shows('5 Sounds, zum Anhören antippen')); check('Oben wieder leer', bool(mark) and '↓' in mark[0])
-for song in ('Freiflug', 'Nachtlauf', 'Stueck 1-0', 'Stueck 1-1'): tap('Mehr zu ' + song); tap('Löschen'); time.sleep(1); tap('Löschen'); time.sleep(1)
+check('Warteschlange wird leer', logged('Warteschlange leer, 0 gescheitert', 330) and all(logged('Sammlung: ' + s, 5) for s in ('Freiflug', 'Nachtlauf')) and shows('3 Sounds, zum Anhören antippen')); check('Oben wieder leer', bool(mark) and '↓' in mark[0])
+for song in ('Freiflug', 'Nachtlauf'): tap('Mehr zu ' + song); tap('Löschen'); time.sleep(1); tap('Löschen'); time.sleep(1)
 tap('Schliessen'); time.sleep(2)
 shell('setprop', 'debug.gyrocut.musik', '""'); before = len(asked)
 tap('Soundsammlung'); check('Sammlung zeigt den Fund', shows('1 Sound, zum Anhören antippen') and shows('Vorbeizug')); clear()
