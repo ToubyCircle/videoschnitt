@@ -616,6 +616,8 @@ final class Project {
         for (int[] r : spots) {
             List<long[]> taken = new ArrayList<>(wanted);
             taken.addAll(banned);
+            // Liegt der Stoss selbst schon ganz in einer Markierung, gelten deren Grenzen
+            if (AutoCut.without(r[0], r[1], AutoCut.merge(taken)).isEmpty()) continue;
             boolean fresh = false;
             for (long[] x : AutoCut.without(Math.max(0, r[0] - AIR), Math.min(c.sourceMs, r[1] + AIR), AutoCut.merge(taken))) if (x[1] - x[0] >= 40) { banned.add(x); fresh = true; }
             if (fresh) n++;
