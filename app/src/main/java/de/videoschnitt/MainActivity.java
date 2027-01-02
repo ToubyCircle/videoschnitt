@@ -363,7 +363,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private void turn() {
         double ratio = Film.canvas(shown, raw);
         // Auf aufgeklappten Geraeten und Tablets dreht Android nicht mit, sondern zeigt die App dann verkleinert mit schwarzen Raendern
-        boolean large = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        boolean large = getResources().getConfiguration().smallestScreenWidthDp >= 600 || Math.max(m.widthPixels, m.heightPixels) < 1.5 * Math.min(m.widthPixels, m.heightPixels);
         setRequestedOrientation(!full || ratio == 1 || large ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ratio > 1 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
     }
 
