@@ -33,6 +33,52 @@ final class Telemetry {
 
     boolean hasMotion() { return times.length > 1; }
 
+    /** Alles in einem Block, um es aufzubewahren. */
+    ByteBuffer pack() {
+        byte[] name = camera.getBytes(StandardCharsets.UTF_8), glass = lens == null ? new byte[0] : lens.name.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer b = ByteBuffer.allocate(200 + name.length + glass.length + 24 * times.length).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(times.length).putInt(width).putInt(height).putDouble(readoutMs).put((byte) ((stabilised ? 1 : 0) | (flat ? 2 : 0) | (upright ? 4 : 0) | (lens == null ? 0 : 8)));
+        b.putInt(name.length).put(name);
+        if (lens != null) {
+            b.putInt(glass.length).put(glass).putDouble(lens.fx).putDouble(lens.fy).putDouble(lens.cx).putDouble(lens.cy).putDouble(lens.readoutMs);
+            for (double k : lens.k) b.putDouble(k);
+        }
+        for (double t : times) b.putDouble(t);
+        for (double q : quats) b.putFloat((float) q);
+        b.flip();
+        return b;
+    }
+
+    /** Gegenstueck zu pack(). Wirft bei beschaedigten Daten eine RuntimeException. */
+    static Telemetry unpack(ByteBuffer b) {
+        b.order(ByteOrder.LITTLE_ENDIAN);
+        Telemetry t = new Telemetry();
+        int n = b.getInt();
+        t.width = b.getInt(); t.height = b.getInt(); t.readoutMs = b.getDouble();
+        byte flags = b.get();
+        t.stabilised = (flags & 1) != 0; t.flat = (flags & 2) != 0; t.upright = (flags & 4) != 0;
+        t.camera = string(b);
+        if ((flags & 8) != 0) {
+            String glass = string(b);
+            double fx = b.getDouble(), fy = b.getDouble(), cx = b.getDouble(), cy = b.getDouble(), readout = b.getDouble();
+            t.lens = new Lens(glass, fx, fy, cx, cy, new double[] {b.getDouble(), b.getDouble(), b.getDouble(), b.getDouble()}, readout);
+        }
+        if (n < 0 || b.remaining() != 24L * n) throw new IllegalArgumentException("Laenge");
+        t.times = new double[n];
+        for (int i = 0; i < n; i++) t.times[i] = b.getDouble();
+        t.quats = new double[4 * n];
+        for (int i = 0; i < 4 * n; i++) t.quats[i] = b.getFloat();
+        return t;
+    }
+
+    private static String string(ByteBuffer b) {
+        int n = b.getInt();
+        if (n < 0 || n > 10_000) throw new IllegalArgumentException("Name");
+        byte[] s = new byte[n];
+        b.get(s);
+        return new String(s, StandardCharsets.UTF_8);
+    }
+
     private static final class Track {
         String format = "";
         long timescale = 1;

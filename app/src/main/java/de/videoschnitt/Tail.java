@@ -72,14 +72,55 @@ final class Tail {
 
     private static File folder(Context c, boolean export) { return new File(c.getCacheDir(), export ? "nachlauf-film" : "nachlauf"); }
 
-    /** Loescht alles Vorbereitete: vor und nach dem Export, fuer die Vorschau beim Start. */
+    private static volatile File root;
+
+    /** Beim Start: Was fuer die Vorschau schon vorbereitet wurde, gilt weiter, solange Platz ist. */
+    static void open(Context c) {
+        root = folder(c, false);
+        new Thread(() -> Keep.prune(root, 300_000_000), "Aufraeumen").start();
+    }
+
+    private File index() { return new File(root, java.util.UUID.nameUUIDFromBytes(key().getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".zeiten"); }
+
+    /** Holt zurueck, was ein frueherer Lauf der App fuer die Vorschau vorbereitet hat. */
+    private boolean revive() {
+        if (export || root == null) return false;
+        File f = index();
+        if (f.length() == 0) return false;
+        Stock s = new Stock();
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
+            String name = in.readUTF();
+            int n = in.readInt();
+            for (int i = 0; i < n; i++) {
+                File p = new File(root, name + i + ".jpg");
+                if (p.length() == 0) return false;
+                s.files.add(p);
+                s.times.add(in.readLong());
+            }
+        } catch (IOException e) { return false; }
+        if (s.files.isEmpty()) return false;
+        PREVIEW.put(key(), s);
+        return true;
+    }
+
+    private void keep(Stock s, String name) {
+        if (export || root == null || s.files.isEmpty()) return;
+        File f = index();
+        try (java.io.DataOutputStream out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(f)))) {
+            out.writeUTF(name);
+            out.writeInt(s.times.size());
+            for (long t : s.times) out.writeLong(t);
+        } catch (IOException e) { f.delete(); }
+    }
+
+    /** Loescht alles Vorbereitete vor und nach dem Export. */
     static void clear(Context c, boolean export) {
         (export ? EXPORT : PREVIEW).clear();
         File[] all = folder(c, export).listFiles();
         if (all != null) for (File f : all) if (!f.delete()) Log.w("videoschnitt", "Zwischenbild bleibt liegen");
     }
 
-    static int missing(List<Tail> tails) { int n = 0; for (Tail t : tails) if (!t.stocks().containsKey(t.key())) n++; return n; }
+    static int missing(List<Tail> tails) { int n = 0; for (Tail t : tails) if (!t.stocks().containsKey(t.key()) && !t.revive()) n++; return n; }
 
     /** Liest, was noch fehlt. Klappt es an einer Stelle nicht, bleibt dort im Uebergang das letzte Bild stehen. */
     static void prepare(Context c, List<Tail> tails, IntConsumer percent, BooleanSupplier cancelled) {
@@ -130,13 +171,14 @@ final class Tail {
         w = Math.max(2, (int) Math.round(w * k)); h = Math.max(2, (int) Math.round(h * k));
         File dir = folder(c, export);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Kein Platz für Zwischenbilder");
-        String name = ++count + "-";
+        String name = (export ? "" : java.util.UUID.randomUUID()) + "" + ++count + "-";
         Look.pictures(c, uri, fromUs / 1000.0, Math.min(fromUs + spareUs, fromUs + TransitionEffect.BOTH_US * rate()) / 1000.0, rate() * 1000 / 30 - 9, w, h, (b, ms) -> {
             File f = new File(dir, name + s.files.size() + ".jpg");
             try (OutputStream out = new BufferedOutputStream(new FileOutputStream(f))) { b.compress(Bitmap.CompressFormat.JPEG, export ? 95 : 88, out); }
             s.files.add(f);
             s.times.add(Math.round(ms * 1000));
         }, cancelled);
+        if (!cancelled.getAsBoolean()) keep(s, name);
         Log.i("videoschnitt", "Nachlauf vorbereitet: " + s.files.size() + " Bilder mit " + w + "x" + h);
     }
 

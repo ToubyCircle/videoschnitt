@@ -172,8 +172,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         long began = SystemClock.uptimeMillis();
         Pcm.init(this);
         Lettering.init(this);
-        if (state == null) Tail.clear(this, false);
-        else { saving = state.getString("saving"); collecting = state.getInt("collecting"); thenBeat = state.getBoolean("thenBeat"); }
+        Tail.open(this);
+        if (state != null) { saving = state.getString("saving"); collecting = state.getInt("collecting"); thenBeat = state.getBoolean("thenBeat"); }
         bind(Project.load(this));
         restoreStep();
         saved = project.write();
@@ -687,6 +687,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool("Bearbeiten", R.drawable.i_edit, this::openSound);
             tool("Hier leiser", R.drawable.i_sound, () -> duck(s));
             if (!s.levels.isEmpty()) tool("Wieder gleich laut", R.drawable.i_sound, () -> { s.levels.clear(); timeline.forgetPoint(); onMoved(); });
+            if (s == project.music && s.beats != null && s.beats.found()) tool("Schnittstellen", R.drawable.i_mark, () -> editCuts(() -> { }));
             if (s == project.music) tool("Anderes Lied", R.drawable.i_music, this::chooseMusic); else tool("Teilen", R.drawable.i_split, this::splitSound);
             tool("Löschen", R.drawable.i_trash, () -> { if (s == project.music) project.music = null; else project.sounds.remove(s); picked = null; changed(); });
         } else if (step == CUT) {
@@ -964,7 +965,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 if (problem[0] != null) toast(problem[0]);
                 load();
             };
-            if (panelScroll.getVisibility() != View.VISIBLE) {
+            if (panelScroll.getVisibility() != View.VISIBLE && !Steadies.stored(this, shown)) {
                 quiet();
                 work("Stabilisierung wird berechnet", (percent, stop) -> problem[0] = Steadies.prepare(this, now, percent, stop::get), done);
                 return;
@@ -3460,6 +3461,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         SeekBar pace = slider(box, PACES.length - 1, kept("takt.stufe", before), often);
         pace.setContentDescription("Schnitttempo");
         TextView paceText = (TextView) box.getChildAt(box.getChildCount() - 2);
+        Button spots = button("", null);
+        spots.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        spots.setPadding(0, 0, 0, 0);
+        spots.setTextColor(getColor(R.color.accent));
+        spots.setContentDescription("Schnittstellen im Lied");
+        box.addView(spots);
+        RadioGroup where = radios(new String[] {"Nur an meinen Stellen schneiden", "Dazwischen darf die App selbst schneiden"}, kept("takt.nur", 1) == 1 ? 0 : 1);
+        box.addView(where);
+        TextView reach = label("", 13);
+        box.addView(reach);
         EditText title = new EditText(this);
         title.setHint("Titel am Anfang (freiwillig)");
         title.setSingleLine();
@@ -3513,15 +3524,33 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         longer[0] = () -> {
             start.tell();
             long film = filmOf(length.getProgress());
+            int all = project.music.cuts.size(), in = 0;
+            boolean only = all > 0 && !(where.getCheckedRadioButtonId() != 0);
+            for (long c : project.music.cuts) if (c > start.ms() + 80 && c < start.ms() + film - wait.getAsLong()) in++;
+            spots.setText(twoLines("Schnittstellen im Lied ▸", all == 0 ? "Beim Anhören selbst markieren, wo geschnitten werden soll" : all == 1 ? "1 Stelle markiert" : all + " Stellen markiert"));
+            where.setVisibility(all == 0 ? View.GONE : View.VISIBLE);
+            reach.setText(in == all ? "" : in + " von " + all + " Stellen liegen in dem Teil des Lieds, den der Film benutzt. Länge und Liedbeginn bestimmen ihn.");
+            reach.setVisibility(in == all ? View.GONE : View.VISIBLE);
+            for (View v : new View[] {pace, paceText, shortest}) { v.setEnabled(!only); v.setAlpha(only ? 0.4f : 1); }
             StringBuilder says = new StringBuilder();
             if (length.getProgress() == length.getMax()) says.append("Mehr geht nicht: So lang sind deine Aufnahmen ohne die gesperrten Stellen. ");
             if (film - wait.getAsLong() > beats.times[beats.times.length - 1] - start.ms()) says.append("Das Lied ist kürzer und wiederholt sich im Takt. ");
-            long clips = Math.round(film / Math.max(least[0] * 1000, (2 << pace.getProgress()) * 60_000 / beats.bpm));
+            long clips = only ? in + 1 : Math.round(film / Math.max(least[0] * 1000, (2 << pace.getProgress()) * 60_000 / beats.bpm));
             if (clips > 300) says.append("Das werden etwa ").append(clips).append(" Clips, Vorschau und Export brauchen dann länger.");
             limit.setText(says.toString().trim());
             limit.setVisibility(says.length() == 0 ? View.GONE : View.VISIBLE);
         };
         longer[0].run();
+        where.setOnCheckedChangeListener((g, id) -> longer[0].run());
+        spots.setOnClickListener(v -> {
+            start.stop();
+            editCuts(() -> {
+                // Wer Stellen markiert, will genau diesen Teil des Lieds und nicht irgendeine starke Stelle
+                if (!project.music.cuts.isEmpty()) strong.setChecked(false);
+                if (!project.music.cuts.isEmpty() && project.music.cuts.get(0) < start.ms()) start.begin(0);
+                longer[0].run();
+            });
+        });
         rest.addView(start);
         strong.setOnCheckedChangeListener((v, on) -> start.strongest(on));
         CheckBox ramps = check(rest, "Einzelne Teile passend zur Musik beschleunigen");
@@ -3572,15 +3601,120 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                     plan.leastMs = shortest.getProgress() * 500L;
                     plan.strong = strong.isChecked(); plan.mute = mute.isChecked(); plan.ramps = ramps.isChecked();
                     plan.fastest = FASTEST[fastest.getProgress()];
+                    plan.only = !(where.getCheckedRadioButtonId() != 0);
                     plan.mixed = order.getCheckedRadioButtonId() != 0;
                     plan.leadMs = wait.getAsLong();
                     if (!plan.strong) plan.fromMs = start.ms();
                     plan.title = title.getText().toString().trim();
                     project.theme = theme[0];
                     cut(plan);
-                }).setOnDismissListener(d -> { start.stop(); kit().edit().putInt("takt.folge", order.getCheckedRadioButtonId() != 0 ? 1 : 0).putInt("takt.vorlauf", lead.getProgress()).putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
+                }).setOnDismissListener(d -> { start.stop(); kit().edit().putInt("takt.nur", !(where.getCheckedRadioButtonId() != 0) ? 1 : 0).putInt("takt.folge", order.getCheckedRadioButtonId() != 0 ? 1 : 0).putInt("takt.vorlauf", lead.getProgress()).putInt("takt.schnellstens", fastest.getProgress()).putInt("takt.laenge", length.getProgress() + 1 == most && most < kept("takt.laenge", 12) ? kept("takt.laenge", 12) : length.getProgress() + 1).putInt("takt.stufe", pace.getProgress()).putInt("takt.mindest", shortest.getProgress())
                         .putInt("takt.stark", strong.isChecked() ? 1 : 0).putInt("takt.stumm", mute.isChecked() ? 1 : 0).putInt("takt.rampen", ramps.isChecked() ? 1 : 0)
                         .putString("takt.titel", title.getText().toString().trim()).apply(); }).show();
+    }
+
+    /** Stellen im Lied markieren, an denen geschnitten werden soll: anhoeren und mittippen oder hinschieben. done: nach dem Uebernehmen. */
+    private void editCuts(Runnable done) {
+        Project.Sound song = project.music;
+        pause();
+        silence();
+        LinearLayout box = column();
+        box.setPadding(0, dp(6), 0, 0);
+        TextView state = label("", 14);
+        state.setPadding(dp(22), 0, dp(22), dp(6));
+        box.addView(state);
+        SeekBar whole = new SeekBar(this);
+        whole.setContentDescription("Stelle im ganzen Lied");
+        whole.setMax((int) song.sourceMs);
+        whole.setPadding(dp(22), dp(10), dp(22), dp(10));
+        android.media.MediaPlayer[] mine = {null};
+        SongMarks[] marks = {null};
+        Runnable[] tell = {null};
+        LinearLayout row = new LinearLayout(this), fine = new LinearLayout(this);
+        row.setPadding(dp(14), 0, dp(14), 0);
+        fine.setPadding(dp(14), 0, dp(14), 0);
+        marks[0] = new SongMarks(this, song, new SongMarks.Listener() {
+            @Override public void onMoved(long ms) { if (mine[0] != null && sample == mine[0]) mine[0].seekTo(ms, android.media.MediaPlayer.SEEK_CLOSEST); tell[0].run(); }
+            @Override public void onChanged() { tell[0].run(); }
+        });
+        box.addView(marks[0], new LinearLayout.LayoutParams(-1, -2));
+        box.addView(whole);
+        CheckBox snap = new CheckBox(this);
+        snap.setText("Auf den nächsten Schlag einrasten");
+        snap.setChecked(kept("stellen.takt", 1) == 1);
+        snap.setMinHeight(dp(44));
+        Button play = button("Anhören", null), here = button("Hier schneiden", null);
+        play.setTextColor(getColor(R.color.accent));
+        here.setTextColor(getColor(R.color.accent));
+        here.setTextSize(17);
+        row.addView(play, new LinearLayout.LayoutParams(0, dp(60), 1));
+        row.addView(here, new LinearLayout.LayoutParams(0, dp(60), 1));
+        box.addView(row);
+        fine.addView(button("Früher", v -> marks[0].nudge(-1, snap.isChecked())), new LinearLayout.LayoutParams(0, -2, 1));
+        fine.addView(button("Löschen", v -> marks[0].remove()), new LinearLayout.LayoutParams(0, -2, 1));
+        fine.addView(button("Später", v -> marks[0].nudge(1, snap.isChecked())), new LinearLayout.LayoutParams(0, -2, 1));
+        box.addView(fine);
+        LinearLayout edge = column();
+        edge.setPadding(dp(16), 0, dp(16), 0);
+        edge.addView(snap);
+        box.addView(edge);
+        tell[0] = () -> {
+            int n = marks[0].cuts.size(), at = marks[0].selected();
+            state.setText(n == 0 ? clock(marks[0].position()) + " · Spiele das Lied ab und tippe im richtigen Moment auf „Hier schneiden“." : clock(marks[0].position()) + " · " + (n == 1 ? "1 Schnittstelle" : n + " Schnittstellen") + (at < 0 ? "" : ", gewählt: " + clock(marks[0].cuts.get(at))));
+            whole.setProgress((int) marks[0].position());
+            for (int i = 0; i < fine.getChildCount(); i++) { fine.getChildAt(i).setEnabled(at >= 0); fine.getChildAt(i).setAlpha(at >= 0 ? 1 : 0.35f); }
+            play.setText(mine[0] != null && sample == mine[0] && mine[0].isPlaying() ? "Pause" : "Anhören");
+        };
+        whole.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) { if (user) { marks[0].position(p); if (mine[0] != null && sample == mine[0]) mine[0].seekTo(p, android.media.MediaPlayer.SEEK_CLOSEST); tell[0].run(); } }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        Runnable[] run = {null};
+        run[0] = () -> {
+            if (mine[0] == null || sample != mine[0] || !mine[0].isPlaying()) { tell[0].run(); return; }
+            marks[0].position(mine[0].getCurrentPosition());
+            tell[0].run();
+            marks[0].postDelayed(run[0], 30);
+        };
+        play.setOnClickListener(v -> {
+            if (mine[0] != null && sample == mine[0]) {
+                if (mine[0].isPlaying()) { mine[0].pause(); tell[0].run(); return; }
+            } else {
+                silence();
+                java.io.File exact = Pcm.get(song.uri);
+                mine[0] = sample = android.media.MediaPlayer.create(this, exact == null ? Uri.parse(song.uri) : Uri.fromFile(exact));
+                if (sample == null) { toast("Das Lied lässt sich nicht abspielen"); return; }
+                mine[0].setOnCompletionListener(x -> tell[0].run());
+                mine[0].seekTo(marks[0].position(), android.media.MediaPlayer.SEEK_CLOSEST);
+            }
+            mine[0].start();
+            run[0].run();
+        });
+        // Beim Mittippen hoert man den Ton etwas spaeter, als der Player zaehlt
+        here.setOnClickListener(v -> {
+            boolean playing = mine[0] != null && sample == mine[0] && mine[0].isPlaying();
+            long at = playing ? Math.max(0, mine[0].getCurrentPosition() - 80) : marks[0].position();
+            if (!marks[0].add(at, snap.isChecked()) && !playing) toast("Hier ist schon eine Schnittstelle");
+        });
+        tell[0].run();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Schnittstellen im Lied").setView(scroll).setNegativeButton("Abbrechen", null).setNeutralButton("Alle löschen", null)
+                .setOnDismissListener(x -> { keep("stellen.takt", snap.isChecked() ? 1 : 0); if (mine[0] != null && sample == mine[0]) silence(); })
+                .setPositiveButton("Übernehmen", (x, w) -> {
+                    if (song != project.music || song.cuts.equals(marks[0].cuts)) { done.run(); return; }
+                    song.cuts.clear();
+                    song.cuts.addAll(marks[0].cuts);
+                    for (Project.Clip c : project.clips) if (c.auto) project.stale = true;
+                    save(); // an Bild und Ton aendert sich erst beim naechsten Schnitt etwas
+                    refresh();
+                    Log.i("videoschnitt", "Schnittstellen" + song.cuts);
+                    done.run();
+                }).create();
+        d.setCanceledOnTouchOutside(false);
+        d.show();
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> marks[0].clear());
     }
 
     private static final int[] FASTEST = {2, 3, 4, 6, 8};
@@ -3659,6 +3793,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         private long place() { return whole && bar.getProgress() == 0 ? 0 : beats.times[Math.min(beats.times.length - 1, beats.firstDownbeat + 4 * bar.getProgress())]; }
 
         private void show(long ms) { bar.setProgress(Math.max(0, Math.min(bar.getMax(), Math.round((beats.nearest(ms) - beats.firstDownbeat) / 4f)))); }
+
+        /** Beginnt das Lied hier statt an der bisherigen Stelle. */
+        void begin(long ms) {
+            show(ms);
+            at = place();
+            strongest = false;
+            tell();
+        }
 
         private void step(int bars) {
             bar.setProgress(bar.getProgress() + bars);
@@ -3759,6 +3901,13 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             // Ab hier zaehlen die Schlaege ab dem Anfang des Films, vor der Musik sind es gedachte
             Beats beats = heard.after(start, lead);
             int first = 0;
+            AutoCut.Marks marks = null;
+            if (!music.cuts.isEmpty()) {
+                List<Long> at = new ArrayList<>();
+                long from = loop == null ? 0 : Grains.round(song.times[loop[0]]), to = loop == null ? 0 : from + Grains.round(song.times[loop[1]] - song.times[loop[0]]);
+                for (long c : music.cutsHeard(from, to, song.times[start] + length)) { long t = c - song.times[start] + lead; if (t > lead + 80 && t < length - 80) at.add(t); }
+                if (!at.isEmpty()) { marks = new AutoCut.Marks(beats, at, plan.only); beats = marks.beats; }
+            }
             List<AutoCut.Source> sources = new ArrayList<>();
             for (Project.Clip c : source) {
                 Scenes s = scenes.get(c.uri);
@@ -3773,8 +3922,23 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             int in = -1;
             for (int i = source.size() - 1; opening != null && i >= 0; i--) if (source.get(i).uri.equals(opening.uri)) in = i;
             AutoCut.Result result = AutoCut.cut(beats, first, length, pace, plan.leastMs, plan.ramps ? plan.fastest : 1, sources, lead > 0 ? song.lead(lead) : -1,
-                    in, in < 0 ? null : new long[] {(long) (opening.from / source.get(in).speed), (long) Math.ceil(opening.to / source.get(in).speed)}, plan.mixed ? new java.util.Random() : null);
+                    in, in < 0 ? null : new long[] {(long) (opening.from / source.get(in).speed), (long) Math.ceil(opening.to / source.get(in).speed)}, plan.mixed ? new java.util.Random() : null, marks);
             List<AutoCut.Piece> pieces = result.pieces;
+            int hit = 0, more = 0;
+            if (marks != null) {
+                java.util.Set<Long> wanted = new java.util.HashSet<>();
+                for (int i = 0; i < marks.at.length; i++) if (marks.at[i] && marks.beats.times[i] < result.durationMs - 40) wanted.add(marks.beats.times[i]);
+                long t = 0;
+                AutoCut.Piece last = null;
+                for (AutoCut.Piece p : pieces) {
+                    boolean goesOn = last != null && last.source == p.source && Math.abs(last.startMs + last.sourceMs() - p.startMs) < 5; // nur ein Tempowechsel
+                    if (last != null && !goesOn) { if (wanted.remove(t)) hit++; else more++; }
+                    t += p.durationMs;
+                    last = p;
+                }
+                Log.i("videoschnitt", "Schnittstellen " + hit + " von " + (hit + wanted.size()) + ", weitere " + more + (plan.only ? ", nur diese" : ""));
+            }
+            int struck = hit, left = marks == null ? 0 : marks.count, extra = more;
             if (pieces.isEmpty()) { toast("Das freie Material ist dafür zu kurz"); return; }
             List<Project.Clip> made = new ArrayList<>();
             for (AutoCut.Piece p : pieces) {
@@ -3832,6 +3996,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             for (Project.Clip c : made) lengths.append(' ').append(c.name.replace(' ', '_')).append('@').append(c.startMs).append('-').append(c.endMs);
             Log.i("videoschnitt", "Stellen" + lengths);
             if (result.missed > 0) toast("Achtung: " + result.missed + (result.missed == 1 ? " gewünschter Bereich passt" : " gewünschte Bereiche passen") + " nicht ganz hinein. Stelle den Film länger ein.");
+            else if (left > 0) toast(made.size() + (made.size() == 1 ? " Clip, " : " Clips, ") + (struck >= left ? "alle deine Schnittstellen sitzen" : struck + " von " + left + " deiner Schnittstellen sitzen. Sonst war der Film oder eine Aufnahme zu kurz")
+                    + (plan.only && extra > 0 ? ". " + extra + (extra == 1 ? " weiterer Schnitt war" : " weitere Schnitte waren") + " nötig, weil keine Aufnahme lang genug ist" : ""));
             else toast(made.size() == 1 ? "Ein Clip, passend zum Takt" : made.size() + " Clips, alle Schnitte liegen auf dem Takt");
         });
     }

@@ -94,47 +94,6 @@ tap('Schnitt'); time.sleep(2); tap('Soundsammlung'); tap('Echte Naturgeräusche 
 got = [(24 - int(m[1]), 24) for m in (re.search(r'Warteschlange leer, (\d+) gescheitert', l) for l in log()) if m]; print('   Natur', got, [l.split('videoschnitt: ')[1][:200] for l in log() if ' W videoschnitt: Sammlung' in l])
 check('Naturaufnahmen geladen', bool(got) and got[0][0] >= got[0][1] - 3); time.sleep(3); photo('34-geladen'); layout(); tap('Geräusche'); time.sleep(1); print('  ', [t for t, b in screen()][:30])
 clear(); tap_start('Bach im Wald'); check('Naturaufnahme zu hoeren', logged('Vorhoeren laeuft', 30)); tap('Schliessen')
-# Stumme Aufnahme: kein Ton zum Abloesen. Danach Rueckgaengig und Wiederholen, und ein Text hinter dem neuen Filmende rueckt herein
-films = lambda: (re.search(r' / (\d+:\d\d,\d)', text()) or ['', ''])[1]
-tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); tap('Übernehmen'); time.sleep(2); tap('Videos auswählen'); choose('flug-zwei.mp4'); shows('Format des Films', 60); tap('Übernehmen'); shows('Video dazu', 60); takeover(hard=False)
-check('Von Hand ohne Rueckfrage', shows('/ 0:12,0') and 'In den Schnitt' not in text()); check('Nichts zu wiederholen', 'Wiederholen' not in text())
-tap('Gestalten'); time.sleep(2); clip_tap(); clear(); tap_tool('Ton ablösen'); check('Stummes wird erkannt', logged('Kein Ton zum Abloesen', 20) and 'Teilen' not in text()); deselect()
-pull(900); pull(900); pull(900); tap_tool('Text dazu'); shell('input', 'text', 'Ende'); time.sleep(1); tap('Übernehmen'); time.sleep(3); tap('Fertig'); deselect(); late = where()
-tap('Schnitt'); time.sleep(2); [pull(-900) for _ in range(5)]; pull(300); cut_at = where(); clip_tap(-20); tap_tool('Teilen'); time.sleep(3); tap_tool('Löschen'); time.sleep(3); short = films(); print('   Text bei', late, 'geteilt bei', cut_at, 'Film jetzt', short)
-tap('Rückgängig'); time.sleep(3); back = films(); check('Rueckgaengig', back.startswith('0:12') and shows('Wiederholen')); tap('Wiederholen'); time.sleep(3); check('Wiederholen', films() == short and short != back and 'Wiederholen' not in text()); photo('37-wiederholt'); layout()
-tap('Gestalten'); time.sleep(2); [pull(900) for _ in range(3)]; x1, y1, x2, y2 = timeline(); shell('input', 'tap', str((x1 + x2) // 2 - 15), str(y1 + int((y2 - y1) * 0.8))); time.sleep(2); check('Spaeter Text bleibt erreichbar', late > cut_at + 1 and shows('Bearbeiten', 8)); photo('37-text'); deselect()
-tap('Schnitt'); time.sleep(2); [pull(-900) for _ in range(2)]; pull(140); clip_tap(-20); tap_tool('Teilen'); time.sleep(3); clip_tap(-25); time.sleep(1); clear(); tap_tool('Löschen'); check('Text wandert mit seiner Szene', logged('Mitgewandert 1', 20)); print('   Film danach', films()); photo('37-gewandert')
-# Aufgeklapptes Geraet, hochkant und quer: Das Vollbild nimmt den ganzen Bildschirm ein, auch fuer hohe Filme auf quer gehaltenem Geraet
-tap('Export'); time.sleep(2); tap_tool('Format'); tap('Hoch 9:16'); tap('Übernehmen'); time.sleep(4)
-shell('wm', 'size', '1812x2176'); time.sleep(6); photo('38-aufgeklappt'); layout(); shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('wm', 'set-ignore-orientation-request', 'true'); tap('Vollbild'); time.sleep(4); boxes = []
-if 'Got it' in text(): tap('Got it')
-for turn in ('0', '1'): shell('settings', 'put', 'system', 'user_rotation', turn); time.sleep(5); boxes.append(([b for t, b in screen() if t == 'Bild'] or [[0] * 4])[0]); photo('38-gross-' + turn)
-print('   Aufgeklappt', boxes); check('Vollbild aufgeklappt', boxes[0] == [0, 0, 1812, 2176] and boxes[1] == [0, 0, 2176, 1812])
-shell('settings', 'put', 'system', 'user_rotation', '0'); time.sleep(3)
-if 'Vollbild beenden' not in text(): shell('input', 'tap', '900', '500'); time.sleep(1)
-tap('Vollbild beenden'); shell('wm', 'set-ignore-orientation-request', 'false'); shell('wm', 'size', 'reset'); time.sleep(6)
-# Erschuetterungen: dieselbe Aufnahme, aber von 3,0 bis 3,3 s ruettelt es in den Lagedaten heftig
-import math, struct
-data = bytearray(open('ci/wackel.mp4', 'rb').read()); spots = []
-for m in re.finditer(rb'\x0d(....)\x15(....)\x1d(....)\x25(....)', bytes(data), re.S):
-    q = [struct.unpack('<f', g)[0] for g in m.groups()]
-    if abs(sum(v * v for v in q) - 1) < 0.01: spots.append((m.start(), q))
-print('   Lagedaten', len(spots)); rate = len(spots) / 6
-for i, (at, (w, x, y, z)) in enumerate(spots):
-    if 3.0 <= i / rate < 3.3:
-        half = math.radians(3 * math.sin((i / rate - 3) * 2 * math.pi * 25)) / 2; c, s = math.cos(half), math.sin(half)
-        for k, v in enumerate((w * c - x * s, x * c + w * s, y * c + z * s, z * c - y * s)): struct.pack_into('<f', data, at + 1 + 5 * k, v)
-open('ci/stoss.mp4', 'wb').write(data)
-adb('push', 'ci/stoss.mp4', '/sdcard/Download/stoss.mp4', timeout=120); shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/stoss.mp4'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(3)
-tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); tap('Übernehmen'); time.sleep(2); clear(); tap('Videos auswählen'); choose('stoss.mp4'); shows('Format des Films', 60); tap('Übernehmen'); check('Erschuetterung erkannt', shows('Video dazu', 60) and logged('Erschuetterungen in stoss.mp4: 1 ', 60) and shows('zeigen starke Erschütterungen'))
-got = re.search(r': 1 (\d+)-(\d+)/(\d+)', [l for l in log() if 'Erschuetterungen in' in l][-1]); print('   Bereich', got and got.groups()); check('An der richtigen Stelle', bool(got) and abs(int(got[1]) - 3000) <= 100 and abs(int(got[2]) - 3300) <= 100)
-tap_tool('Nächste Erschütterung'); time.sleep(2); print('   Gesprungen nach', where()); check('Sprung zur Erschuetterung', abs(where() - 3) < 0.2); photo('39-erschuettert'); layout()
-def orange():
-    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout; w = int.from_bytes(raw[:4], 'little'); x1, y1, x2, y2 = timeline()
-    return sum(1 for y in range(y1, y2, 2) for x in range(0, w, 2) if raw[16 + 4 * (y * w + x)] > 240 and 60 < raw[17 + 4 * (y * w + x)] < 170 and raw[18 + 4 * (y * w + x)] < 75)
-seen = orange(); print('   Zacken', seen); check('Zacken sichtbar', seen > 20)
-x1, y1, x2, y2 = timeline(); clear(); shell('input', 'tap', str((x1 + x2) // 2 + 25), str(y1 + 170)); time.sleep(2); check('Antippen sperrt die Stelle', logged('Erschuetterung gesperrt', 15) and shows('Markierung löschen') and shows('Muss rein')); photo('39-gesperrt'); layout()
-tap('Rückgängig'); time.sleep(3); clear(); tap_tool('Erschütterungen sperren'); check('Alle gesperrt', logged('Erschuetterungen gesperrt 1', 15)); photo('39-alle'); takeover(hard=False); print('   Film ohne Erschuetterung', films()); check('Erschuetterung ist nicht im Film', films() == '0:05,1'); photo('39-schnitt')
 # Ein vorhandenes Projekt ueberschreiben, auch wenn es gerade offen ist
 for again in (False, True):
     tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'Weg']; time.sleep(1); tap('Übernehmen'); time.sleep(2)

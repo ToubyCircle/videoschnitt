@@ -59,7 +59,7 @@ final class Shocks {
                 return out;
             } catch (IOException e) { out.clear(); }
         }
-        Telemetry t = Steadies.telemetry(c, uri, false, p -> { }, () -> false);
+        Telemetry t = Steadies.full(c, uri, p -> { }, () -> false);
         if (t != null && t.hasMotion()) out.addAll(Shock.find(t.times, t.quats));
         folder.mkdirs();
         try (DataOutputStream o = new DataOutputStream(new FileOutputStream(kept))) {

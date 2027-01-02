@@ -299,7 +299,7 @@ for _ in range(5): # ein haengender Startbildschirm des Emulators verdeckt sonst
 check('Start', shows('Videos auswählen', 60)); photo('1-leer')
 
 # Jeder Teil laeuft fuer sich; auf GitHub gleichzeitig auf eigenen Emulatoren
-for part in os.environ.get('TEIL', 'schnitt ruhe netz ton').split():
+for part in os.environ.get('TEIL', 'schnitt ruhe netz ton neu').split():
     exec(compile(open(f'ci/teil_{part}.py').read(), f'teil_{part}.py', 'exec'), globals())
 clear()
 for l in crashed[:40]: print('LOG', l[:220])

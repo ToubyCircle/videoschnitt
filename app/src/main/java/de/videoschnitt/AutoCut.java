@@ -53,6 +53,41 @@ final class AutoCut {
         long sourceMs() { return durationMs * speed; }
     }
 
+    /** Vom Nutzer im Lied markierte Schnittstellen. */
+    static final class Marks {
+        /** Das Raster, in dem die naechsten Schlaege genau auf den Stellen liegen. */
+        final Beats beats;
+        /** true bei jedem Schlag, der eine Stelle ist. */
+        final boolean[] at;
+        /** Nur dort schneiden; sonst darf die Automatik dazwischen auch. */
+        final boolean only;
+        /** So viele Stellen sind untergekommen. */
+        final int count;
+
+        /** ms: die Stellen in der Zeit von beats. Sehr dicht beieinander zaehlt nur die erste. */
+        Marks(Beats beats, List<Long> ms, boolean only) {
+            long[] t = beats.times.clone();
+            at = new boolean[t.length];
+            int last = 0, n = 0;
+            List<Long> sorted = new ArrayList<>(ms);
+            java.util.Collections.sort(sorted);
+            for (long m : sorted) {
+                int i = Math.max(last + 1, beats.nearest(m));
+                if (i >= t.length - 1 || m - t[i - 1] < 80 || t[i + 1] - m < 40) continue;
+                t[i] = m;
+                at[i] = true;
+                last = i;
+                n++;
+            }
+            this.beats = new Beats(t, beats.energy, beats.firstDownbeat, beats.bpm);
+            this.only = only;
+            count = n;
+        }
+
+        /** Naechste Stelle hinter diesem Schlag oder -1. */
+        private int after(int b) { while (++b < at.length) if (at[b]) return b; return -1; }
+    }
+
     private static List<Region> regions(List<Source> sources) {
         List<Region> out = new ArrayList<>();
         for (int s = 0; s < sources.size(); s++) {
@@ -113,6 +148,26 @@ final class AutoCut {
      * @param order null: Reihenfolge der Videos; sonst werden gleich lange Einstellungen damit gemischt, die Startszene ausgenommen
      */
     static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, int fastest, List<Source> sources, int onset, int first, long[] opening, java.util.Random order) {
+        return cut(beats, startBeat, lengthMs, pace, leastMs, fastest, sources, onset, first, opening, order, null);
+    }
+
+    /** marks: Schnittstellen des Nutzers oder null; beats muss dann ihr Raster sein. */
+    static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, int fastest, List<Source> sources, int onset, int first, long[] opening, java.util.Random order, Marks marks) {
+        if (marks == null || !marks.only) return cut(beats, startBeat, lengthMs, pace, leastMs, fastest, sources, onset, first, opening, order, marks, Long.MAX_VALUE);
+        // Eine Einstellung kann nicht laenger sein als das laengste Stueck Video; reicht es damit noch nicht, wird oefter zusaetzlich geschnitten
+        long longest = 0;
+        for (Region r : regions(sources)) longest = Math.max(longest, r.high - r.low);
+        Result best = null;
+        double cap = longest;
+        for (int k = 0; k < 6; k++, cap *= 0.65) {
+            Result r = cut(beats, startBeat, lengthMs, Math.max(pace, CALM), 0, fastest, sources, -1, first, opening, order, marks, Math.max(1, (long) cap));
+            if (best == null || r.missed < best.missed || r.missed == best.missed && r.durationMs > best.durationMs * 1.02) best = r;
+            if (r.durationMs >= Math.min(lengthMs, 0.9 * longest) * 0.93 && r.missed == 0 && r.durationMs >= lengthMs * 0.9) break;
+        }
+        return best;
+    }
+
+    private static Result cut(Beats beats, int startBeat, long lengthMs, int pace, long leastMs, int fastest, List<Source> sources, int onset, int first, long[] opening, java.util.Random order, Marks marks, long cap) {
         Result begin = null;
         if (opening != null) {
             Region scene = null;
@@ -122,7 +177,7 @@ final class AutoCut {
                 if (b - a >= 40 && (scene == null || b - a > scene.length())) scene = new Region(first, a, b, open[0], open[1], true);
             }
             if (scene != null) {
-                Walk w = new Walk(beats, startBeat, startBeat, onset, Math.max(lengthMs, scene.length()), pace, leastMs, 1, sources, new ArrayList<>(), 0, 0, 1);
+                Walk w = new Walk(beats, startBeat, startBeat, onset, Math.max(lengthMs, scene.length()), pace, leastMs, 1, sources, new ArrayList<>(), 0, 0, 1, marks, cap);
                 w.want(scene, scene.from, scene.low, true);
                 if (!w.out.pieces.isEmpty()) {
                     begin = w.out;
@@ -138,23 +193,24 @@ final class AutoCut {
                 }
             }
         }
-        Result out = rest(beats, startBeat, onset, lengthMs, pace, leastMs, fastest, sources, begin);
+        Result out = rest(beats, startBeat, onset, lengthMs, pace, leastMs, fastest, sources, begin, marks, cap);
         if (begin != null) {
             for (int[] s : out.shots) s[2]++;
             out.pieces.add(0, begin.pieces.get(0));
             out.shots.add(0, begin.shots.get(0));
             out.missed += begin.missed;
         } else if (opening != null) out.missed++;
-        if (order != null) mix(beats, onset, out, begin == null ? 0 : 1, order);
+        if (order != null) mix(beats, onset, out, begin == null ? 0 : 1, order, marks != null);
         return out;
     }
 
     /** Vertauscht die Aufnahmen gleich langer Einstellungen; Schnitte, Laengen und Tempo bleiben, wo die Musik sie verlangt. */
-    private static void mix(Beats beats, int onset, Result r, int from, java.util.Random order) {
+    private static void mix(Beats beats, int onset, Result r, int from, java.util.Random order, boolean moved) {
         java.util.Map<String, List<Integer>> alike = new java.util.TreeMap<>();
         for (int i = from; i < r.shots.size(); i++) {
             int[] s = r.shots.get(i);
             StringBuilder key = new StringBuilder().append(s[1] - s[0]).append(s[0] >= onset ? "" : s[1] <= onset ? " davor" : " quer");
+            if (moved) key.append(' ').append((beats.times[s[1]] - beats.times[s[0]]) / 20); // verschobene Schlaege: gleich viele sind nicht gleich lang
             for (int k = 0; k < s[3]; k++) key.append(' ').append(r.pieces.get(s[2] + k).speed);
             alike.computeIfAbsent(key.toString(), x -> new ArrayList<>()).add(i);
         }
@@ -190,7 +246,7 @@ final class AutoCut {
         }
     }
 
-    private static Result rest(Beats beats, int startBeat, int onset, long lengthMs, int pace, long leastMs, int fastest, List<Source> sources, Result begin) {
+    private static Result rest(Beats beats, int startBeat, int onset, long lengthMs, int pace, long leastMs, int fastest, List<Source> sources, Result begin, Marks marks, long cap) {
         long shown = begin == null ? 0 : begin.durationMs;
         int from = begin == null ? startBeat : begin.shots.get(0)[1];
         List<Region> regions = regions(sources);
@@ -201,7 +257,7 @@ final class AutoCut {
         double share = 1;
         // Kurze Reststuecke lassen sich nicht immer fuellen; dann bekommen die uebrigen im naechsten Anlauf mehr
         for (int attempt = 0; attempt < 6; attempt++) {
-            Result r = new Walk(beats, startBeat, from, onset, goal, pace, leastMs, free > 1.4 * Math.max(0, goal - shown - wanted) ? fastest : 1, sources, regions, free, wanted, share).run();
+            Result r = new Walk(beats, startBeat, from, onset, goal, pace, leastMs, free > 1.4 * Math.max(0, goal - shown - wanted) ? fastest : 1, sources, regions, free, wanted, share, marks, cap).run();
             if (best == null || r.missed < best.missed || r.missed == best.missed && r.durationMs > best.durationMs) best = r;
             if (r.durationMs >= goal * 0.93 || r.durationMs == 0 && attempt > 2) break;
             share *= Math.min(3, Math.max(1.15, goal / (double) Math.max(1, r.durationMs)));
@@ -219,9 +275,12 @@ final class AutoCut {
         private final double freeGoal;
         private final Result out = new Result();
         private int beat;
+        private final Marks marks;
+        private final long cap;
 
         /** from: Hier geht es weiter, davor ist der Film schon gefuellt. */
-        Walk(Beats beats, int start, int from, int onset, long goal, int pace, long least, int fastest, List<Source> sources, List<Region> regions, long free, long wanted, double share) {
+        Walk(Beats beats, int start, int from, int onset, long goal, int pace, long least, int fastest, List<Source> sources, List<Region> regions, long free, long wanted, double share, Marks marks, long cap) {
+            this.marks = marks; this.cap = cap;
             this.beats = beats; this.least = least; this.start = start; this.beat = from; this.onset = onset; this.goal = goal; this.pace = pace; this.fastest = fastest; this.sources = sources; this.regions = regions; this.free = free;
             wantedLeft = wanted;
             freeGoal = Math.max(0, goal - span(start, from) - wanted) * share;
@@ -235,6 +294,23 @@ final class AutoCut {
         private long span(int a, int b) { return beats.times[b] - beats.times[a]; }
 
         private int step(int b) {
+            int mark = marks == null ? -1 : marks.after(b);
+            if (marks != null && marks.only) {
+                int end = mark;
+                if (end < 0) { end = b + 1; while (end + 1 < beats.times.length && span(start, end + 1) <= goal + 40) end++; }
+                if (end >= beats.times.length || span(b, end) <= cap) return end - b;
+                // So viel Video gibt es nirgends am Stueck: gleichmaessig teilen, moeglichst auf Taktanfaengen
+                long part = span(b, end) / ((span(b, end) + cap - 1) / cap);
+                int cut = b + 1, bar = -1;
+                while (cut + 1 < end && span(b, cut + 1) <= part) { cut++; if ((cut - start) % 4 == 0) bar = cut; }
+                return (bar > b && span(b, bar) > part / 2 ? bar : cut) - b;
+            }
+            int n = free(b);
+            // Bis zur markierten Stelle, und kurz davor kein Schnipsel
+            return mark > 0 && (b + n > mark || b + n < mark && span(b + n, mark) < 120_000 / beats.bpm) ? mark - b : n;
+        }
+
+        private int free(int b) {
             int n = usual(b);
             // Mit der Musik beginnt eine neue Einstellung, und im letzten Takt davor bleibt es ruhig
             if (b < onset && (b + n > onset || span(b, onset) < 250_000 / beats.bpm)) return onset - b;
@@ -339,29 +415,33 @@ final class AutoCut {
                     continue;
                 }
                 target += freeGoal * r.length() / Math.max(1, free);
-                List<Integer> marks = new ArrayList<>();
+                List<Integer> begins = new ArrayList<>();
                 List<long[][]> slots = new ArrayList<>();
                 long need = 0;
                 while (true) {
                     int next = beat + step(beat);
                     long room = r.to - from - need, left = goal + 40 - wantedLeft - span(start, beat);
-                    if (least > 0) next = stretch(next);
-                    if (pace >= CALM) next = shorten(next, Math.min(room, left), slots.isEmpty());
-                    if (least > 0 && (next < 0 || next >= beats.times.length || span(beat, next) > Math.min(room, left) || span(beat, next) < least)) next = squeeze(r, room, left, slots.isEmpty());
+                    int mark = marks == null ? -1 : marks.after(beat);
+                    boolean hit = next == mark && span(beat, next) <= Math.min(room, left);
+                    if (least > 0 && !hit) next = stretch(next);
+                    if (marks != null && marks.only) { }
+                    else if (pace >= CALM && !hit) next = shorten(next, Math.min(room, left), slots.isEmpty());
+                    if (least > 0 && !hit && (next < 0 || next >= beats.times.length || span(beat, next) > Math.min(room, left) || span(beat, next) < least)) next = squeeze(r, room, left, slots.isEmpty());
                     if (next < 0) break;
+                    if (mark > 0 && next > mark) next = mark;
                     if (next >= beats.times.length || span(start, next) + wantedLeft > goal + 40) break;
                     // Reicht das Video dafuer nicht, wird weniger beschleunigt
                     long[][] p = parts(beat, next, fastest);
                     for (int f = fastest - 1; f > 0 && need(p) > r.to - from - need; f--) p = parts(beat, next, f);
                     long film = span(beat, next);
                     if (need(p) > r.to - from - need || i != lastFree && done + film / 2.0 >= target) break;
-                    marks.add(beat);
+                    begins.add(beat);
                     slots.add(p);
                     need += need(p);
                     done += film;
                     beat = next;
                 }
-                if (!slots.isEmpty()) used = fill(r, from, need, marks, slots);
+                if (!slots.isEmpty()) used = fill(r, from, need, begins, slots);
             }
             out.durationMs = span(start, beat);
             return out;
@@ -372,7 +452,8 @@ final class AutoCut {
             int end = beat + 1;
             while (end < beats.times.length && span(beat, end) < Math.max(r.to - from - 20, Math.min(least, r.high - low))) end++;
             if (end >= beats.times.length) end = beats.times.length - 1;
-            int one = bar(end);
+            int one = bar(end), mark = marks == null ? -1 : marks.at[end] ? end : marks.after(end);
+            if (mark >= 0 && (marks.only || mark < one)) one = mark;
             if (one < beats.times.length && span(beat, one) <= r.high - low && span(start, one) + wantedLeft <= goal + 40) end = one;
             while (end > beat && span(beat, end) > r.high - low) end--;
             if (end <= beat) { out.missed++; return from; }

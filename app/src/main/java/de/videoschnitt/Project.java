@@ -182,6 +182,8 @@ final class Project {
         boolean strong, mute, ramps;
         /** Szenen gemischt statt in der Reihenfolge der Aufnahmen. */
         boolean mixed;
+        /** Nur an den markierten Stellen im Lied schneiden; sonst auch dazwischen. Ohne Markierungen bedeutungslos. */
+        boolean only = true;
         /** So lange laeuft der Film schon, bevor die Musik einsetzt. */
         long leadMs;
         /** So viel schneller duerfen einzelne Teile hoechstens laufen. */
@@ -189,11 +191,11 @@ final class Project {
         /** Gewaehlter Beginn im Lied, gilt nur fuer den naechsten Schnitt; danach zaehlt music.startMs. */
         long fromMs = -1;
         String title = "";
-        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("fastest", fastest).put("mixed", mixed).put("lead", leadMs).put("title", title); }
+        JSONObject write() throws JSONException { return new JSONObject().put("length", lengthMs).put("pace", pace).put("least", leastMs).put("strong", strong).put("mute", mute).put("ramps", ramps).put("fastest", fastest).put("mixed", mixed).put("lead", leadMs).put("only", only).put("title", title); }
         static CutPlan read(JSONObject o) throws JSONException {
             CutPlan p = new CutPlan();
             p.lengthMs = o.getLong("length"); p.pace = within(o.getInt("pace"), 1, 256); p.leastMs = Math.max(0, o.optLong("least")); p.strong = o.getBoolean("strong"); p.mute = o.getBoolean("mute"); p.ramps = o.getBoolean("ramps"); p.fastest = within(o.optInt("fastest", 4), 1, 16); p.title = o.getString("title");
-            p.mixed = o.optBoolean("mixed"); p.leadMs = Math.max(0, Math.min(600_000, o.optLong("lead")));
+            p.only = o.optBoolean("only", true); p.mixed = o.optBoolean("mixed"); p.leadMs = Math.max(0, Math.min(600_000, o.optLong("lead")));
             return p;
         }
     }
@@ -211,6 +213,22 @@ final class Project {
         float speed = 1;
         /** Verlauf der Lautstaerke, siehe Curve; leer: gleichbleibend. Gilt zusaetzlich zu volume. */
         List<double[]> levels = new ArrayList<>();
+        /** Stellen im Original, an denen der automatische Schnitt schneiden soll; aufsteigend. */
+        final List<Long> cuts = new ArrayList<>();
+
+        /** Diese Stellen, wie sie nacheinander zu hoeren sind, wenn das Lied bei to nach from springt (to 0: gar nicht); bis until. Zeiten wie in heard(). */
+        List<Long> cutsHeard(long from, long to, long until) {
+            List<Long> out = new ArrayList<>();
+            for (long c : cuts) {
+                if (to <= from) { if (c <= until) out.add(c); continue; }
+                if (c >= to) continue;
+                out.add(c);
+                if (c >= from) for (long x = c + to - from; x <= until; x += to - from) out.add(x);
+            }
+            java.util.Collections.sort(out);
+            return out;
+        }
+
         /** null, solange der Takt noch nicht gesucht wurde. */
         Beats beats;
 
@@ -263,6 +281,7 @@ final class Project {
                     .put("at", atMs).put("length", durationMs).put("in", fadeIn).put("out", fadeOut).put("speed", speed);
             if (loopTo > 0) m.put("loopFrom", loopFrom).put("loopTo", loopTo).put("loopMs", loopMs);
             if (!credit.isEmpty()) m.put("credit", credit);
+            if (!cuts.isEmpty()) { JSONArray c = new JSONArray(); for (long x : cuts) c.put(x); m.put("cuts", c); }
             if (!levels.isEmpty()) { JSONArray l = new JSONArray(); for (double[] p : levels) l.put(Math.round(p[0])).put(Math.round(p[1] * 10) / 10.0); m.put("levels", l); }
             if (beats != null) {
                 JSONArray times = new JSONArray(), energy = new JSONArray();
@@ -281,6 +300,9 @@ final class Project {
             s.speed = pace(m.optDouble("speed", 1));
             s.loopFrom = Math.max(0, m.optLong("loopFrom")); s.loopTo = Math.max(0, m.optLong("loopTo")); s.loopMs = Math.max(0, Math.min(86_400_000, m.optLong("loopMs", s.loopMs)));
             s.credit = m.optString("credit");
+            JSONArray cut = m.optJSONArray("cuts");
+            for (int i = 0; cut != null && i < cut.length(); i++) s.cuts.add(Math.max(0, cut.getLong(i)));
+            java.util.Collections.sort(s.cuts);
             JSONArray l = m.optJSONArray("levels");
             for (int i = 0; l != null && i + 1 < l.length(); i += 2) s.levels.add(new double[] {l.getDouble(i), Math.max(0, Math.min(10_000, l.getDouble(i + 1)))});
             s.levels.sort((a, b) -> Double.compare(a[0], b[0]));

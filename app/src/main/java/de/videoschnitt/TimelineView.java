@@ -503,6 +503,13 @@ public class TimelineView extends View {
                 paint.setColor(one ? 0xFFFFFFFF : 0x90FFFFFF);
                 canvas.drawRect(x - dp / 2, y + (one ? 3 : 13) * dp, x + dp / 2, y + h - 3 * dp, paint);
             }
+            for (long c : project.music.cutsHeard(project.music.loops() ? project.music.loopFrom : 0, project.music.loops() ? project.music.loopTo : 0, project.music.startMs + to(bar.item) - project.music.atMs)) {
+                float x = x(c - project.music.startMs + project.music.atMs); // selbst markierte Schnittstellen
+                if (x < Math.max(0, x0) || x > Math.min(getWidth(), x1)) continue;
+                paint.setColor(getContext().getColor(R.color.accent));
+                canvas.drawRect(x - 1.2f * dp, y, x + 1.2f * dp, y + h, paint);
+                canvas.drawCircle(x, y + 5 * dp, 4 * dp, paint);
+            }
         } else {
             String name = text ? ((Project.Text) bar.item).text.replace('\n', ' ') : ((Project.Sound) bar.item).name;
             paint.setColor(0xFFFFFFFF);

@@ -104,6 +104,36 @@ final class Steady {
         for (int f = 0; f < frames; f++) focal[f] = (float) need[f];
     }
 
+    /** Der fertige Kameraweg in einem Block; Eingaben wie Lagedaten, Objektiv und Punkte gehoeren nicht dazu. */
+    java.nio.ByteBuffer pack() {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(12 + 4 * focal.length + (smooth == null ? 0 : 4 * smooth.length)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.putFloat(rest).putInt(focal.length).putInt(smooth == null ? -1 : smooth.length);
+        for (float f : focal) b.putFloat(f);
+        if (smooth != null) for (double s : smooth) b.putFloat((float) s);
+        b.flip();
+        return b;
+    }
+
+    /** Setzt einen aufbewahrten Kameraweg wieder ein; die uebrigen Angaben muessen dieselben sein wie beim Berechnen. */
+    Steady(Telemetry data, Lens lens, Settings set, double aspect, double fromMs, java.nio.ByteBuffer kept) {
+        this.data = data;
+        this.lens = lens;
+        this.aspect = aspect;
+        straight = Math.max(0.01, set.straight / 100.0);
+        offsetMs = set.offsetMs;
+        aims = set.aims;
+        start = focalStart = Math.max(0, fromMs);
+        kept.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        rest = kept.getFloat();
+        int f = kept.getInt(), n = kept.getInt();
+        if (f < 1 || n == 0 || kept.remaining() != 4L * f + 4L * Math.max(0, n)) throw new IllegalArgumentException("Laenge");
+        focal = new float[f];
+        for (int i = 0; i < f; i++) focal[i] = kept.getFloat();
+        smooth = n < 0 ? null : new double[n];
+        for (int i = 0; i < n; i++) smooth[i] = kept.getFloat();
+        readoutMs = smooth == null || data == null ? 0 : set.readoutMs >= 0 ? Math.copySign(set.readoutMs, data.readoutMs) : data.readoutMs != 0 ? data.readoutMs : lens.readoutMs;
+    }
+
     /** Uebliche Dauer eines Schwenks in ms. */
     static final double RAMP = 700;
 

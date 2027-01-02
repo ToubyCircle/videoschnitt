@@ -39,10 +39,18 @@ final class Steadies {
     /** Im Uebergang laeuft die Aufnahme noch kurz weiter. */
     private static long last(Project.Clip c) { return Math.min(c.sourceMs, c.endMs + (long) (TransitionEffect.BOTH_US / 1000 * c.speed)); }
 
+    /**
+     * Bereich, fuer den gerechnet wird. Meist die ganze Aufnahme: Dann genuegt ein Ergebnis fuer alle Clips daraus und fuer die Ansicht der
+     * Aufnahmen. Ein fester Zoom richtet sich aber nach genau diesem Clip, und einen Punkt durch die ganze Aufnahme zu verfolgen, dauerte zu lange.
+     */
+    private static long[] range(Project.Clip c) {
+        if (c.zoomMode == Steady.FIXED) return new long[] {c.startMs, last(c)};
+        return c.points.isEmpty() ? new long[] {0, c.sourceMs} : new long[] {from(c), to(c)};
+    }
+
     private static String key(Project p, Project.Clip c) {
-        // Ein fester Zoom richtet sich nach genau diesem Clip
-        long a = c.zoomMode == Steady.FIXED ? c.startMs : from(c), b = c.zoomMode == Steady.FIXED ? last(c) : to(c);
-        return c.uri + "|" + c.lens + "|" + p.format + "|" + c.smooth + "|" + c.horizon + "|" + c.straight + "|" + c.zoomMode + "|" + c.mostZoom + "|" + c.readout + "|" + c.offset + "|" + a + "|" + b + "|" + c.centre + points(c);
+        long a = range(c)[0], b = range(c)[1];
+        return c.uri + "|" + c.sourceMs + "|" + c.motion + "|" + c.inCamera + "|" + c.lens + "|" + p.format + "|" + c.smooth + "|" + c.horizon + "|" + c.straight + "|" + c.zoomMode + "|" + c.mostZoom + "|" + c.readout + "|" + c.offset + "|" + a + "|" + b + "|" + c.centre + points(c);
     }
 
     private static String points(Project.Clip c) {
@@ -51,7 +59,45 @@ final class Steadies {
         return s.toString();
     }
 
-    static Steady get(Project p, Project.Clip c) { return active(c) ? READY.get(key(p, c)) : null; }
+    /** Wann etwas zuletzt gebraucht wurde, zum Aufraeumen. */
+    private static final Map<String, Long> USED = new ConcurrentHashMap<>();
+
+    static Steady get(Project p, Project.Clip c) {
+        if (!active(c)) return null;
+        String key = key(p, c);
+        Steady s = READY.get(key);
+        if (s != null) USED.put(key, System.nanoTime());
+        return s;
+    }
+
+    /** Alles, was noch fehlt, liegt schon fertig auf dem Geraet; es einzulesen geht schnell. */
+    static boolean stored(Context context, Project p) {
+        for (Project.Clip c : p.clips) if (active(c) && !READY.containsKey(key(p, c)) && !FAILED.containsKey(key(p, c)) && !Keep.has(context, "weg", key(p, c))) return false;
+        return true;
+    }
+
+    private static final java.util.concurrent.locks.ReentrantLock READING = new java.util.concurrent.locks.ReentrantLock();
+    private static volatile int reading;
+
+    /** Lagedaten der ganzen Aufnahme: beim ersten Mal aus dem Video, danach aus der Ablage. null: keine; auch nach einem Abbruch. */
+    static Telemetry full(Context context, String uri, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
+        try {
+            // Zwei zugleich laesen dieselbe grosse Datei doppelt; wer wartet, sieht den Fortschritt des anderen
+            while (!READING.tryLock(200, java.util.concurrent.TimeUnit.MILLISECONDS)) { if (cancelled.getAsBoolean()) return null; percent.accept(reading); }
+        } catch (InterruptedException e) { return null; }
+        try {
+            long size = 0;
+            try (ParcelFileDescriptor f = context.getContentResolver().openFileDescriptor(Uri.parse(uri), "r")) { if (f != null) size = f.getStatSize(); }
+            catch (SecurityException e) { throw new IOException("Kein Zugriff mehr auf die Datei", e); }
+            String key = uri + "|" + size;
+            java.nio.ByteBuffer kept = Keep.load(context, "lage", key);
+            if (kept != null) try { return Telemetry.unpack(kept); } catch (RuntimeException e) { Log.w("videoschnitt", "Ablage", e); Keep.drop(context, "lage", key); }
+            reading = 0;
+            Telemetry t = telemetry(context, uri, false, x -> { reading = x; percent.accept(x); }, cancelled);
+            if (t != null && !cancelled.getAsBoolean()) Keep.save(context, "lage", key, t.pack());
+            return t;
+        } finally { READING.unlock(); }
+    }
 
     private static final Map<String, Steady> PLAIN = new ConcurrentHashMap<>();
 
@@ -84,7 +130,14 @@ final class Steadies {
         List<Project.Clip> open = new ArrayList<>();
         java.util.Set<String> used = new java.util.HashSet<>();
         for (Project.Clip c : p.clips) if (active(c)) { used.add(key(p, c)); if (!READY.containsKey(key(p, c))) open.add(c); }
-        if (READY.size() > 40) READY.keySet().retainAll(used);
+        // Auch die andere Ansicht soll nach dem Wechsel noch da sein: nur das am laengsten Ungenutzte geht
+        int most = Math.max(60, used.size() + 30);
+        if (READY.size() > most) {
+            List<String> old = new ArrayList<>(READY.keySet());
+            old.removeAll(used);
+            old.sort((a, b) -> Long.compare(USED.getOrDefault(a, 0L), USED.getOrDefault(b, 0L)));
+            for (String k : old.subList(0, Math.min(old.size(), READY.size() - most))) { READY.remove(k); USED.remove(k); }
+        }
         for (int i = 0; i < open.size() && !cancelled.getAsBoolean(); i++) {
             Project.Clip c = open.get(i);
             String key = key(p, c);
@@ -93,7 +146,7 @@ final class Steadies {
             try {
                 if (!c.uri.equals(lastUri)) {
                     last = null; lastUri = null;
-                    Telemetry t = telemetry(context, c.uri, false, x -> percent.accept((100 * done + x * 9 / 10) / open.size()), cancelled);
+                    Telemetry t = full(context, c.uri, x -> percent.accept((100 * done + x * 9 / 10) / open.size()), cancelled);
                     if (cancelled.getAsBoolean()) break;
                     last = t; lastUri = c.uri;
                 }
@@ -109,15 +162,24 @@ final class Steadies {
                 set.horizon = c.horizon; set.straight = c.straight; set.zoom = c.zoomMode; set.most = c.mostZoom;
                 set.readoutMs = c.readout < 0 ? -1 : c.readout / 10.0;
                 set.offsetMs = c.offset;
-                boolean fixed = c.zoomMode == Steady.FIXED;
                 if (plain) set.straight = 0;
                 set.centre = c.centre;
                 String trouble = follow(context, c, data, lens, set, x -> percent.accept((100 * done + 90 + x / 10) / open.size()), cancelled);
                 if (cancelled.getAsBoolean()) break;
                 if (trouble != null) problem = trouble;
-                Steady s = new Steady(data, lens, set, Project.RATIOS[p.format][0] / (double) Project.RATIOS[p.format][1], fixed ? c.startMs : from(c), fixed ? last(c) : to(c));
+                long[] range = range(c);
+                double aspect = Project.RATIOS[p.format][0] / (double) Project.RATIOS[p.format][1];
+                Steady s = null;
+                java.nio.ByteBuffer kept = Keep.load(context, "weg", key);
+                if (kept != null) try { s = new Steady(data, lens, set, aspect, range[0], kept); } catch (RuntimeException e) { Log.w("videoschnitt", "Ablage", e); Keep.drop(context, "weg", key); }
+                boolean again = s != null;
+                if (!again) {
+                    s = new Steady(data, lens, set, aspect, range[0], range[1]);
+                    if (trouble == null) Keep.save(context, "weg", key, s.pack());
+                }
+                USED.put(key, System.nanoTime());
                 READY.put(key, s);
-                Log.i("videoschnitt", "Stabilisierung " + c.name + ": " + (data == null ? "nur Objektiv" : data.camera + ", " + data.times.length + " Messungen, Auslesen " + data.readoutMs + " ms") + ", " + lens.name);
+                Log.i("videoschnitt", "Stabilisierung " + c.name + ": " + (data == null ? "nur Objektiv" : data.camera + ", " + data.times.length + " Messungen, Auslesen " + data.readoutMs + " ms") + ", " + lens.name + (again ? ", aus der Ablage" : ""));
             } catch (IOException | RuntimeException e) {
                 Log.w("videoschnitt", "Stabilisierung " + c.name, e);
                 FAILED.put(key, String.valueOf(e.getMessage()));
