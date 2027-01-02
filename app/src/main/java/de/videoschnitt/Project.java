@@ -605,6 +605,30 @@ final class Project {
         }
     }
 
+    /**
+     * Sperrt diese Stellen {von, bis, ...} der Aufnahme mit etwas Luft davor und danach. Was hinein muss, bleibt unberuehrt.
+     * Gibt die Zahl der Stellen zurueck, an denen etwas Neues gesperrt wurde.
+     */
+    int ban(Clip c, List<int[]> spots) {
+        List<long[]> wanted = new ArrayList<>(), banned = new ArrayList<>();
+        for (Mark m : marks) if (m.uri.equals(c.uri)) (m.wanted ? wanted : banned).add(new long[] {m.from, m.to});
+        int n = 0;
+        for (int[] r : spots) {
+            List<long[]> taken = new ArrayList<>(wanted);
+            taken.addAll(banned);
+            boolean fresh = false;
+            for (long[] x : AutoCut.without(Math.max(0, r[0] - AIR), Math.min(c.sourceMs, r[1] + AIR), AutoCut.merge(taken))) if (x[1] - x[0] >= 40) { banned.add(x); fresh = true; }
+            if (fresh) n++;
+        }
+        if (n == 0) return 0;
+        marks.removeIf(m -> !m.wanted && m.uri.equals(c.uri));
+        for (long[] x : AutoCut.merge(banned)) marks.add(new Mark(c.uri, x[0], x[1], false));
+        return n;
+    }
+
+    /** Luft um eine gesperrte Erschuetterung in ms: das Bild braucht danach meist etwas, bis es wieder ruhig ist. */
+    static final int AIR = 300;
+
     /** Macht den Filmbereich a bis b zur Startszene. Reicht er ueber mehrere Aufnahmen, zaehlt das groesste Stueck. */
     void markOpening(long a, long b) {
         long at = 0, most = 0, from = 0, to = 0;

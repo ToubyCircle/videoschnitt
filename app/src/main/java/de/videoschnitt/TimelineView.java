@@ -36,6 +36,8 @@ public class TimelineView extends View {
         void onPointed();
         /** Fuer eine Aufnahme steht jetzt fest, wo sie erschuettert ist. */
         void onShocks();
+        /** Die Zacken einer Erschuetterung wurden angetippt. */
+        void onShock(Project.Clip clip, int[] spot);
     }
 
     /** Ein Balken unter dem Video. */
@@ -115,6 +117,12 @@ public class TimelineView extends View {
                     if (raw && e.getY() > top()) for (Project.Mark m : project.marks) {
                         long[] at = film(m);
                         if (at != null && ms >= at[0] && ms < at[1] && m != picked) { listener.onPick(m); return true; }
+                    }
+                    if (raw && shocks && e.getY() > bottom() - 20 * dp) for (int i = 0; i < project.clips.size(); i++) {
+                        Project.Clip c = project.clips.get(i);
+                        double in = (ms - project.startOf(i)) * c.speed + c.startMs, near = 12 * dp / pxPerMs * c.speed;
+                        if (in < c.startMs || in >= c.endMs) continue;
+                        for (int[] r : Shocks.get(getContext(), c, () -> { })) if (in > r[0] - near && in < r[1] + near) { listener.onShock(c, r); return true; }
                     }
                     int hit = e.getY() > top() && ms >= 0 && ms < project.durationMs() ? project.clipAt((long) ms) : -1;
                     listener.onSelect(hit == selected ? -1 : hit);

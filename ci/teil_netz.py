@@ -123,7 +123,9 @@ tap_tool('Nächste Erschütterung'); time.sleep(2); print('   Gesprungen nach', 
 def orange():
     raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout; w = int.from_bytes(raw[:4], 'little'); x1, y1, x2, y2 = timeline()
     return sum(1 for y in range(y1, y2, 2) for x in range(0, w, 2) if raw[16 + 4 * (y * w + x)] > 240 and 60 < raw[17 + 4 * (y * w + x)] < 170 and raw[18 + 4 * (y * w + x)] < 75)
-seen = orange(); takeover(hard=False); pull(-900); pull(400); cut = orange(); print('   Zacken', seen, 'im Schnitt', cut); check('Zacken sichtbar', seen > 20 and cut > 20); photo('39-schnitt')
+seen = orange(); print('   Zacken', seen); check('Zacken sichtbar', seen > 20)
+x1, y1, x2, y2 = timeline(); clear(); shell('input', 'tap', str((x1 + x2) // 2 + 25), str(y1 + 170)); time.sleep(2); check('Antippen sperrt die Stelle', logged('Erschuetterung gesperrt', 15) and shows('Markierung löschen') and shows('Muss rein')); photo('39-gesperrt'); layout()
+tap('Rückgängig'); time.sleep(3); clear(); tap_tool('Erschütterungen sperren'); check('Alle gesperrt', logged('Erschuetterungen gesperrt 1', 15)); photo('39-alle'); takeover(hard=False); print('   Film ohne Erschuetterung', films()); check('Erschuetterung ist nicht im Film', films() == '0:05,1'); photo('39-schnitt')
 # Ein vorhandenes Projekt ueberschreiben, auch wenn es gerade offen ist
 for again in (False, True):
     tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'Weg']; time.sleep(1); tap('Übernehmen'); time.sleep(2)

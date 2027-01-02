@@ -525,7 +525,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt oder bis du ihn später loslässt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
         else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss, gesperrt ist oder den Film eröffnet.";
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
-        else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : shock(0) >= 0 ? "Orange und rote Zacken zeigen starke Erschütterungen. Tippe eine Aufnahme an, um sie zu bearbeiten, oder markiere, was hinein muss." : "Tippe eine Aufnahme an, um sie zu stabilisieren oder zu färben. Mit „Markieren“ legst du fest, was hinein muss. Beides ist freiwillig.";
+        else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : shock(0) >= 0 ? "Orange und rote Zacken zeigen starke Erschütterungen. Tippe sie an, um die Stelle zu sperren, oder sperre alle auf einmal." : "Tippe eine Aufnahme an, um sie zu stabilisieren oder zu färben. Mit „Markieren“ legst du fest, was hinein muss. Beides ist freiwillig.";
         else if (!film) text = "Wie möchtest du schneiden?";
         else if (picked instanceof Project.Sound) text = "Ziehe die gelbe Linie für die ganze Lautstärke. Tippe darauf für einen Punkt und ziehe ihn. Die weissen Ecken blenden ein und aus.";
         else if (picked != null) text = "Halte und ziehe den Balken, um ihn zu verschieben, oder kürze ihn an den Griffen.";
@@ -660,7 +660,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             } else if (some) {
                 tool("Video dazu", R.drawable.i_video, this::chooseVideos);
                 tool("Markieren", R.drawable.i_mark, () -> { markFrom = position; refresh(); });
-                if (shock(0) >= 0) tool("Nächste Erschütterung", R.drawable.i_shock, () -> go(shock(position)));
+                if (shock(0) >= 0) {
+                    tool("Nächste Erschütterung", R.drawable.i_shock, () -> go(shock(position)));
+                    tool("Erschütterungen sperren", R.drawable.i_ban, this::banShocks);
+                }
                 if (shown.clips.size() > 1) tool("Reihenfolge", R.drawable.i_order, this::askOrder);
                 tool("Format", R.drawable.i_format, this::askFormat);
             }
@@ -1139,6 +1142,25 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     @Override public void onPointed() { refresh(); }
 
     @Override public void onShocks() { if (raw) refresh(); }
+
+    /** Ein Tipp auf die Zacken sperrt genau diese Stelle; die Markierung ist gleich gewaehlt und laesst sich an den Griffen anpassen. */
+    @Override public void onShock(Project.Clip clip, int[] spot) {
+        if (aiming || project.ban(clip, java.util.Collections.singletonList(spot)) == 0) return;
+        selected = -1;
+        picked = null;
+        for (Project.Mark m : project.marks) if (!m.wanted && m.uri.equals(clip.uri) && m.from < spot[1] && m.to > spot[0]) picked = m;
+        changed();
+        Log.i("videoschnitt", "Erschuetterung gesperrt");
+    }
+
+    private void banShocks() {
+        int n = 0;
+        for (Project.Clip c : project.material) n += project.ban(c, Shocks.get(this, c, this::onShocks));
+        if (n == 0) { toast("Alle Erschütterungen sind schon gesperrt oder müssen hinein"); return; }
+        changed();
+        Log.i("videoschnitt", "Erschuetterungen gesperrt " + n);
+        toast(n == 1 ? "Eine Erschütterung gesperrt" : n + " Erschütterungen gesperrt");
+    }
 
     /** Filmzeit der naechsten starken Erschuetterung nach ms, nach der letzten wieder die erste; -1: keine. */
     private long shock(long ms) {
