@@ -34,6 +34,8 @@ public class TimelineView extends View {
         void onMoved();
         /** Ein Punkt der Lautstaerke wurde angetippt. */
         void onPointed();
+        /** Fuer eine Aufnahme steht jetzt fest, wo sie erschuettert ist. */
+        void onShocks();
     }
 
     /** Ein Balken unter dem Video. */
@@ -246,6 +248,28 @@ public class TimelineView extends View {
     private float level(double loud) { return (float) (waveBottom() - 5 * dp - loud * (waveBottom() - waveTop() - 16 * dp)); }
     private double loudAt(float y) { return (waveBottom() - 5 * dp - y) / (waveBottom() - waveTop() - 16 * dp); }
     private boolean inWave(MotionEvent e) { return open < Integer.MAX_VALUE && picked instanceof Project.Sound && e.getY() >= waveTop() && e.getY() < waveBottom() + 4 * dp; }
+    private boolean shocks;
+    /** Zeigt an, wo starke Erschuetterungen sind. */
+    void shocks(boolean on) { shocks = on; }
+
+    /** Orange Zacken, bei sehr starken rot. Unter den Aufnahmen unten, im Schnitt oben, wo nichts anderes steht. */
+    private void drawShocks(Canvas canvas, Project.Clip c, long begin, float t, float b) {
+        float high = 12 * dp, top = raw ? b - high : t, tooth = 4 * dp;
+        for (int[] r : Shocks.get(getContext(), c, () -> { invalidate(); listener.onShocks(); })) {
+            if (r[1] <= c.startMs || r[0] >= c.endMs) continue;
+            float a = x(begin + (Math.max(r[0], c.startMs) - c.startMs) / (double) c.speed), z = x(begin + (Math.min(r[1], c.endMs) - c.startMs) / (double) c.speed);
+            if (z - a < 3 * tooth) { a = (a + z) / 2 - 1.5f * tooth; z = a + 3 * tooth; } // auch weit herausgezoomt noch zu sehen
+            if (z < 0 || a > getWidth()) continue;
+            paint.setColor(0xB0000000);
+            canvas.drawRect(a, top, z, top + high, paint);
+            paint.setColor(r[2] >= Shock.FIERCE ? 0xFFFF4A3D : 0xFFFF9A3D);
+            paint.setStrokeWidth(1.8f * dp);
+            int i = (int) Math.max(0, Math.floor((-a) / tooth));
+            for (float x = a + i * tooth; x < Math.min(z, getWidth()); x += tooth, i++)
+                canvas.drawLine(x, top + (i % 2 == 0 ? high - 2 * dp : 2 * dp), Math.min(z, x + tooth), top + (i % 2 == 0 ? 2 * dp : high - 2 * dp), paint);
+        }
+    }
+
     /** Haelt das Ausrollen an. */
     void halt() { scroller.forceFinished(true); }
 
@@ -399,6 +423,7 @@ public class TimelineView extends View {
                 paint.setStyle(Paint.Style.FILL);
                 if (p[1] >= 0) canvas.drawCircle(px, py, 2 * dp, paint);
             }
+            if (shocks) drawShocks(canvas, c, begin, t, b);
             String mark = (c.speed != 1 ? speedLabel(c.speed) + "  " : "") + (c.volume == 0 ? "stumm" : "");
             if (!mark.trim().isEmpty()) label(canvas, mark.trim(), x0, b);
             canvas.restore();

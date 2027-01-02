@@ -104,6 +104,26 @@ print('   Aufgeklappt', boxes); check('Vollbild aufgeklappt', boxes[0] == [0, 0,
 shell('settings', 'put', 'system', 'user_rotation', '0'); time.sleep(3)
 if 'Vollbild beenden' not in text(): shell('input', 'tap', '900', '500'); time.sleep(1)
 tap('Vollbild beenden'); shell('wm', 'set-ignore-orientation-request', 'false'); shell('wm', 'size', 'reset'); time.sleep(6)
+# Erschuetterungen: dieselbe Aufnahme, aber von 3,0 bis 3,3 s ruettelt es in den Lagedaten heftig
+import math, struct
+data = bytearray(open('ci/wackel.mp4', 'rb').read()); spots = []
+for m in re.finditer(rb'\x0d(....)\x15(....)\x1d(....)\x25(....)', bytes(data), re.S):
+    q = [struct.unpack('<f', g)[0] for g in m.groups()]
+    if abs(sum(v * v for v in q) - 1) < 0.01: spots.append((m.start(), q))
+print('   Lagedaten', len(spots)); rate = len(spots) / 6
+for i, (at, (w, x, y, z)) in enumerate(spots):
+    if 3.0 <= i / rate < 3.3:
+        half = math.radians(3 * math.sin((i / rate - 3) * 2 * math.pi * 25)) / 2; c, s = math.cos(half), math.sin(half)
+        for k, v in enumerate((w * c - x * s, x * c + w * s, y * c + z * s, z * c - y * s)): struct.pack_into('<f', data, at + 1 + 5 * k, v)
+open('ci/stoss.mp4', 'wb').write(data)
+adb('push', 'ci/stoss.mp4', '/sdcard/Download/stoss.mp4', timeout=120); shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/stoss.mp4'); shell('content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(3)
+tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); tap('Übernehmen'); time.sleep(2); clear(); tap('Videos auswählen'); choose('stoss.mp4'); shows('Format des Films', 60); tap('Übernehmen'); check('Erschuetterung erkannt', shows('Video dazu', 60) and logged('Erschuetterungen in stoss.mp4: 1 ', 60) and shows('zeigen starke Erschütterungen'))
+got = re.search(r': 1 (\d+)-(\d+)/(\d+)', [l for l in log() if 'Erschuetterungen in' in l][-1]); print('   Bereich', got and got.groups()); check('An der richtigen Stelle', bool(got) and abs(int(got[1]) - 3000) <= 100 and abs(int(got[2]) - 3300) <= 100)
+tap_tool('Nächste Erschütterung'); time.sleep(2); print('   Gesprungen nach', where()); check('Sprung zur Erschuetterung', abs(where() - 3) < 0.2); photo('39-erschuettert'); layout()
+def orange():
+    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout; w = int.from_bytes(raw[:4], 'little'); x1, y1, x2, y2 = timeline()
+    return sum(1 for y in range(y1, y2, 2) for x in range(0, w, 2) if raw[16 + 4 * (y * w + x)] > 240 and 60 < raw[17 + 4 * (y * w + x)] < 170 and raw[18 + 4 * (y * w + x)] < 75)
+seen = orange(); takeover(hard=False); pull(-900); pull(400); cut = orange(); print('   Zacken', seen, 'im Schnitt', cut); check('Zacken sichtbar', seen > 20 and cut > 20); photo('39-schnitt')
 # Ein vorhandenes Projekt ueberschreiben, auch wenn es gerade offen ist
 for again in (False, True):
     tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'Weg']; time.sleep(1); tap('Übernehmen'); time.sleep(2)
