@@ -80,6 +80,7 @@ public class ExportService extends Service {
             Tail.prepare(this, Film.tails(p, side, true), x -> { }, () -> gone || state != RUNNING);
             // Bis Version 1.105 liess sich auch von stummen Aufnahmen ein Ton abloesen; zu hoeren ist da nichts
             p.sounds.removeIf(x -> java.util.stream.Stream.concat(p.clips.stream(), p.material.stream()).anyMatch(c -> c.uri.equals(x.uri)) && Media.readable(this, x.uri) && !Media.hasSound(this, x.uri));
+            if (p.music != null && p.music.beats != null && p.music.beats.found()) Media.restore(this, p.music.uri, () -> gone || state != RUNNING);
             java.util.Set<String> loud = new java.util.HashSet<>();
             for (Project.Clip c : p.clips) if (c.volume > 0 && !loud.contains(c.uri) && Media.hasSound(this, c.uri)) loud.add(c.uri);
             handler.post(() -> {

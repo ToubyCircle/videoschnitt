@@ -41,6 +41,9 @@ final class Pcm {
         return f.length() > HEAD ? f : null;
     }
 
+    /** Merkt sich, dass dieses Lied gerade gebraucht wird; aufgeraeumt werden zuerst die anderen. */
+    static void touch(String uri) { file(uri).setLastModified(System.currentTimeMillis()); }
+
     static long durationMs(File f) {
         try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
             in.seek(28);

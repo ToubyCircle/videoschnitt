@@ -168,6 +168,13 @@ final class Media {
         return false;
     }
 
+    /** Legt die unkomprimierte Fassung eines schon bekannten Lieds neu an, falls sie fehlt. Ohne sie geht es auch, nur weniger genau. */
+    static synchronized void restore(Context c, String uri, BooleanSupplier cancelled) {
+        if (!unready(c, uri)) return;
+        try { beats(c, uri, p -> { }, cancelled); android.util.Log.i("videoschnitt", "Lied wieder vorbereitet"); }
+        catch (IOException | RuntimeException e) { android.util.Log.w("videoschnitt", "Lied vorbereiten", e); }
+    }
+
     private static Beats decode(Context c, String uri, IntConsumer percent, BooleanSupplier cancelled) throws IOException {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec codec = null;

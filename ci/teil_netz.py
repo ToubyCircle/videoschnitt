@@ -65,6 +65,9 @@ tap('Export'); time.sleep(2); check('Nachweis steht neben Format', 'Musiknachwei
 tap_tool('Musiknachweis'); check('Nachweis im Reiter Export', shows('Musik: „Nachtlauf“ von Anna Beispiel, https://example.org/lied, Lizenz: CC BY 4.0')); photo('29-nachweis-text'); tap('Kopieren'); time.sleep(3)
 r = export('netz', nachweis='Musik: „Nachtlauf“ von Anna Beispiel, https://example.org/lied, Lizenz: CC BY 4.0')
 if r: check('Lied aus dem Netz ist zu hoeren', r[3] > -40)
+# Android darf den Zwischenspeicher leeren: Die App bereitet das Lied dann selbst neu vor
+shell('am', 'force-stop', APP); shell('pm', 'trim-caches', '4096G'); time.sleep(3); clear(); shell('am', 'start', '-W', '-n', APP + '/.MainActivity')
+check('Lied nach geleertem Zwischenspeicher', logged('Lied wieder vorbereitet', 90) and logged('Vorschau bereit', 60)); print('  ', [l.split('videoschnitt: ')[1] for l in log() if 'Aufgebaut' in l])
 # Soundsammlung: aus dem Internet und aus einer Datei fuellen, dann ohne Dienst benutzen
 tap('Gestalten'); time.sleep(3); tap_tool('Ton dazu'); photo('33-ton'); tap('Aus dem Internet'); time.sleep(1); tap('Aufprall'); check('Aufgebrauchtes Kontingent wird erklaert', shows('erst wieder ab etwa', 30)); photo('33-kontingent'); layout(); clear(); tap('Zischen'); check('Geraeuschsuche', logged('Musiksuche 2', 60) and shows('Vorbeizug') and shows('Geräusche zu „whoosh“') and any('category=sound_effect' in p for p in asked)); photo('33-geraeusche'); layout()
 clear(); tap_start('Vorbeizug'); check('Geraeusch vorhoeren', logged('Vorhoeren laeuft', 60)); clear(); tap('In die Sammlung'); check('In die Sammlung geladen', logged('Sammlung: Vorbeizug', 60) and shows('Vorbeizug')); tap('Abbrechen'); time.sleep(2)

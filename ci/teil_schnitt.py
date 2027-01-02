@@ -124,7 +124,7 @@ seconds_of = lambda t: int(t.split(':')[0]) * 60 + float(t.split(':')[1].replace
 print('   Film vorher', before_mark, 'nachher', after_mark, 'gesperrt bis', locked)
 check('Schnitt folgt der Sperre', locked > 1 and abs(seconds_of(before_mark) - seconds_of(after_mark) - locked) < 0.25)
 for _ in range(9): pull(-900)
-tap_tool('In der Aufnahme'); time.sleep(3); there = where(); print('   In der Aufnahme bei', there); check('Sprung zur Stelle in der Aufnahme', abs(there - locked) < 0.25 and shows('Video dazu')); photo('9-sprung'); layout()
+tap_tool('Zur Aufnahme'); time.sleep(3); there = where(); print('   In der Aufnahme bei', there); check('Sprung zur Stelle in der Aufnahme', abs(there - locked) < 0.25 and shows('Video dazu')); photo('9-sprung'); layout()
 tap_tool('Markieren'); pull(700); pull(300); tap('Hier beginnen'); pull(250); tap('Muss rein'); photo('9-markiert'); tap('Beenden')
 tap('Schnitt'); time.sleep(3)
 clear(); tap_tool('Zum Takt schneiden'); time.sleep(1); check('Markierungen im Dialog', shows('Markiert: 1 müssen rein, 1 gesperrt'))

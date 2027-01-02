@@ -660,7 +660,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (selected >= 0) {
                 tool("Teilen", R.drawable.i_split, this::split);
                 tool("Tempo", R.drawable.i_speed, this::askSpeed);
-                tool("In der Aufnahme", R.drawable.i_video, this::toRecording);
+                tool("Zur Aufnahme", R.drawable.i_video, this::toRecording);
                 tool("Kopieren", R.drawable.i_copy, () -> { shown.clips.add(selected + 1, clip().copy()); selected++; changed(); });
                 move();
                 tool("Löschen", R.drawable.i_trash, () -> { shown.clips.remove(selected); selected = -1; changed(); });
@@ -668,7 +668,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Musik", R.drawable.i_music, this::music);
                 tool("Zum Takt schneiden", R.drawable.i_beat, this::askBeat);
                 tool("Aufnahmen einfügen", R.drawable.i_parts, this::takeOver);
-                tool("In der Aufnahme", R.drawable.i_video, this::toRecording);
+                tool("Zur Aufnahme", R.drawable.i_video, this::toRecording);
             }
         } else if (step == STYLE && some) {
             if (selected >= 0) {
@@ -679,7 +679,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Lautstärke", R.drawable.i_sound, this::askVolume);
                 tool("Ton ablösen", R.drawable.i_detach, this::detach);
-                tool("In der Aufnahme", R.drawable.i_video, this::toRecording);
+                tool("Zur Aufnahme", R.drawable.i_video, this::toRecording);
             } else {
                 tool("Theme", R.drawable.i_theme, () -> pickTheme(project.theme, t -> { useTheme(t); changed(); }));
                 tool("Musik", R.drawable.i_music, this::music);
@@ -894,6 +894,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Vorschau ----------
 
+    /** Lieder, deren genaue Fassung schon einmal neu angelegt wurde; klappt es nicht, soll es dabei bleiben. */
+    private final java.util.Set<String> tuned = new java.util.HashSet<>();
     private boolean held; // Laden bis nach dem Export aufgeschoben
 
     /** Gibt die Vorschau und ihre Decoder frei. Erst vergessen, dann freigeben: Dauert das zu lange, meldet der Player dabei noch einen Fehler. */
@@ -942,6 +944,22 @@ public class MainActivity extends Activity implements TimelineView.Listener {
                 runOnUiThread(() -> { preparing = false; if (!isDestroyed()) done.run(); });
             });
             return;
+        }
+        if (!raw && project.music != null && project.music.beats != null && project.music.beats.found()) {
+            // Android raeumt den Zwischenspeicher gelegentlich leer; ohne die genaue Fassung saesse das Lied nicht mehr auf dem Takt
+            String song = project.music.uri;
+            if (Pcm.get(song) != null) Pcm.touch(song);
+            else if (preparing) return;
+            else if (tuned.add(song)) {
+                preparing = true;
+                pause();
+                message.setText("Lied wird vorbereitet …");
+                worker.execute(() -> {
+                    Media.restore(this, song, this::isDestroyed);
+                    runOnUiThread(() -> { preparing = false; if (!isDestroyed()) load(); });
+                });
+                return;
+            }
         }
         List<Tail> tails = Film.tails(shown, 720, false);
         int missing = Tail.missing(tails);
@@ -3371,6 +3389,14 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         mute.setChecked(kept("takt.stumm", 1) == 1);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
+        AlertDialog[] self = {null};
+        if (!project.clips.isEmpty()) {
+            Button only = button("Nur den jetzigen Schnitt auf den Takt rücken", v -> { self[0].dismiss(); align(); });
+            only.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            only.setPadding(0, 0, 0, 0);
+            only.setTextColor(getColor(R.color.accent));
+            rest.addView(only);
+        }
         boolean[] wide = {kept("takt.mehr", 0) == 1};
         Runnable fold = () -> {
             rest.setVisibility(wide[0] ? View.VISIBLE : View.GONE);
@@ -3391,8 +3417,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (wide[0]) scroll.post(() -> scroll.smoothScrollTo(0, open.getTop())); else start.stop();
         });
         AlertDialog.Builder make = new AlertDialog.Builder(this).setTitle("Zum Takt schneiden").setView(scroll).setNegativeButton("Abbrechen", null);
-        if (!project.clips.isEmpty()) make.setNeutralButton("Nur ausrichten", (d, w) -> align());
-        make
+        self[0] = make
                 .setPositiveButton("Schneiden", (d, w) -> {
                     Project.CutPlan plan = new Project.CutPlan();
                     plan.lengthMs = filmOf(length.getProgress());
