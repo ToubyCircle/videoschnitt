@@ -105,7 +105,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private LinearLayout head, fullBar;
     private TextView fullTime;
     private SeekBar fullSeek, wind;
-    private android.widget.ImageButton fullPlay, fullFill, grow;
+    private android.widget.ImageButton fullPlay, grow;
     private LinearLayout cards;
     private Button renew, next, projectButton, undoButton, redoButton;
     private android.widget.ImageButton play;
@@ -159,7 +159,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             double ratio = Film.canvas(shown, raw);
             int w = r - l, h = b - t, sw = (int) Math.min(w, h * ratio), sh = (int) Math.min(h, w / ratio);
-            if (full && filling()) { sw = (int) Math.ceil(Math.max(w, h * ratio)); sh = (int) Math.ceil(Math.max(h, w / ratio)); } // was uebersteht, liegt ausserhalb des Bildschirms
             surface.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(sh, MeasureSpec.EXACTLY));
             surface.layout((w - sw) / 2, (h - sh) / 2, (w + sw) / 2, (h + sh) / 2);
             ring.layout(surface.getLeft(), surface.getTop(), surface.getRight(), surface.getBottom());
@@ -309,12 +308,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         fullBar.addView(fullSeek, new LinearLayout.LayoutParams(0, dp(48), 1));
         fullTime = label("", 13);
         fullBar.addView(fullTime);
-        fullFill = icon(R.drawable.i_fill, "Bildschirm füllen", () -> {
-            getPreferences(MODE_PRIVATE).edit().putBoolean(fillKey(), !filling()).apply();
-            showFill();
-            showBar();
-        });
-        fullBar.addView(fullFill, new LinearLayout.LayoutParams(dp(56), dp(52)));
         fullBar.addView(icon(R.drawable.i_small, "Vollbild beenden", () -> showFull(false)), new LinearLayout.LayoutParams(dp(56), dp(52)));
         fullBar.setVisibility(View.GONE);
         FrameLayout all = new FrameLayout(this);
@@ -353,29 +346,25 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Vollbild ----------
 
-    private String fillKey() { return Film.canvas(shown, raw) < 0.7 ? "voll.hoch" : "voll.sonst"; }
-
-    /** Im Vollbild den Bildschirm ganz fuellen, auch wenn dabei am Rand etwas wegfaellt; 9:16 von Anfang an, andere Formate verloeren zu viel und fuellen ihn nur auf Wunsch. */
-    private boolean filling() { return getPreferences(MODE_PRIVATE).getBoolean(fillKey(), Film.canvas(shown, raw) < 0.7); }
-
-    private void showFill() {
-        fullFill.setImageResource(filling() ? R.drawable.i_whole : R.drawable.i_fill);
-        fullFill.setContentDescription(filling() ? "Ganzes Bild zeigen" : "Bildschirm füllen");
-        frame.requestLayout();
-    }
-
     /** Der Film allein auf dem Bildschirm, breite Filme quer. */
     private void showFull(boolean on) {
         if (on == full || on && shown.clips.isEmpty()) return;
         full = on;
-        double ratio = Film.canvas(shown, raw);
-        setRequestedOrientation(!on || ratio == 1 ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ratio > 1 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        turn();
         head.setVisibility(on ? View.GONE : View.VISIBLE);
         root.getChildAt(1).setVisibility(on ? View.GONE : View.VISIBLE);
         root.setBackgroundColor(on ? 0xFF000000 : getColor(R.color.surface));
         hideSystem();
-        if (on) { showTime(); showFill(); showBar(); }
+        if (on) { showTime(); showBar(); }
         else { handler.removeCallbacks(hideBar); fullBar.setVisibility(View.GONE); refresh(); }
+    }
+
+    /** Breite Filme im Vollbild quer, hohe hochkant. */
+    private void turn() {
+        double ratio = Film.canvas(shown, raw);
+        // Auf aufgeklappten Geraeten und Tablets dreht Android nicht mit, sondern zeigt die App dann verkleinert mit schwarzen Raendern
+        boolean large = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        setRequestedOrientation(!full || ratio == 1 || large ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED : ratio > 1 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
     }
 
     @SuppressWarnings("deprecation") // gilt so fuer alle Versionen ab Android 10
@@ -415,7 +404,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         cards.addView(b, p);
     }
 
-    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); orient(c); }
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        orient(c);
+        if (full) turn(); // vielleicht wurde das Geraet gerade auf- oder zugeklappt
+    }
 
     /** Hochkant untereinander, im breiten Querformat nebeneinander. */
     private void orient(Configuration c) {

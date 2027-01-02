@@ -94,6 +94,14 @@ pull(900); pull(900); pull(900); tap_tool('Text dazu'); shell('input', 'text', '
 tap('Schnitt'); time.sleep(2); [pull(-900) for _ in range(5)]; pull(300); cut_at = where(); clip_tap(-20); tap_tool('Teilen'); time.sleep(3); tap_tool('Löschen'); time.sleep(3); short = films(); print('   Text bei', late, 'geteilt bei', cut_at, 'Film jetzt', short)
 tap('Rückgängig'); time.sleep(3); back = films(); check('Rueckgaengig', back.startswith('0:12') and shows('Wiederholen')); tap('Wiederholen'); time.sleep(3); check('Wiederholen', films() == short and short != back and 'Wiederholen' not in text()); photo('37-wiederholt'); layout()
 tap('Gestalten'); time.sleep(2); [pull(900) for _ in range(3)]; x1, y1, x2, y2 = timeline(); shell('input', 'tap', str((x1 + x2) // 2 - 15), str(y1 + int((y2 - y1) * 0.8))); time.sleep(2); check('Spaeter Text bleibt erreichbar', late > cut_at + 1 and shows('Bearbeiten', 8)); photo('37-text'); deselect()
+# Aufgeklapptes Geraet, hochkant und quer: Das Vollbild nimmt den ganzen Bildschirm ein, auch fuer breite Filme
+shell('wm', 'size', '1812x2176'); time.sleep(6); photo('38-aufgeklappt'); layout(); shell('settings', 'put', 'system', 'accelerometer_rotation', '0'); shell('wm', 'set-ignore-orientation-request', 'true'); tap('Vollbild'); time.sleep(4); boxes = []
+if 'Got it' in text(): tap('Got it')
+for turn in ('0', '1'): shell('settings', 'put', 'system', 'user_rotation', turn); time.sleep(5); boxes.append(([b for t, b in screen() if t == 'Bild'] or [[0] * 4])[0]); photo('38-gross-' + turn)
+print('   Aufgeklappt', boxes); check('Vollbild aufgeklappt', boxes[0] == [0, 0, 1812, 2176] and boxes[1] == [0, 0, 2176, 1812])
+shell('settings', 'put', 'system', 'user_rotation', '0'); time.sleep(3)
+if 'Vollbild beenden' not in text(): shell('input', 'tap', '900', '500'); time.sleep(1)
+tap('Vollbild beenden'); shell('wm', 'set-ignore-orientation-request', 'false'); shell('wm', 'size', 'reset'); time.sleep(6)
 # Ein vorhandenes Projekt ueberschreiben, auch wenn es gerade offen ist
 for again in (False, True):
     tap_start([t for t, b in screen() if t.endswith('▾')][0]); tap('Neues Projekt'); [(shell('input', 'text', c), time.sleep(0.4)) for c in 'Weg']; time.sleep(1); tap('Übernehmen'); time.sleep(2)
