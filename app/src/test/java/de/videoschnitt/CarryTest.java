@@ -5,7 +5,7 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 public class CarryTest {
-    private static Project.Clip clip(String uri, long from, long to) { Project.Clip c = new Project.Clip(); c.uri = uri; c.sourceMs = 60_000; c.startMs = from; c.endMs = to; return c; }
+    private static Project.Clip clip(String uri, long from, long to) { Project.Clip c = new Project.Clip(); c.uri = c.name = uri; c.sourceMs = 60_000; c.startMs = from; c.endMs = to; return c; }
 
     /** Clips a (0-10 s), b (10-15 s), c (15-25 s); Text bei 17 s, also 2 s in c. */
     private static Project film() {
