@@ -270,7 +270,7 @@ final class TransitionEffect implements GlEffect {
                     if (run == null) run = enter.tail.start(context);
                     int moving = run.at(t - startUs);
                     if (moving != 0) {
-                        if (!matched && old != 0 && t - startUs < 150_000) match(old, moving);
+                        if (!matched && run.hdr() && old != 0 && t - startUs < 150_000) match(old, moving);
                         matched = true;
                         old = moving;
                     }

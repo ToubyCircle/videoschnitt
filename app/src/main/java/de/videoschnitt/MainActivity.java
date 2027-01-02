@@ -1072,6 +1072,18 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     /** Der Player bleibt kurz vor dem Filmende manchmal stehen, obwohl er meldet, dass er spielt. Dann hilft ein Sprung an dieselbe Stelle, sonst ein neuer Anlauf. */
     private boolean freed(long at) {
         long now = SystemClock.uptimeMillis();
+        if (at == movedTo && player.getPlaybackState() == Player.STATE_BUFFERING) {
+            // Nach vielen Spruengen wird der Player manchmal nie mehr bereit; nach angemessener Zeit mit einem frischen weiter
+            if (now - movedAt < 5000 + 4000L * pushed) return false;
+            if (++pushed > 3) { pushed = 0; player.pause(); return true; }
+            Log.w("videoschnitt", "Wiedergabe kommt nicht in Gang bei " + at + ", Anlauf " + pushed);
+            movedAt = now;
+            position = at;
+            playNext = true;
+            drop();
+            load();
+            return true;
+        }
         if (at != movedTo || !player.isPlaying()) {
             if (at > movedTo) pushed = 0;
             movedTo = at;
@@ -1121,7 +1133,11 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     /** Stelle, deren Bild zu zeigen ist: hinter dem Beginn des letzten Bilds kaeme keines mehr. */
     private long still() { return Math.max(0, Math.min(position, shown.durationMs() - 70)); }
 
-    private final Runnable seek = () -> { scrubbing = false; if (player != null) player.seekTo(still()); };
+    private final Runnable seek = () -> {
+        scrubbing = false;
+        // Am Anschlag der Zeitleiste bleibt die Stelle gleich; viele Spruenge dorthin kurz hintereinander koennen den Player aufhaengen
+        if (player != null && player.getCurrentPosition() != still()) player.seekTo(still());
+    };
 
     @Override public void onScrub(long ms) {
         pause();

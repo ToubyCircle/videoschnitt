@@ -68,7 +68,7 @@ for attempt in range(3): # langsame Rechner zeigen manchmal nur ein Bild
         pull(120)
     print('   Uebergang bei', cut, 'Abspielen ab', where()); clear(); play(9, '27-nachlauf'); seen = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Vorschau', where(), seen)
     if enough(seen): break
-    print('   Protokoll', *[l[-200:] for l in log()][-25:], sep='\n     ')
+    print('   Protokoll', *[l[6:240] for l in adb('logcat', '-d').splitlines() if re.search(r' videoschnitt: |CompositionPlayer|ExoPlayerImplInternal|FrameProcess|GlUtil|StuckPlayer', l)][-45:], sep='\n     ')
     time.sleep(4)
 if not enough(seen): # beim Abspielen fallen hier zu viele Bilder aus: Schritt fuer Schritt durch den Uebergang ziehen
     for _ in range(9): pull(-900)

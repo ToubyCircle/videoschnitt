@@ -64,6 +64,7 @@ for _ in range(12):
     shell('input', 'swipe', '100', '2100', '100', '1800', '500'); time.sleep(1)
 tap_tile('Zerfliessen'); check('Zerfliessen gewaehlt', shows('Nochmals abspielen')); time.sleep(6); print('   Vorschau', [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]); photo('41-zerfliessen'); tap('Fertig'); deselect()
 r = export('fluss'); tails = [l.split('videoschnitt: ')[1] for l in log() if 'Nachlauf' in l]; print('   Export', r, tails)
+import numpy as np
 def frame(path, sec): return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{sec:.3f}', '-i', path, '-frames:v', '1', '-vf', 'scale=160:90', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout, np.uint8).astype(float)
 if r:
     got, real = float(np.abs(frame('fluss.mp4', 12.03) - frame('fluss.mp4', 12.13)).mean()), float(np.abs(frame('ci/flug-zwei.mp4', 11.93) - frame('ci/flug-zwei.mp4', 11.87)).mean())

@@ -44,6 +44,8 @@ final class Tail {
         final List<Long> times = new ArrayList<>();
         /** So viel kommt nach dem Clip wirklich noch; die Bildspur endet oft vor der Datei. */
         long spareUs;
+        /** HDR: Die Farben koennen von denen im Film abweichen. */
+        boolean hdr;
         /** So oft ist das Lesen gescheitert; erst danach bleibt es dabei. */
         int failed;
     }
@@ -69,7 +71,7 @@ final class Tail {
 
     private Map<String, Stock> stocks() { return export ? EXPORT : PREVIEW; }
 
-    private String key() { return "2|" + uri + '|' + fromUs + '|' + Math.min(spareUs, (long) (speed * TransitionEffect.BOTH_US)) + '|' + Math.min(clipUs, (long) (speed * TransitionEffect.BOTH_US)) + '|' + speed + '|' + Math.max(width, height); }
+    private String key() { return "3|" + uri + '|' + fromUs + '|' + Math.min(spareUs, (long) (speed * TransitionEffect.BOTH_US)) + '|' + Math.min(clipUs, (long) (speed * TransitionEffect.BOTH_US)) + '|' + speed + '|' + Math.max(width, height); }
 
     private Onward way(long spare) { return new Onward(spare, clipUs, speed, TransitionEffect.BOTH_US); }
 
@@ -94,6 +96,7 @@ final class Tail {
         try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
             String name = in.readUTF();
             s.spareUs = in.readLong();
+            s.hdr = in.readBoolean();
             int n = in.readInt();
             for (int i = 0; i < n; i++) {
                 File p = new File(root, name + i + ".jpg");
@@ -113,6 +116,7 @@ final class Tail {
         try (java.io.DataOutputStream out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(f)))) {
             out.writeUTF(name);
             out.writeLong(s.spareUs);
+            out.writeBoolean(s.hdr);
             out.writeInt(s.times.size());
             for (long t : s.times) out.writeLong(t);
         } catch (IOException e) { f.delete(); }
@@ -169,6 +173,7 @@ final class Tail {
             for (int i = 0; i < ex.getTrackCount() && w == 0; i++) {
                 MediaFormat f = ex.getTrackFormat(i);
                 if (!String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("video/")) continue;
+                s.hdr = f.containsKey(MediaFormat.KEY_COLOR_TRANSFER) && f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) >= MediaFormat.COLOR_TRANSFER_ST2084;
                 boolean upright = !f.containsKey(MediaFormat.KEY_ROTATION) || f.getInteger(MediaFormat.KEY_ROTATION) % 180 == 0;
                 w = f.getInteger(upright ? MediaFormat.KEY_WIDTH : MediaFormat.KEY_HEIGHT);
                 h = f.getInteger(upright ? MediaFormat.KEY_HEIGHT : MediaFormat.KEY_WIDTH);
@@ -217,6 +222,8 @@ final class Tail {
         private BaseGlShaderProgram straighten, colour;
 
         private Run(Context c) { context = c; }
+
+        boolean hdr() { return stock != null && stock.hdr; }
 
         /** Textur mit dem alten Clip, afterUs (Filmzeit) nach dem Schnitt; 0, wenn es keine gibt. */
         int at(long afterUs) throws VideoFrameProcessingException {
