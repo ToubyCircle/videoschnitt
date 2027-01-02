@@ -257,8 +257,9 @@ public class TimelineView extends View {
     private double loudAt(float y) { return (waveBottom() - 5 * dp - y) / (waveBottom() - waveTop() - 16 * dp); }
     private boolean inWave(MotionEvent e) { return open < Integer.MAX_VALUE && picked instanceof Project.Sound && e.getY() >= waveTop() && e.getY() < waveBottom() + 4 * dp; }
     private boolean shocks;
-    /** Zeigt an, wo starke Erschuetterungen sind. */
-    void shocks(boolean on) { shocks = on; }
+    private int[] jolt;
+    /** Zeigt an, wo starke Erschuetterungen sind; die gewaehlte bekommt einen weissen Rahmen. */
+    void shocks(boolean on, int[] chosen) { shocks = on; jolt = chosen; }
 
     /** Orange Zacken, bei sehr starken rot. Unter den Aufnahmen unten, im Schnitt oben, wo nichts anderes steht. */
     private void drawShocks(Canvas canvas, Project.Clip c, long begin, float t, float b) {
@@ -275,6 +276,12 @@ public class TimelineView extends View {
             int i = (int) Math.max(0, Math.floor((-a) / tooth));
             for (float x = a + i * tooth; x < Math.min(z, getWidth()); x += tooth, i++)
                 canvas.drawLine(x, top + (i % 2 == 0 ? high - 2 * dp : 2 * dp), Math.min(z, x + tooth), top + (i % 2 == 0 ? 2 * dp : high - 2 * dp), paint);
+            if (r == jolt) {
+                paint.setColor(0xFFFFFFFF);
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawRect(a - 2 * dp, top - 2 * dp, z + 2 * dp, top + high - dp, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
         }
     }
 

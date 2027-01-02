@@ -525,7 +525,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (aiming) text = clip().inCamera || clip().motion || clip().fix ? "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Er gilt bis zum nächsten Punkt oder bis du ihn später loslässt." : "Schiebe das Video an die gewünschte Stelle und tippe im Bild auf den Punkt. Ohne Bewegungsdaten arbeitet die App nur mit dem Bild.";
         else if (markFrom >= 0) text = "Schiebe die Zeitleiste bis ans Ende des Bereichs. Wähle dann, ob er hinein muss, gesperrt ist oder den Film eröffnet.";
         else if (!takes && !film) text = "Wähle die Videos aus, aus denen dein Film werden soll.";
-        else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : shock(0) >= 0 ? "Orange und rote Zacken zeigen starke Erschütterungen. Tippe sie an, um die Stelle zu sperren, oder sperre alle auf einmal." : "Tippe eine Aufnahme an, um sie zu stabilisieren oder zu färben. Mit „Markieren“ legst du fest, was hinein muss. Beides ist freiwillig.";
+        else if (step == TAKES) text = picked instanceof Project.Mark ? "Ziehe an den Griffen, um die Markierung zu ändern." : selected >= 0 ? origin(clip()) : jolt != null ? about() : !jolts().isEmpty() ? "Orange und rote Zacken zeigen starke Erschütterungen. Tippe eine an oder springe mit „Erschütterungen“ von einer zur nächsten." : "Tippe eine Aufnahme an, um sie zu stabilisieren oder zu färben. Mit „Markieren“ legst du fest, was hinein muss. Beides ist freiwillig.";
         else if (!film) text = "Wie möchtest du schneiden?";
         else if (picked instanceof Project.Sound) text = "Ziehe die gelbe Linie für die ganze Lautstärke. Tippe darauf für einen Punkt und ziehe ihn. Die weissen Ecken blenden ein und aus.";
         else if (picked != null) text = "Halte und ziehe den Balken, um ihn zu verschieben, oder kürze ihn an den Griffen.";
@@ -617,7 +617,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         undoButton.setEnabled(!undo.isEmpty());
         undoButton.setAlpha(undo.isEmpty() ? 0.4f : 1);
         redoButton.setVisibility(redo.isEmpty() ? View.GONE : View.VISIBLE);
-        timeline.shocks(step <= CUT);
+        if (jolt != null && (!raw || selected >= 0 || picked != null || markFrom >= 0 || aiming || chosen(jolts()) < 0)) jolt = null;
+        timeline.shocks(step <= CUT, jolt);
         timeline.show(shown, selected, picked, markFrom, raw);
         timeline.setPosition(position);
         frame.requestLayout();
@@ -650,7 +651,16 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             tool(m.first ? "Keine Startszene" : "Als Startszene", R.drawable.i_play, () -> { project.open(m.first ? null : m); changed(); });
             tool("Markierung löschen", R.drawable.i_trash, () -> { project.marks.remove(m); picked = null; changed(); });
         } else if (raw) {
-            if (selected >= 0) {
+            if (jolt != null) {
+                List<Jolt> all = jolts();
+                Jolt now = all.get(chosen(all));
+                Project.Mark ban = ban(now);
+                if (all.size() > 1) tool("Vorige", R.drawable.i_left, () -> leap(-1));
+                if (all.size() > 1) tool("Nächste", R.drawable.i_right, () -> leap(1));
+                if (ban == null) tool("Diese sperren", R.drawable.i_ban, () -> banJolt(now)); else tool("Sperre ändern", R.drawable.i_edit, () -> onPick(ban));
+                if (all.size() > 1) tool("Alle sperren", R.drawable.i_ban, this::banShocks);
+                tool("Beenden", R.drawable.i_ok, () -> { jolt = null; refresh(); });
+            } else if (selected >= 0) {
                 tool("Stabilisieren", R.drawable.i_steady, this::openPanel);
                 tool("Punkt festhalten", R.drawable.i_point, this::startAiming);
                 tool("Filter", R.drawable.i_filter, () -> openTiles(this::fillFilters, true));
@@ -660,10 +670,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             } else if (some) {
                 tool("Video dazu", R.drawable.i_video, this::chooseVideos);
                 tool("Markieren", R.drawable.i_mark, () -> { markFrom = position; refresh(); });
-                if (shock(0) >= 0) {
-                    tool("Nächste Erschütterung", R.drawable.i_shock, () -> go(shock(position)));
-                    tool("Erschütterungen sperren", R.drawable.i_ban, this::banShocks);
-                }
+                if (!jolts().isEmpty()) tool("Erschütterungen", R.drawable.i_shock, () -> leap(0));
                 if (shown.clips.size() > 1) tool("Reihenfolge", R.drawable.i_order, this::askOrder);
                 tool("Format", R.drawable.i_format, this::askFormat);
             }
@@ -1147,7 +1154,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (!scrubbing) { scrubbing = true; handler.postDelayed(seek, 80); } // hoechstens alle 80 ms springen
     }
 
-    @Override public void onSelect(int index) { if (step == EXPORT || aiming) return; selected = index; picked = null; refresh(); }
+    @Override public void onSelect(int index) { if (step == EXPORT || aiming) return; selected = index; picked = null; jolt = null; refresh(); }
 
     @Override public void onPick(Object item) { if (step == EXPORT || aiming) return; picked = item; selected = -1; refresh(); }
 
@@ -1161,12 +1168,80 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     @Override public void onShocks() { if (raw) refresh(); }
 
-    /** Ein Tipp auf die Zacken sperrt genau diese Stelle; die Markierung ist gleich gewaehlt und laesst sich an den Griffen anpassen. */
+    /** Eine starke Erschuetterung an ihrer Stelle im Film. */
+    private static final class Jolt {
+        final Project.Clip clip;
+        final int[] spot;
+        final long at;
+        Jolt(Project.Clip clip, int[] spot, long at) { this.clip = clip; this.spot = spot; this.at = at; }
+    }
+
+    /** Die gewaehlte Erschuetterung oder null; gewaehlt wird durch Antippen oder Springen. */
+    private int[] jolt;
+
+    /** Alle starken Erschuetterungen der gezeigten Aufnahmen, der Reihe nach. */
+    private List<Jolt> jolts() {
+        List<Jolt> out = new ArrayList<>();
+        long at = 0;
+        for (Project.Clip c : shown.clips) {
+            for (int[] r : Shocks.get(this, c, this::onShocks)) {
+                if (r[1] <= c.startMs || r[0] >= c.endMs) continue;
+                out.add(new Jolt(c, r, at + Math.round((Math.max(r[0], c.startMs) - c.startMs) / (double) c.speed)));
+            }
+            at += c.durationMs();
+        }
+        return out;
+    }
+
+    /** Platz der gewaehlten Erschuetterung in der Liste oder -1. */
+    private int chosen(List<Jolt> all) {
+        for (int i = 0; i < all.size(); i++) if (all.get(i).spot == jolt) return i;
+        return -1;
+    }
+
     @Override public void onShock(Project.Clip clip, int[] spot) {
-        if (aiming || project.ban(clip, java.util.Collections.singletonList(spot)) == 0) return;
+        if (aiming) return;
+        List<Jolt> all = jolts();
+        for (int i = 0; i < all.size(); i++) if (all.get(i).spot == spot) choose(all, i);
+    }
+
+    private void choose(List<Jolt> all, int i) {
         selected = -1;
         picked = null;
-        for (Project.Mark m : project.marks) if (!m.wanted && m.uri.equals(clip.uri) && m.from < spot[1] && m.to > spot[0]) picked = m;
+        jolt = all.get(i).spot;
+        timeline.halt();
+        go(all.get(i).at);
+        Log.i("videoschnitt", "Erschuetterung gewaehlt " + (i + 1) + " von " + all.size());
+        refresh();
+    }
+
+    /** Springt zur naechsten (1) oder vorigen (-1) ab der weissen Linie, am Ende geht es von vorn los. 0: die naechste, auch wenn die Linie schon darauf steht. */
+    private void leap(int by) {
+        List<Jolt> all = jolts();
+        if (all.isEmpty()) return;
+        int i = by < 0 ? all.size() - 1 : 0;
+        if (by < 0) { while (i >= 0 && all.get(i).at >= position - 100) i--; if (i < 0) i = all.size() - 1; }
+        else { while (i < all.size() && all.get(i).at <= position + (by > 0 ? 100 : -100)) i++; if (i == all.size()) i = 0; }
+        choose(all, i);
+    }
+
+    private String about() {
+        List<Jolt> all = jolts();
+        int i = chosen(all);
+        if (i < 0) return "";
+        Jolt j = all.get(i);
+        return (all.size() > 1 ? "Erschütterung " + (i + 1) + " von " + all.size() : "Erschütterung") + (j.spot[2] >= Shock.FIERCE ? ", sehr stark" : ", stark")
+                + (ban(j) != null ? ". Sie ist gesperrt und kommt nicht in den Film." : ". Sie ist nicht gesperrt.");
+    }
+
+    /** Die Sperre, die diese Erschuetterung ganz abdeckt, oder null. */
+    private Project.Mark ban(Jolt j) {
+        for (Project.Mark m : project.marks) if (!m.wanted && m.uri.equals(j.clip.uri) && m.from <= j.spot[0] && m.to >= j.spot[1]) return m;
+        return null;
+    }
+
+    private void banJolt(Jolt j) {
+        if (project.ban(j.clip, java.util.Collections.singletonList(j.spot)) == 0) { toast("Diese Stelle muss hinein. Ändere zuerst die Markierung."); return; }
         changed();
         Log.i("videoschnitt", "Erschuetterung gesperrt");
     }
@@ -1178,21 +1253,6 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         changed();
         Log.i("videoschnitt", "Erschuetterungen gesperrt " + n);
         toast(n == 1 ? "Eine Erschütterung gesperrt" : n + " Erschütterungen gesperrt");
-    }
-
-    /** Filmzeit der naechsten starken Erschuetterung nach ms, nach der letzten wieder die erste; -1: keine. */
-    private long shock(long ms) {
-        long at = 0, first = -1;
-        for (Project.Clip c : shown.clips) {
-            for (int[] r : Shocks.get(this, c, this::onShocks)) {
-                if (r[1] <= c.startMs || r[0] >= c.endMs) continue;
-                long here = at + Math.round((Math.max(r[0], c.startMs) - c.startMs) / (double) c.speed);
-                if (here > ms + 100) return here;
-                if (first < 0) first = here;
-            }
-            at += c.durationMs();
-        }
-        return first;
     }
 
     private void shape(Project.Sound s) {
@@ -1253,7 +1313,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (full) showFull(false);
         else if (panelScroll.getVisibility() == View.VISIBLE) { closePanel(); refresh(); }
         else if (aiming) { aiming = false; refresh(); }
-        else if (selected >= 0 || picked != null || markFrom >= 0) { selected = -1; picked = null; markFrom = -1; refresh(); }
+        else if (selected >= 0 || picked != null || markFrom >= 0 || jolt != null) { selected = -1; picked = null; markFrom = -1; jolt = null; refresh(); }
         else super.onBackPressed();
     }
 
