@@ -200,6 +200,7 @@ check('Lied setzt dort ein', asked_at > 1 and abs(int(re.search(r'Liedbeginn (\d
 # Den Beginn spaeter im Feld Musik aendern: dasselbe Bild, und danach laesst sich der Schnitt neu berechnen
 time.sleep(4); clear(); tap_tool('Musik'); time.sleep(1); b = [b for t, b in screen() if t == 'Lautstärke']; print('   Lautstaerke', b)
 shell('input', 'swipe', '540', '2050', '540', '1500', '400'); time.sleep(1); photo('36-beginn-spaeter'); layout()
+check('Fertig bleibt beim Scrollen stehen', 'Fertig' in text() and not any(t == 'Lautstärke' for t, b in screen()))
 now = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', now); check('Bild im Feld Musik', bool(now) and shows('Beginn im Lied') and now[0].split(',')[0] == said[0].split(',')[0])
 tap('Takt früher'); time.sleep(2); later = [t for t, b in screen() if t.startswith('Das Lied beginnt bei')]; print('  ', later); check('Beginn verschoben', bool(later) and later != now)
 for _ in range(2): shell('input', 'swipe', '100', '1600', '100', '2150', '300'); time.sleep(1)

@@ -74,6 +74,8 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private CompositionPlayer player;
     private LinearLayout root, tools, panel;
     private ScrollView panelScroll;
+    /** Ueberschrift und „Fertig“ des Einstellungsfelds; bleibt beim Scrollen stehen. */
+    private LinearLayout panelHead;
     private View toolScroll;
     /** Uebersicht: auch den abgeschnittenen Rand zeigen. */
     private boolean overview;
@@ -277,7 +279,10 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         panelScroll = new ScrollView(this);
         panelScroll.addView(panel);
         panelScroll.setVisibility(View.GONE);
-        edit.addView(panelScroll, new LinearLayout.LayoutParams(-1, dp(290)));
+        panelHead = column();
+        panelHead.setPadding(dp(18), 0, dp(18), 0);
+        edit.addView(panelHead);
+        edit.addView(panelScroll, new LinearLayout.LayoutParams(-1, dp(242)));
 
         next = new Button(this);
         next.setAllCaps(false);
@@ -1861,6 +1866,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         if (hearing != null) hearing.stop();
         int scroll = panelScroll.getScrollY();
         panel.removeAllViews();
+        panelHead.removeAllViews();
         panelFill.run();
         panelScroll.post(() -> panelScroll.scrollTo(0, scroll));
     }
@@ -1872,7 +1878,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         Button close = button("Fertig", v -> { closePanel(); refresh(); });
         close.setTextColor(getColor(R.color.accent));
         head.addView(close);
-        panel.addView(head);
+        panelHead.addView(head);
     }
 
     private void closePanel() {
@@ -1881,6 +1887,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         panelScroll.setVisibility(View.GONE);
         panelFill = null;
         panel.removeAllViews();
+        panelHead.removeAllViews();
         GradeEffect.before = false;
         if (colouring) { colouring = false; load(); }
         if (overview) { overview = false; load(); }
@@ -2217,7 +2224,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (x.durationMs >= 0) x.durationMs = Math.min(x.durationMs, (long) ((x.sourceMs - x.startMs) / x.speed));
         });
         if (music) toggle("Bis zum Ende des Films", x.durationMs < 0, on -> { x.durationMs = on ? -1 : Math.max(200, x.length(shown.durationMs())); settle(); });
-        if (Tracks.of(x.uri) == null && project.material.stream().noneMatch(c -> c.uri.equals(x.uri)) && !Library.has(this, x)) panel.addView(button("In die Soundsammlung", v -> work("Wird in die Sammlung kopiert", (percent, stop) -> Library.copy(this, x, stop::get), () -> { toast("In der Sammlung, auch für andere Projekte"); if (panelFill != null) panelFill.run(); })));
+        if (Tracks.of(x.uri) == null && project.material.stream().noneMatch(c -> c.uri.equals(x.uri)) && !Library.has(this, x)) panel.addView(button("In die Soundsammlung", v -> work("Wird in die Sammlung kopiert", (percent, stop) -> Library.copy(this, x, stop::get), () -> { toast("In der Sammlung, auch für andere Projekte"); fillPanel(); })));
     }
 
     // ---------- Markieren ----------
