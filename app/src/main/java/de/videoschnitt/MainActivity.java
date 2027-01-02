@@ -105,7 +105,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
     private LinearLayout head, fullBar;
     private TextView fullTime;
     private SeekBar fullSeek, wind;
-    private android.widget.ImageButton fullPlay, grow;
+    private android.widget.ImageButton fullPlay, fullFill, grow;
     private LinearLayout cards;
     private Button renew, next, projectButton, undoButton, redoButton;
     private android.widget.ImageButton play;
@@ -159,6 +159,7 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             double ratio = Film.canvas(shown, raw);
             int w = r - l, h = b - t, sw = (int) Math.min(w, h * ratio), sh = (int) Math.min(h, w / ratio);
+            if (full && filling()) { sw = (int) Math.ceil(Math.max(w, h * ratio)); sh = (int) Math.ceil(Math.max(h, w / ratio)); } // was uebersteht, liegt ausserhalb des Bildschirms
             surface.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(sh, MeasureSpec.EXACTLY));
             surface.layout((w - sw) / 2, (h - sh) / 2, (w + sw) / 2, (h + sh) / 2);
             ring.layout(surface.getLeft(), surface.getTop(), surface.getRight(), surface.getBottom());
@@ -308,6 +309,12 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         fullBar.addView(fullSeek, new LinearLayout.LayoutParams(0, dp(48), 1));
         fullTime = label("", 13);
         fullBar.addView(fullTime);
+        fullFill = icon(R.drawable.i_fill, "Bildschirm füllen", () -> {
+            getPreferences(MODE_PRIVATE).edit().putBoolean(fillKey(), !filling()).apply();
+            showFill();
+            showBar();
+        });
+        fullBar.addView(fullFill, new LinearLayout.LayoutParams(dp(56), dp(52)));
         fullBar.addView(icon(R.drawable.i_small, "Vollbild beenden", () -> showFull(false)), new LinearLayout.LayoutParams(dp(56), dp(52)));
         fullBar.setVisibility(View.GONE);
         FrameLayout all = new FrameLayout(this);
@@ -346,6 +353,17 @@ public class MainActivity extends Activity implements TimelineView.Listener {
 
     // ---------- Vollbild ----------
 
+    private String fillKey() { return Film.canvas(shown, raw) < 0.7 ? "voll.hoch" : "voll.sonst"; }
+
+    /** Im Vollbild den Bildschirm ganz fuellen, auch wenn dabei am Rand etwas wegfaellt; 9:16 von Anfang an, andere Formate verloeren zu viel und fuellen ihn nur auf Wunsch. */
+    private boolean filling() { return getPreferences(MODE_PRIVATE).getBoolean(fillKey(), Film.canvas(shown, raw) < 0.7); }
+
+    private void showFill() {
+        fullFill.setImageResource(filling() ? R.drawable.i_whole : R.drawable.i_fill);
+        fullFill.setContentDescription(filling() ? "Ganzes Bild zeigen" : "Bildschirm füllen");
+        frame.requestLayout();
+    }
+
     /** Der Film allein auf dem Bildschirm, breite Filme quer. */
     private void showFull(boolean on) {
         if (on == full || on && shown.clips.isEmpty()) return;
@@ -356,13 +374,17 @@ public class MainActivity extends Activity implements TimelineView.Listener {
         root.getChildAt(1).setVisibility(on ? View.GONE : View.VISIBLE);
         root.setBackgroundColor(on ? 0xFF000000 : getColor(R.color.surface));
         hideSystem();
-        if (on) { showTime(); showBar(); }
+        if (on) { showTime(); showFill(); showBar(); }
         else { handler.removeCallbacks(hideBar); fullBar.setVisibility(View.GONE); refresh(); }
     }
 
     @SuppressWarnings("deprecation") // gilt so fuer alle Versionen ab Android 10
     private void hideSystem() {
-        getWindow().getDecorView().setSystemUiVisibility(full ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+        // Auch neben und hinter der Kamera, sonst bliebe dort ein schwarzer Streifen
+        android.view.WindowManager.LayoutParams w = getWindow().getAttributes();
+        int cutout = full ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        if (w.layoutInDisplayCutoutMode != cutout) { w.layoutInDisplayCutoutMode = cutout; getWindow().setAttributes(w); }
+        getWindow().getDecorView().setSystemUiVisibility(full ? View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
     }
 
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has && full) hideSystem(); }

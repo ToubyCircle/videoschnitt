@@ -232,6 +232,15 @@ def fullscreen(name, wide):
     print('   Vollbild', box, names, shell('wm', 'size').split()[-1:])
     a, b = sorted(int(v) for v in shell('wm', 'size').split()[-1].split('x')); w, h = (box[0][2] - box[0][0], box[0][3] - box[0][1]) if box else (0, 0)
     check('Vollbild ' + name, (w > h) == wide and max(w, h) > 0.9 * b and min(w, h) > 0.9 * a and 'Film erstellen' not in names and 'Vollbild beenden' in names)
+    if not wide: # hochkant fuellt der Film den ganzen Bildschirm, auf Wunsch nicht
+        s = [b for t, b in seen if t.split(' / ')[-1] == 'Stelle im Film'][0]; shell('input', 'tap', str(s[0] + (s[2] - s[0]) * 2 // 5), str((s[1] + s[3]) // 2)); time.sleep(4); got = []
+        for button in ('Ganzes Bild zeigen', 'Bildschirm füllen'):
+            raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout; rw, rh = int.from_bytes(raw[:4], 'little'), int.from_bytes(raw[4:8], 'little')
+            lit = [y / rh for y in range(0, int(rh * .9), 8) if sum(max(raw[16 + 4 * (y * rw + x):19 + 4 * (y * rw + x)]) for x in range(20, rw - 20, 40)) / len(range(20, rw - 20, 40)) > 12]; got.append(round(min(lit or [1]), 3)); photo(name + '-' + button.split()[0].lower())
+            if button not in text(): shell('input', 'tap', str(rw // 2), str(rh // 3)); time.sleep(1)
+            tap(button); time.sleep(2)
+        print('   Erste helle Zeile gefuellt und ganz', got, 'von', rw, rh); check('Hochkant fuellt den Bildschirm', got[0] < 0.02 and got[1] > 0.05)
+        if 'Vollbild beenden' not in text(): shell('input', 'tap', str(rw // 2), str(rh // 3)); time.sleep(1)
     at = where(); print('   Abspielen um', shell('date', '+%T').strip()); tap('Abspielen'); time.sleep(5); photo(name + '-spielt')
     shell('input', 'tap', str(w // 2), str(h // 3)); time.sleep(1) # holt die Leiste zurueck
     p = [b for t, b in seen if t == 'Abspielen'][0]; shell('input', 'tap', str((p[0] + p[2]) // 2), str((p[1] + p[3]) // 2)); time.sleep(2)
