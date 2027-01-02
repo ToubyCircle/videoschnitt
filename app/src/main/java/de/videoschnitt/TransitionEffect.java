@@ -19,7 +19,7 @@ import java.nio.ByteOrder;
 
 /**
  * Uebergaenge mit Bewegungsunschaerfe. Schwuenge laufen vor dem Schnitt an, sind genau dort am schnellsten und danach aus.
- * Andere zeigen beide Bilder zugleich: die alte Aufnahme laeuft dafuer weiter (siehe Tail); gibt es danach nichts mehr, bleibt ihr letztes Bild stehen.
+ * Andere zeigen beide Bilder zugleich: die alte Aufnahme laeuft dafuer weiter (siehe Tail und Onward).
  */
 final class TransitionEffect implements GlEffect {
     /** Dauer nach dem Schnitt, wenn beide Bilder zu sehen sind. */
@@ -42,10 +42,10 @@ final class TransitionEffect implements GlEffect {
             + "uniform vec2 when;\n"  // Fortschritt am Anfang und Ende der Belichtung, fuer Uebergaenge mit beiden Bildern
             + "uniform vec4 pose0;\nuniform vec4 pose1;\n" // Vergroesserung, Winkel, Verschiebung
             + "uniform vec4 bend;\n"  // Strudel am Anfang und Ende der Belichtung, Kaestchengroesse, Unschaerfe
-            + "uniform vec4 light;\nuniform vec3 torn;\n" // Licht; zerrissene Zeilen, Zufallszahl, Farbversatz
+            + "uniform vec4 light;\nuniform vec3 torn;\nuniform vec3 gain;\nuniform vec3 lift;\n" // Licht; zerrissene Zeilen, Zufallszahl, Farbversatz
             + "float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\n"
             + "vec2 fold(vec2 p) { return 1.0 - abs(mod(p * 0.5 + 0.5, 2.0) - 1.0); }\n"
-            + "vec3 A(vec2 p) { return texture(old, fold(p)).rgb; }\n"
+            + "vec3 A(vec2 p) { return clamp(texture(old, fold(p)).rgb * (1.0 + gain) + lift, 0.0, 1.0); }\n"
             + "vec3 B(vec2 p) { return texture(film, fold(p)).rgb; }\n"
             + "vec2 turn(vec2 p, float zoom, float angle) { p.x *= aspect; float c = cos(angle), s = sin(angle); p = mat2(c, s, -s, c) * p / zoom; p.x /= aspect; return p; }\n"
             + "float ease(float x) { x = pow(clamp(x, 0.0, 1.0), 0.72); return x * x * x * (x * (x * 6.0 - 15.0) + 10.0); }\n" // rasch los, weich aus
@@ -240,6 +240,8 @@ final class TransitionEffect implements GlEffect {
         private final int program;
         private final Context context;
         private Tail.Run run;
+        private boolean matched;
+        private final float[] gain = new float[3], lift = new float[3];
         private int width = 1, height = 1;
         Program(Context context, boolean hdr) throws VideoFrameProcessingException { super(hdr, 1); this.context = context; program = program(); }
 
@@ -267,11 +269,63 @@ final class TransitionEffect implements GlEffect {
                 if (t < startUs + BOTH_US) {
                     if (run == null) run = enter.tail.start(context);
                     int moving = run.at(t - startUs);
-                    if (moving != 0) old = moving;
+                    if (moving != 0) {
+                        if (!matched && old != 0 && t - startUs < 150_000) match(old, moving);
+                        matched = true;
+                        old = moving;
+                    }
                 } else if (run != null) { run.close(); run = null; }
             }
+            GLES30.glUseProgram(program);
+            GLES30.glUniform3fv(place(program, "gain"), 1, gain, 0);
+            GLES30.glUniform3fv(place(program, "lift"), 1, lift, 0);
             draw(program, film, old, aspect, t, startUs, endUs, in, out);
             try { GlUtil.checkGlError(); } catch (GlUtil.GlException e) { throw new VideoFrameProcessingException(e, t); }
+        }
+
+        /** Gleicht das nachgelesene Bild an das letzte aus dem Film an, falls Helligkeit oder Farbe abweichen, etwa bei HDR. */
+        private void match(int film, int read) {
+            double[] a = measure(film), b = measure(read);
+            double off = 0;
+            for (int i = 0; i < 3; i++) off = Math.max(off, Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 3] - b[i + 3])));
+            if (GLES30.glGetError() != GLES30.GL_NO_ERROR || off < 0.04) return;
+            for (int i = 0; i < 3; i++) {
+                double k = Math.max(0.5, Math.min(2, a[i + 3] / Math.max(0.01, b[i + 3])));
+                gain[i] = (float) (k - 1);
+                lift[i] = (float) (a[i] - k * b[i]);
+            }
+            android.util.Log.i("videoschnitt", "Nachlauf angeglichen um " + Math.round(off * 100) + " %");
+        }
+
+        /** Mittel und Streuung je Farbe. */
+        private double[] measure(int texture) {
+            final int n = 32;
+            int[] before = {0}, small = {0}, buffers = {0, 0};
+            GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, before, 0);
+            GLES30.glGenTextures(1, small, 0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, small[0]);
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, n, n, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+            GLES30.glGenFramebuffers(2, buffers, 0);
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, buffers[0]);
+            GLES30.glFramebufferTexture2D(GLES30.GL_READ_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, texture, 0);
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, buffers[1]);
+            GLES30.glFramebufferTexture2D(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, small[0], 0);
+            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, n, n, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_LINEAR);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, buffers[1]);
+            ByteBuffer pixels = ByteBuffer.allocateDirect(4 * n * n).order(ByteOrder.nativeOrder());
+            GLES30.glReadPixels(0, 0, n, n, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, before[0]);
+            GLES30.glDeleteFramebuffers(2, buffers, 0);
+            GLES30.glDeleteTextures(1, small, 0);
+            double[] out = new double[6];
+            for (int c = 0; c < 3; c++) {
+                double sum = 0, squares = 0;
+                for (int i = 0; i < n * n; i++) { double v = (pixels.get(4 * i + c) & 255) / 255.0; sum += v; squares += v * v; }
+                out[c] = sum / (n * n);
+                out[c + 3] = Math.sqrt(Math.max(0, squares / (n * n) - out[c] * out[c]));
+            }
+            return out;
         }
 
         @Override public void release() throws VideoFrameProcessingException {

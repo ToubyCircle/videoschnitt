@@ -42,12 +42,16 @@ final class Tail {
     private static final class Stock {
         final List<File> files = new ArrayList<>();
         final List<Long> times = new ArrayList<>();
+        /** So viel kommt nach dem Clip wirklich noch; die Bildspur endet oft vor der Datei. */
+        long spareUs;
+        /** So oft ist das Lesen gescheitert; erst danach bleibt es dabei. */
+        int failed;
     }
 
     private static final Map<String, Stock> PREVIEW = new ConcurrentHashMap<>(), EXPORT = new ConcurrentHashMap<>();
 
     private final String uri;
-    private final long fromUs, spareUs;
+    private final long fromUs, spareUs, clipUs;
     private final double speed;
     private final SteadyEffect steady;
     private final GradeEffect grade;
@@ -55,20 +59,19 @@ final class Tail {
     private final int width, height;
 
     /**
-     * fromUs: Ende des Clips im Original, spareUs: so viel darf danach noch gezeigt werden. steady rechnet mit Zeiten des Originals;
+     * fromUs: Ende des Clips im Original, spareUs: so viel darf danach noch gezeigt werden, clipUs: so lang ist er selbst. steady rechnet mit Zeiten des Originals;
      * steady und grade duerfen null sein.
      */
-    Tail(String uri, long fromUs, long spareUs, double speed, SteadyEffect steady, GradeEffect grade, boolean fill, int width, int height, boolean export) {
-        this.uri = uri; this.fromUs = fromUs; this.spareUs = spareUs; this.speed = speed; this.steady = steady; this.grade = grade;
+    Tail(String uri, long fromUs, long spareUs, long clipUs, double speed, SteadyEffect steady, GradeEffect grade, boolean fill, int width, int height, boolean export) {
+        this.uri = uri; this.fromUs = fromUs; this.spareUs = spareUs; this.clipUs = clipUs; this.speed = speed; this.steady = steady; this.grade = grade;
         this.fill = fill; this.width = width; this.height = height; this.export = export;
     }
 
     private Map<String, Stock> stocks() { return export ? EXPORT : PREVIEW; }
 
-    private String key() { return uri + '|' + fromUs + '|' + spareUs + '|' + speed + '|' + Math.max(width, height); }
+    private String key() { return "2|" + uri + '|' + fromUs + '|' + Math.min(spareUs, (long) (speed * TransitionEffect.BOTH_US)) + '|' + Math.min(clipUs, (long) (speed * TransitionEffect.BOTH_US)) + '|' + speed + '|' + Math.max(width, height); }
 
-    /** Beim Zeitraffer oder knappem Rest wird das Original schneller oder langsamer verbraucht. */
-    private double rate() { return speed * Math.min(1, spareUs / speed / TransitionEffect.BOTH_US); }
+    private Onward way(long spare) { return new Onward(spare, clipUs, speed, TransitionEffect.BOTH_US); }
 
     private static File folder(Context c, boolean export) { return new File(c.getCacheDir(), export ? "nachlauf-film" : "nachlauf"); }
 
@@ -90,6 +93,7 @@ final class Tail {
         Stock s = new Stock();
         try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(f)))) {
             String name = in.readUTF();
+            s.spareUs = in.readLong();
             int n = in.readInt();
             for (int i = 0; i < n; i++) {
                 File p = new File(root, name + i + ".jpg");
@@ -108,6 +112,7 @@ final class Tail {
         File f = index();
         try (java.io.DataOutputStream out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(f)))) {
             out.writeUTF(name);
+            out.writeLong(s.spareUs);
             out.writeInt(s.times.size());
             for (long t : s.times) out.writeLong(t);
         } catch (IOException e) { f.delete(); }
@@ -120,9 +125,15 @@ final class Tail {
         if (all != null) for (File f : all) if (!f.delete()) Log.w("videoschnitt", "Zwischenbild bleibt liegen");
     }
 
-    static int missing(List<Tail> tails) { int n = 0; for (Tail t : tails) if (!t.stocks().containsKey(t.key()) && !t.revive()) n++; return n; }
+    static int missing(List<Tail> tails) { int n = 0; for (Tail t : tails) if (t.open() && !t.revive()) n++; return n; }
 
-    /** Liest, was noch fehlt. Klappt es an einer Stelle nicht, bleibt dort im Uebergang das letzte Bild stehen. */
+    /** Noch nicht gelesen, oder es ist erst einmal gescheitert. */
+    private boolean open() { Stock s = stocks().get(key()); return s == null || s.failed == 1; }
+
+    /** An einer dieser Stellen ist das Lesen gerade gescheitert, ein zweiter Versuch steht noch aus. */
+    static boolean again(List<Tail> tails) { for (Tail t : tails) { Stock s = t.stocks().get(t.key()); if (s != null && s.failed == 1) return true; } return false; }
+
+    /** Liest, was noch fehlt. Klappt es an einer Stelle auch beim zweiten Mal nicht, bleibt dort im Uebergang das letzte Bild stehen. */
     static void prepare(Context c, List<Tail> tails, IntConsumer percent, BooleanSupplier cancelled) {
         if (!tails.isEmpty() && !tails.get(0).export && PREVIEW.size() > 80) {
             // Aufraeumen: nur behalten, was dieser Film braucht
@@ -132,11 +143,12 @@ final class Tail {
         }
         int done = 0;
         for (Tail t : tails) {
-            if (!t.stocks().containsKey(t.key())) {
-                Stock s = new Stock();
+            for (int attempt = 0; attempt < (t.export ? 2 : 1) && t.open(); attempt++) {
+                Stock s = new Stock(), old = t.stocks().get(t.key());
+                if (attempt > 0) android.os.SystemClock.sleep(700); // vielleicht war ein Decoder noch belegt
                 if (cancelled.getAsBoolean()) return;
                 try { t.read(c, s, cancelled); }
-                catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Nachlauf: " + e.getMessage(), e); s.files.clear(); s.times.clear(); }
+                catch (IOException | RuntimeException e) { Log.w("videoschnitt", "Nachlauf: " + e.getMessage(), e); s.files.clear(); s.times.clear(); s.failed = old == null ? 1 : 2; }
                 if (cancelled.getAsBoolean()) return;
                 t.stocks().put(t.key(), s);
             }
@@ -145,7 +157,7 @@ final class Tail {
     }
 
     /** Der Nutzer will nicht warten: was fehlt, bleibt im Uebergang stehen. */
-    static void skip(List<Tail> tails) { for (Tail t : tails) t.stocks().putIfAbsent(t.key(), new Stock()); }
+    static void skip(List<Tail> tails) { for (Tail t : tails) t.stocks().computeIfAbsent(t.key(), k -> new Stock()).failed = 2; }
 
     private static int count;
 
@@ -157,9 +169,6 @@ final class Tail {
             for (int i = 0; i < ex.getTrackCount() && w == 0; i++) {
                 MediaFormat f = ex.getTrackFormat(i);
                 if (!String.valueOf(f.getString(MediaFormat.KEY_MIME)).startsWith("video/")) continue;
-                // HDR rechnet der Player auf SDR um, das passte hier nicht zusammen
-                int transfer = f.containsKey(MediaFormat.KEY_COLOR_TRANSFER) ? f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) : 0;
-                if (transfer == MediaFormat.COLOR_TRANSFER_HLG || transfer == MediaFormat.COLOR_TRANSFER_ST2084) throw new IOException("HDR");
                 boolean upright = !f.containsKey(MediaFormat.KEY_ROTATION) || f.getInteger(MediaFormat.KEY_ROTATION) % 180 == 0;
                 w = f.getInteger(upright ? MediaFormat.KEY_WIDTH : MediaFormat.KEY_HEIGHT);
                 h = f.getInteger(upright ? MediaFormat.KEY_HEIGHT : MediaFormat.KEY_WIDTH);
@@ -172,14 +181,28 @@ final class Tail {
         File dir = folder(c, export);
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("Kein Platz für Zwischenbilder");
         String name = (export ? "" : java.util.UUID.randomUUID()) + "" + ++count + "-";
-        Look.pictures(c, uri, fromUs / 1000.0, Math.min(fromUs + spareUs, fromUs + TransitionEffect.BOTH_US * rate()) / 1000.0, rate() * 1000 / 30 - 9, w, h, (b, ms) -> {
-            File f = new File(dir, name + s.files.size() + ".jpg");
-            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(f))) { b.compress(Bitmap.CompressFormat.JPEG, export ? 95 : 88, out); }
-            s.files.add(f);
-            s.times.add(Math.round(ms * 1000));
-        }, cancelled);
-        if (!cancelled.getAsBoolean()) keep(s, name);
-        Log.i("videoschnitt", "Nachlauf vorbereitet: " + s.files.size() + " Bilder mit " + w + "x" + h);
+        int wide = w, high = h;
+        s.spareUs = spareUs;
+        for (int round = 0; round < 2; round++) {
+            Onward way = way(s.spareUs);
+            s.files.clear();
+            s.times.clear();
+            // Etwas vor dem Ende anfangen: Dort liegt das Bild, das am Schnitt zu sehen ist
+            Look.pictures(c, uri, (fromUs - way.backUs) / 1000.0 - 40, (fromUs + way.forwardUs) / 1000.0, way.rate * 1000 / 30 - 9, wide, high, (b, ms) -> {
+                File f = new File(dir, name + s.files.size() + ".jpg");
+                try (OutputStream out = new BufferedOutputStream(new FileOutputStream(f))) { b.compress(Bitmap.CompressFormat.JPEG, export ? 95 : 88, out); }
+                s.files.add(f);
+                s.times.add(Math.round(ms * 1000));
+            }, cancelled);
+            if (cancelled.getAsBoolean()) return;
+            if (s.times.isEmpty()) throw new IOException("Keine Bilder");
+            long real = Math.max(0, s.times.get(s.times.size() - 1) + 20_000 - fromUs);
+            if (way.forwardUs - real < 80_000) break;
+            s.spareUs = real; // die Bildspur hoert frueher auf: noch einmal mit dem, was es wirklich gibt
+        }
+        keep(s, name);
+        Onward way = way(s.spareUs);
+        Log.i("videoschnitt", "Nachlauf vorbereitet: " + s.files.size() + " Bilder mit " + w + "x" + h + ", vor " + way.forwardUs / 1000 + " zurueck " + way.backUs / 1000);
     }
 
     Run start(Context c) { return new Run(c); }
@@ -188,7 +211,7 @@ final class Tail {
     final class Run {
         private final Context context;
         private final Stock stock = stocks().get(key());
-        private final double rate = rate();
+        private final Onward way = way(stock == null ? 0 : stock.spareUs);
         private int program, picture, shown, now = -1;
         private final int[] textures = new int[3], buffers = new int[3];
         private BaseGlShaderProgram straighten, colour;
@@ -198,7 +221,7 @@ final class Tail {
         /** Textur mit dem alten Clip, afterUs (Filmzeit) nach dem Schnitt; 0, wenn es keine gibt. */
         int at(long afterUs) throws VideoFrameProcessingException {
             if (stock == null || stock.files.isEmpty()) return 0;
-            long want = fromUs + (long) (afterUs * rate) + 1000;
+            long want = fromUs + way.at(afterUs) + 1000;
             int i = 0;
             while (i + 1 < stock.times.size() && stock.times.get(i + 1) <= want) i++;
             if (i != now) {
@@ -269,7 +292,7 @@ final class Tail {
 
         void close() throws VideoFrameProcessingException {
             if (program == 0) return;
-            Log.i("videoschnitt", "Nachlauf ab " + fromUs / 1000 + " ms: " + shown + " Bilder, Tempo " + Math.round(rate * 100) + " %");
+            Log.i("videoschnitt", "Nachlauf ab " + fromUs / 1000 + " ms: " + shown + " Bilder, Tempo " + Math.round(way.rate * 100) + " %, vor " + way.forwardUs / 1000 + " zurueck " + way.backUs / 1000);
             GLES30.glDeleteProgram(program);
             GLES30.glDeleteTextures(1, new int[] {picture}, 0);
             GLES30.glDeleteTextures(3, textures, 0);

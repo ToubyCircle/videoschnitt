@@ -1001,14 +1001,15 @@ public class MainActivity extends Activity implements TimelineView.Listener {
             if (preparing) return;
             // Wenige gehen schnell nebenbei, viele zeigen ihren Fortschritt
             if (missing > 3 && panelScroll.getVisibility() != View.VISIBLE) {
-                work(PASSING, (percent, stop) -> Tail.prepare(this, tails, percent, stop::get), this::load);
+                work(PASSING, (percent, stop) -> Tail.prepare(this, tails, percent, stop::get), () -> { if (Tail.again(tails)) drop(); load(); });
                 return;
             }
             preparing = true;
             pause();
             worker.execute(() -> {
                 Tail.prepare(this, tails, p -> { }, this::isDestroyed);
-                runOnUiThread(() -> { preparing = false; if (!isDestroyed()) load(); });
+                // Manche Geraete haben fuer Vorschau und Lesen zugleich nicht genug Decoder: dann ohne Vorschau noch einmal
+                runOnUiThread(() -> { preparing = false; if (isDestroyed()) return; if (Tail.again(tails)) drop(); load(); });
             });
             return;
         }

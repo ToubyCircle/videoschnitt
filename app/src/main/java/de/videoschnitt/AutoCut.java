@@ -215,7 +215,51 @@ final class AutoCut {
             out.missed += begin.missed;
         } else if (opening != null) out.missed++;
         if (order != null) mix(beats, onset, out, begin == null ? 0 : 1, order, marks != null);
+        makeRoom(out, sources);
         return out;
+    }
+
+    /** So viel Video soll nach einer Einstellung noch da sein, damit sie im Uebergang weiterlaufen kann. */
+    private static final long ROOM = 620;
+
+    /** Einstellungen, die ganz am Ende einer Aufnahme oder direkt vor einer Sperre aufhoeren, ruecken etwas nach vorn, soweit davor noch etwas frei ist. */
+    private static void makeRoom(Result r, List<Source> sources) {
+        for (int i = 0; i + 1 < r.shots.size(); i++) {
+            int[] s = r.shots.get(i);
+            Piece last = r.pieces.get(s[2] + s[3] - 1);
+            long end = last.startMs + last.sourceMs(), until = sources.get(last.source).toMs;
+            for (long[] b : sources.get(last.source).banned) if (b[1] > end) until = Math.min(until, Math.max(end, b[0]));
+            long lacks = ROOM * last.speed - (until - end);
+            if (lacks > 0) push(r, sources, i, lacks);
+        }
+    }
+
+    /** Schiebt eine Einstellung im Original um hoechstens ms nach vorn und die davor wenn noetig mit; gibt zurueck, wie weit es ging. */
+    private static long push(Result r, List<Source> sources, int shot, long ms) {
+        int[] s = r.shots.get(shot);
+        Piece head = r.pieces.get(s[2]), last = r.pieces.get(s[2] + s[3] - 1);
+        Source src = sources.get(head.source);
+        long from = head.startMs, end = last.startMs + last.sourceMs(), low = src.fromMs;
+        // Was hinein muss, bleibt ganz im Bild
+        for (long[] w : src.wanted) if (w[0] < end && w[1] > from) ms = Math.min(ms, end - w[1]);
+        for (long[] b : src.banned) if (b[1] <= from + 25) low = Math.max(low, b[1]);
+        int before = -1;
+        long edge = Long.MIN_VALUE;
+        for (int i = 0; i < r.shots.size(); i++) {
+            int[] o = r.shots.get(i);
+            Piece p = r.pieces.get(o[2] + o[3] - 1);
+            long e = p.startMs + p.sourceMs();
+            if (i != shot && p.source == head.source && r.pieces.get(o[2]).startMs < from && e > edge) { edge = e; before = i; }
+        }
+        if (ms <= 0) return 0;
+        if (before >= 0 && edge > low) {
+            long gap = Math.max(0, from - edge);
+            if (gap < ms) gap += push(r, sources, before, ms - gap);
+            ms = Math.min(ms, gap);
+        } else ms = Math.min(ms, from - low);
+        if (ms <= 0) return 0;
+        for (int k = 0; k < s[3]; k++) { Piece p = r.pieces.get(s[2] + k); r.pieces.set(s[2] + k, new Piece(p.source, p.startMs - ms, p.durationMs, p.accent, p.speed)); }
+        return ms;
     }
 
     /** Vertauscht die Aufnahmen gleich langer Einstellungen; Schnitte, Laengen und Tempo bleiben, wo die Musik sie verlangt. */

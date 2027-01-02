@@ -107,6 +107,9 @@ final class Look {
             texture.setOnFrameAvailableListener(t -> ready.release(), new Handler(thread.getLooper()));
             surface = new Surface(texture);
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
+            // HDR wie in der Vorschau als SDR; kann das Geraet es nicht, gleicht der Uebergang die Farben an
+            if (android.os.Build.VERSION.SDK_INT >= 31 && format.containsKey(MediaFormat.KEY_COLOR_TRANSFER) && format.getInteger(MediaFormat.KEY_COLOR_TRANSFER) >= MediaFormat.COLOR_TRANSFER_ST2084)
+                format.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
             codec.configure(format, surface, null, 0);
             codec.start();
             ex.seekTo((long) (fromMs * 1000), MediaExtractor.SEEK_TO_PREVIOUS_SYNC);

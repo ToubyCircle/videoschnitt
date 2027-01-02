@@ -199,16 +199,13 @@ final class Film {
         return out;
     }
 
-    /** Was nach dem Clip im Original kommt, damit er im Uebergang weiterlaeuft; null, wenn da nichts ist oder es gesperrt wurde. */
+    /** Was nach dem Clip im Original kommt, damit er im Uebergang weiterlaeuft; Gesperrtes und was hinter dem Ende laege, ersetzt Onward. */
     private static Tail tail(Project p, int i, int[] size, boolean export) {
-        Project.Clip c = p.clips.get(i), next = p.clips.get(i + 1);
+        Project.Clip c = p.clips.get(i);
         long until = c.sourceMs;
         for (Project.Mark m : p.marks) if (!m.wanted && m.uri.equals(c.uri) && m.to > c.endMs) until = Math.min(until, Math.max(c.endMs, m.from));
-        // Kurz danach beginnt schon der naechste Clip: nicht zeigen, was gleich noch einmal kommt
-        if (next.uri.equals(c.uri) && next.startMs >= c.endMs) until = Math.min(until, next.startMs);
-        if (until - c.endMs < 100 * c.speed) return null;
         Steady steady = Steadies.get(p, c);
-        return new Tail(c.uri, c.endMs * 1000, (until - c.endMs) * 1000, c.speed, steady == null ? null : new SteadyEffect(steady, 0, 0, 1, size[0], size[1], Steadies.fov(p, c), c.edge, aspect(p), new float[] {1, 1}),
+        return new Tail(c.uri, c.endMs * 1000, (until - c.endMs) * 1000, (c.endMs - c.startMs) * 1000, c.speed, steady == null ? null : new SteadyEffect(steady, 0, 0, 1, size[0], size[1], Steadies.fov(p, c), c.edge, aspect(p), new float[] {1, 1}),
                 c.grade.neutral() ? null : new GradeEffect(c.grade.copy(), false, true), p.fill, size[0], size[1], export);
     }
 
